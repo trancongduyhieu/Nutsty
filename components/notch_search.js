@@ -8,13 +8,14 @@
 // (Tidal Lossless upgrades it when on). SoundCloud songs play from SoundCloud itself.
 
 var SOURCES = [
-    { id: "auto",       mark: "A", color: "#a78bfa", backend: "ytmusic" },
-    { id: "ytmusic",    mark: "Y", color: "#ff3d3d", backend: "ytmusic" },
-    { id: "soundcloud", mark: "S", color: "#ff7a1a", backend: "soundcloud" },
-    { id: "spotify",    mark: "S", color: "#1ed760", backend: "spotify" },
-    { id: "apple",      mark: "A", color: "#fa2d55", backend: "apple" },
-    { id: "tidal",      mark: "T", color: "#e6e6e6", backend: "tidal" },
-    { id: "local",      mark: "M", color: "#60a5fa", backend: "" }
+    // logo: the source's own app icon (assets/icons/); glyph: drawn on the color dot instead
+    { id: "auto",       glyph: "material/ms-sparkle.svg",            color: "#a78bfa", backend: "ytmusic" },
+    { id: "ytmusic",    logo: "sources/ytmusic.svg",    color: "#ff3d3d", backend: "ytmusic" },
+    { id: "soundcloud", logo: "sources/soundcloud.svg", color: "#ff7a1a", backend: "soundcloud" },
+    { id: "spotify",    logo: "sources/spotify.svg",    color: "#1ed760", backend: "spotify" },
+    { id: "apple",      logo: "sources/apple.svg",      color: "#fa2d55", backend: "apple" },
+    { id: "tidal",      logo: "sources/tidal.svg",      color: "#e6e6e6", backend: "tidal" },
+    { id: "local",      glyph: "material/ms-library_music-fill.svg", color: "#60a5fa", backend: "" }
 ];
 
 var DEBOUNCE_MS = 320;

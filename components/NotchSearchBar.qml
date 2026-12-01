@@ -19,6 +19,13 @@ Item {
     function focusInput() { input.forceActiveFocus(); input.selectAll(); }
     function blurInput() { input.focus = false; }
 
+    Connections {
+        target: root.ctl
+        function onQueryChanged() {
+            if (input.preeditText === "" && input.text !== root.ctl.query) input.text = root.ctl.query;
+        }
+    }
+
     readonly property var src: ctl ? NS.sourceOf(ctl.source) : NS.SOURCES[0]
 
     RowLayout {
@@ -81,7 +88,9 @@ Item {
                 font.pixelSize: 14
                 clip: true
                 text: root.ctl ? root.ctl.query : ""
-                onTextEdited: if (root.ctl) root.ctl.query = text
+                // displayText also holds what the input method is still composing (Telex "e"
+                // waits for its tone mark), so the search follows every key, not just committed text
+                onDisplayTextChanged: if (root.ctl && activeFocus && root.ctl.query !== displayText) root.ctl.query = displayText
                 Keys.onEscapePressed: root.closeRequested()
                 Keys.onReturnPressed: if (root.ctl) root.ctl.runNow()
                 Keys.onEnterPressed: if (root.ctl) root.ctl.runNow()
@@ -89,7 +98,7 @@ Item {
             Text {
                 anchors.fill: input
                 verticalAlignment: Text.AlignVCenter
-                visible: input.text.length === 0
+                visible: input.displayText.length === 0
                 text: root.ctl && root.ctl.source === "local"
                       ? I18n.tr("Tìm bài đã tải về", "Search your downloads")
                       : I18n.tr("Tìm bài hát, nghệ sĩ", "Search songs, artists")
@@ -104,10 +113,10 @@ Item {
             Layout.preferredWidth: 22
             Layout.preferredHeight: 22
             radius: 11
-            visible: input.text.length > 0
+            visible: input.displayText.length > 0
             color: clearHover.hovered ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.22) : "transparent"
             HoverHandler { id: clearHover; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: { if (root.ctl) root.ctl.clear(); input.forceActiveFocus(); } }
+            TapHandler { onTapped: { input.clear(); if (root.ctl) root.ctl.clear(); input.forceActiveFocus(); } }
             AppIcon {
                 anchors.centerIn: parent
                 source: "../assets/icons/material/ms-close.svg"
