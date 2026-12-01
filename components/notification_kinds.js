@@ -5,6 +5,7 @@
 var ICONS = {
     update: "../assets/icons/go-up-symbolic.svg",
     listen: "../assets/icons/material/ms-graphic_eq.svg",
+    chat: "../assets/icons/material/ms-forum.svg",
     friend: "../assets/icons/contact-new-symbolic.svg",
     library: "../assets/icons/material/ms-library_music-fill.svg",
     download: "../assets/icons/download-symbolic.svg",

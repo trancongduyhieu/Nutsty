@@ -8,7 +8,7 @@ import Quickshell
 QtObject {
     id: store
 
-    property var items: []          // newest first: { id, kind, text, ts, read }
+    property var items: []          // newest first: { id, kind, text, ts, read } (+ from, avatar for "chat")
     readonly property int unread: {
         var n = 0;
         for (var i = 0; i < items.length; i++) if (!items[i].read) n++;
@@ -58,9 +58,20 @@ QtObject {
         store._commit(list);
     }
 
+    // A Listen Along chat message, kept so it can be read later after the bubble floats away.
+    // Never merged with an earlier one: saying the same thing twice is two messages.
+    function addChat(from, avatar, text) {
+        if (!text) return;
+        var now = Date.now();
+        var list = store.items.slice();
+        list.unshift({ id: now + "-" + Math.floor(Math.random() * 1e6), kind: "chat", text: text,
+                       from: from || "", avatar: avatar || "", ts: now, read: false });
+        store._commit(list);
+    }
+
     function markAllRead() {
         if (store.unread === 0) return;
-        store._commit(store.items.map(function (it) { return { id: it.id, kind: it.kind, text: it.text, ts: it.ts, read: true }; }));
+        store._commit(store.items.map(function (it) { return Object.assign({}, it, { read: true }); }));
     }
 
     function remove(id) {

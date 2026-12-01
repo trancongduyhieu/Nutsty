@@ -13,6 +13,8 @@ use std::time::Duration;
 use std::os::unix::net::UnixStream;
 
 pub mod audio_specs;
+pub mod eq;
+pub mod fx;
 pub mod palette;
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -180,6 +182,76 @@ pub fn send_mpv_command_single(cmd: Value) -> Option<Value> {
 
 #[cfg(not(any(unix, windows)))]
 pub fn send_mpv_command_single(_cmd: Value) -> Option<Value> {
+    None
+}
+
+/// Send multiple IPC commands over a single mpv socket/pipe connection (no-op if mpv is not open).
+#[cfg(unix)]
+pub fn send_mpv_commands_batch(cmds: &[Value]) -> Option<Vec<Value>> {
+    if cmds.is_empty() {
+        return Some(Vec::new());
+    }
+    let sock_path = get_socket_path();
+    let mut stream = UnixStream::connect(sock_path).ok()?;
+    stream.set_read_timeout(Some(Duration::from_millis(500))).ok();
+    stream.set_write_timeout(Some(Duration::from_millis(500))).ok();
+
+    let mut payload = Vec::with_capacity(512);
+    for cmd in cmds {
+        serde_json::to_writer(&mut payload, &json!({ "command": cmd })).ok()?;
+        payload.push(b'\n');
+    }
+    stream.write_all(&payload).ok()?;
+
+    let mut reader = BufReader::new(stream);
+    let mut replies = Vec::with_capacity(cmds.len());
+    let mut line = String::new();
+    for _ in 0..cmds.len() {
+        line.clear();
+        if reader.read_line(&mut line).is_err() || line.trim().is_empty() {
+            break;
+        }
+        if let Ok(val) = serde_json::from_str::<Value>(&line) {
+            replies.push(val);
+        }
+    }
+    Some(replies)
+}
+
+#[cfg(windows)]
+pub fn send_mpv_commands_batch(cmds: &[Value]) -> Option<Vec<Value>> {
+    use std::fs::OpenOptions;
+    if cmds.is_empty() {
+        return Some(Vec::new());
+    }
+    let pipe_path = get_pipe_path();
+    let mut file = OpenOptions::new().read(true).write(true).open(pipe_path).ok()?;
+
+    let mut payload = Vec::with_capacity(512);
+    for cmd in cmds {
+        serde_json::to_writer(&mut payload, &json!({ "command": cmd })).ok()?;
+        payload.push(b'\n');
+    }
+    file.write_all(&payload).ok()?;
+    file.flush().ok()?;
+
+    let mut reader = BufReader::new(file);
+    let mut replies = Vec::with_capacity(cmds.len());
+    let mut line = String::new();
+    for _ in 0..cmds.len() {
+        line.clear();
+        if reader.read_line(&mut line).is_err() || line.trim().is_empty() {
+            break;
+        }
+        if let Ok(val) = serde_json::from_str::<Value>(&line) {
+            replies.push(val);
+        }
+    }
+    Some(replies)
+}
+
+#[cfg(not(any(unix, windows)))]
+pub fn send_mpv_commands_batch(_cmds: &[Value]) -> Option<Vec<Value>> {
     None
 }
 

@@ -965,6 +965,8 @@ function handleSocialEvents(win, events) {
             }
             if (cText && !_isDuplicateIncomingChat(ev, cFrom, cText, cMsgId)) {
                 floatingChatContainer.spawnBubble(cFrom, cAvatar, cText);
+                // the bubble floats away; the bell keeps the message to read later
+                if (win.notificationStore) win.notificationStore.addChat(cFrom, cAvatar, cText);
             }
         } else if (ev.event === "friend_request") {
             win.fetchFriendsDataFast();

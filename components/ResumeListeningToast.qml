@@ -9,7 +9,7 @@ Item {
     width: 390
     height: 118
     visible: opacity > 0
-    opacity: isShown ? 1 : 0
+    opacity: isShown && !inNotch ? 1 : 0
     z: 9999
 
     Behavior on opacity {
@@ -17,6 +17,9 @@ Item {
     }
 
     property bool isShown: false
+    // notch mode: the card grows out of the center notch (TopHeaderBar.pushAction) instead
+    property var notchHost: null
+    readonly property bool inNotch: notchHost !== null && notchHost.notchMode
     property var progress: null
     property color accentColor: (typeof win !== "undefined" && win.accentColor) ? win.accentColor : Theme.accent
 
@@ -36,7 +39,7 @@ Item {
         id: autoDismissTimer
         interval: 30000
         repeat: false
-        running: root.isShown && !cardHover.hovered
+        running: root.isShown && !root.inNotch && !cardHover.hovered
         onTriggered: root.dismiss()
     }
 
@@ -44,10 +47,12 @@ Item {
         root.progress = p;
         root.isShown = true;
         autoDismissTimer.restart();
+        if (root.inNotch) root.notchHost.pushAction("resume", root.notchPayload());
     }
 
     function dismiss() {
         if (!root.isShown) return;
+        if (root.inNotch) root.notchHost.dropAction("resume");
         root.isShown = false;
         autoDismissTimer.stop();
         root.dismissed(root.progress);
@@ -55,9 +60,31 @@ Item {
 
     function accept() {
         var p = root.progress;
+        if (root.inNotch) root.notchHost.dropAction("resume");
         root.isShown = false;
         autoDismissTimer.stop();
         if (p) root.continueRequested(p);
+    }
+
+    function notchPayload() {
+        var t = root.track || {};
+        var who = t.artist || t.author || "";
+        var at = root.clock(root.progress ? root.progress.position : 0);
+        return {
+            durationMs: 30000,
+            eyebrow: I18n.tr("Nghe tiếp từ máy khác", "Continue from another device"),
+            title: t.title || t.name || I18n.tr("Bài hát", "Track"),
+            subtitle: who !== "" ? I18n.tr(who + " · dừng ở " + at, who + " · stopped at " + at) : I18n.tr("Dừng ở " + at, "Stopped at " + at),
+            cover: (t.cover || t.image || t.artUrl || t.thumbnail || ""),
+            buttons: [
+                { id: "continue", label: I18n.tr("Nghe tiếp", "Continue"), primary: true },
+                { id: "later", label: I18n.tr("Để sau", "Later") }
+            ]
+        };
+    }
+    function notchAnswered(actionId) {
+        if (actionId === "continue") root.accept();
+        else root.dismiss();
     }
 
     Rectangle {

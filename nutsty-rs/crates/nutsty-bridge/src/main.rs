@@ -290,6 +290,53 @@ fn main() {
             }
             println!(r#"{{"success":true}}"#);
         }
+        "set_eq" => {
+            let enabled = args
+                .get(2)
+                .map(|s| nutsty_bridge::eq::parse_enabled_flag(s))
+                .unwrap_or(false);
+            let gains_json = args.get(3).map(|s| s.as_str()).unwrap_or("[]");
+            let gains = nutsty_bridge::eq::normalize_gains_from_json(gains_json);
+            let entry = nutsty_bridge::eq::build_mpv_af_entry(enabled, &gains);
+            let label = format!("@{}", nutsty_bridge::eq::EQ_FILTER_LABEL);
+
+            let mut cmds = vec![json!(["af", "remove", label])];
+            if !entry.is_empty() {
+                cmds.push(json!(["af", "add", entry]));
+            }
+            let sent = nutsty_bridge::send_mpv_commands_batch(&cmds).is_some();
+            let active = sent && !entry.is_empty();
+            println!(
+                "{}",
+                json!({
+                    "success": true,
+                    "enabled": enabled,
+                    "active": active,
+                    "gains": gains
+                })
+            );
+        }
+        "set_fx" => {
+            // set_fx <json>: speed, pitch and reverb (Liner keys), applied live to mpv
+            let fx = nutsty_bridge::fx::normalize_from_json(args.get(2).map(|s| s.as_str()).unwrap_or("{}"));
+            let ir = nutsty_bridge::fx::default_ir_path().unwrap_or_default();
+            let present = nutsty_bridge::send_mpv_command_single(json!(["get_property", "af"]))
+                .as_ref()
+                .and_then(nutsty_bridge::fx::labels_in_af_reply);
+            let cmds = nutsty_bridge::fx::live_commands(&fx, &ir, present);
+            let sent = nutsty_bridge::send_mpv_commands_batch(&cmds).is_some();
+            println!(
+                "{}",
+                json!({
+                    "success": true,
+                    "applied": sent,
+                    "playbackRate": fx.rate,
+                    "pitchSemitones": fx.semitones,
+                    "isPitchLinked": fx.linked,
+                    "reverb": nutsty_bridge::fx::reverb_wet(&fx)
+                })
+            );
+        }
         "play" => {
             if let Some(path) = args.get(2) {
                 send_mpv_command_single(json!(["loadfile", path, "replace"]));

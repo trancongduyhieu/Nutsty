@@ -8,7 +8,7 @@ Item {
     width: 390
     height: 112
     visible: opacity > 0
-    opacity: isShown ? 1 : 0
+    opacity: isShown && !inNotch ? 1 : 0
     z: 9999
 
     Behavior on opacity {
@@ -20,6 +20,9 @@ Item {
     }
 
     property bool isShown: false
+    // notch mode: the card grows out of the center notch (TopHeaderBar.pushAction) instead
+    property var notchHost: null
+    readonly property bool inNotch: notchHost !== null && notchHost.notchMode
     property var trackData: null
     property string senderName: ""
     property string senderAvatar: ""
@@ -34,7 +37,7 @@ Item {
         id: autoDismissTimer
         interval: 8000
         repeat: false
-        running: root.isShown && !cardHover.hovered
+        running: root.isShown && !root.inNotch && !cardHover.hovered
         onTriggered: root.dismiss()
     }
 
@@ -44,12 +47,40 @@ Item {
         root.trackData = trk;
         root.isShown = true;
         autoDismissTimer.restart();
+        if (root.inNotch) root.notchHost.pushAction("suggest", root.notchPayload());
     }
 
     function dismiss() {
+        if (root.inNotch) root.notchHost.dropAction("suggest");
         root.isShown = false;
         autoDismissTimer.stop();
         root.dismissed();
+    }
+
+    function notchPayload() {
+        var t = root.trackData || {};
+        return {
+            durationMs: 8000,
+            eyebrow: I18n.tr(root.senderName + " đề xuất bài hát", root.senderName + " suggested a track"),
+            title: t.title || t.name || I18n.tr("Bài hát", "Track"),
+            subtitle: t.artist || I18n.tr("Nghệ sĩ chưa rõ", "Unknown Artist"),
+            cover: (t.cover || t.image || t.artUrl || t.thumbnail || ""),
+            buttons: [
+                { id: "play", label: I18n.tr("Phát ngay", "Play now"), primary: true },
+                { id: "next", label: I18n.tr("Phát kế tiếp", "Play next") },
+                { id: "queue", label: I18n.tr("Hàng đợi", "Queue") },
+                { id: "skip", label: I18n.tr("Bỏ qua", "Skip") }
+            ]
+        };
+    }
+    // answers from the notch card
+    function notchAnswered(actionId) {
+        var t = root.trackData;
+        root.dismiss();
+        if (!t) return;
+        if (actionId === "play") root.playNowRequested(t);
+        else if (actionId === "next") root.playNextRequested(t);
+        else if (actionId === "queue") root.enqueueRequested(t);
     }
 
     Rectangle {

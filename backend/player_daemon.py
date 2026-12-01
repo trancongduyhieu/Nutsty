@@ -23,6 +23,16 @@ except (ImportError, ValueError):
     import crossfade_engine as xf
 
 try:
+    from . import equalizer as eq
+except (ImportError, ValueError):
+    import equalizer as eq
+
+try:
+    from . import audio_fx
+except (ImportError, ValueError):
+    import audio_fx
+
+try:
     from . import ytmusic_helper
 except (ImportError, ValueError):
     try:
@@ -128,6 +138,38 @@ def get_lossless_settings():
         "quality": quality if quality in ("lossless", "hires") else "lossless",
         "dac_mode": dac_mode,
     }
+
+def get_eq_settings():
+    s = _read_settings()
+    return {
+        "enabled": bool(s.get("isEqEnabled", False)),
+        "gains": eq.normalize_gains(s.get("eqGains")),
+    }
+
+def current_eq_af_entry():
+    cfg = get_eq_settings()
+    return eq.build_mpv_af_entry(cfg["enabled"], cfg["gains"])
+
+def get_fx_settings():
+    return audio_fx.normalize_fx(_read_settings())
+
+def current_af_chain():
+    """Speed/pitch/reverb stages then EQ, in Liner's order (pitch -> reverb -> EQ)."""
+    return eq.combine_af(*audio_fx.build_af_entries(get_fx_settings()), current_eq_af_entry())
+
+def apply_eq_to_mpv(enabled=None, gains=None):
+    """Apply or remove the labeled EQ filter on a running mpv without restarting playback."""
+    if enabled is None or gains is None:
+        cfg = get_eq_settings()
+        if enabled is None:
+            enabled = cfg["enabled"]
+        if gains is None:
+            gains = cfg["gains"]
+    entry = eq.build_mpv_af_entry(enabled, gains)
+    send_mpv_cmd(["af", "remove", f"@{eq.EQ_FILTER_LABEL}"])
+    if entry:
+        send_mpv_cmd(["af", "add", entry])
+    return bool(entry)
 
 def _load_tidal():
     import tidal_source
@@ -300,6 +342,10 @@ def ensure_mpv(force_shared=False):
         if dac_args:
             # Bit-perfect: in-app volume stays at 100%, the DAC or the headphones set the level
             cmd.extend(dac_args + ["--volume=100"])
+        cmd.extend(audio_fx.mpv_property_args(get_fx_settings()))
+        af_chain = current_af_chain()
+        if af_chain:
+            cmd.append(f"--af={af_chain}")
 
         popen_kwargs = pc.get_daemon_popen_kwargs()
         proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **popen_kwargs)
@@ -904,7 +950,7 @@ def _switch_main_to(stream_target, in_ua, file_path, target_vid, meta, fade_in, 
         pass
     if in_ua:
         send_mpv_cmd(["set_property", "user-agent", in_ua])
-    opts = {"af": xf.fade_filter("in", in_start, fade_in)}
+    opts = {"af": eq.combine_af(xf.fade_filter("in", in_start, fade_in), current_af_chain())}
     if in_start > 0:
         opts["start"] = f"{in_start:.2f}"
     res = xf.loadfile_with_options(IPC_TYPE, IPC_TARGET, stream_target, opts)
@@ -959,11 +1005,12 @@ def crossfade_play(file_path, title, artist, art, my_epoch, fade_at, fade_dur, i
 
     fmt = YTDL_FORMAT_MAP.get(get_current_streaming_quality(), "774/141/251/140/bestaudio/best")
     tail_type, tail_addr = xf.tail_target(PROFILE_SUFFIX)
-    tail_ready = xf.spawn_tail(TEMP_DIR, PROFILE_SUFFIX, _mpv_stream_args(fmt, main.get("user-agent") or DEFAULT_UA),
+    tail_ready = xf.spawn_tail(TEMP_DIR, PROFILE_SUFFIX, _mpv_stream_args(fmt, main.get("user-agent") or DEFAULT_UA) + audio_fx.mpv_property_args(get_fx_settings()),
                                main.get("volume") or 100.0, bool(main.get("mute")))
     if tail_ready:
         xf.loadfile_with_options(tail_type, tail_addr, out_url, {
-            "start": f"{tail_start:.3f}", "af": xf.fade_filter("out", tail_start, dur)})
+            "start": f"{tail_start:.3f}",
+            "af": eq.combine_af(xf.fade_filter("out", tail_start, dur), current_af_chain())})
         tail_ready = False
         deadline = time.time() + 6.0
         while time.time() < deadline:
@@ -1537,6 +1584,17 @@ def execute_command(args):
         ytdl_fmt = YTDL_FORMAT_MAP.get(qual, "774/141/251/140/bestaudio/best")
         send_mpv_cmd(["set_property", "ytdl-format", ytdl_fmt])
         print(json.dumps({"success": True, "quality": qual, "ytdl_format": ytdl_fmt}))
+    elif action == "set_eq":
+        enabled = len(args) > 1 and args[1].lower() in ("1", "true", "on", "yes")
+        try:
+            raw_gains = json.loads(args[2]) if len(args) > 2 else eq.FLAT_EQ
+        except Exception:
+            raw_gains = eq.FLAT_EQ
+        gains = eq.normalize_gains(raw_gains)
+        applied = False
+        if is_mpv_running():
+            applied = apply_eq_to_mpv(enabled, gains)
+        print(json.dumps({"success": True, "enabled": enabled, "active": applied, "gains": gains}))
 
 if __name__ == "__main__":
     main()

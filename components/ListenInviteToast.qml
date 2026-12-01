@@ -8,7 +8,7 @@ Item {
     width: 390
     height: 118
     visible: opacity > 0
-    opacity: isShown ? 1 : 0
+    opacity: isShown && !inNotch ? 1 : 0
     z: 9999
 
     Behavior on opacity {
@@ -16,6 +16,9 @@ Item {
     }
 
     property bool isShown: false
+    // notch mode: the card grows out of the center notch (TopHeaderBar.pushAction) instead
+    property var notchHost: null
+    readonly property bool inNotch: notchHost !== null && notchHost.notchMode
     property var invite: null
     // The receiver already listens along or hosts: joining ends that session
     property bool leavesCurrentSession: false
@@ -30,7 +33,7 @@ Item {
         id: autoDismissTimer
         interval: 25000
         repeat: false
-        running: root.isShown && !cardHover.hovered
+        running: root.isShown && !root.inNotch && !cardHover.hovered
         onTriggered: root.dismiss()
     }
 
@@ -39,9 +42,11 @@ Item {
         root.leavesCurrentSession = Boolean(busy);
         root.isShown = true;
         autoDismissTimer.restart();
+        if (root.inNotch) root.notchHost.pushAction("invite", root.notchPayload());
     }
 
     function dismiss() {
+        if (root.inNotch) root.notchHost.dropAction("invite");
         root.isShown = false;
         autoDismissTimer.stop();
     }
@@ -50,6 +55,29 @@ Item {
         var inv = root.invite;
         root.dismiss();
         if (inv) root.acceptRequested(inv);
+    }
+
+    function notchPayload() {
+        var t = root.track || {};
+        var art = (t.cover || t.image || t.artUrl || t.thumbnail || "");
+        return {
+            durationMs: 25000,
+            eyebrow: I18n.tr(root.senderName + " mời bạn nghe cùng", root.senderName + " invited you to listen along"),
+            title: t.title || I18n.tr("Bài hát", "Track"),
+            subtitle: root.leavesCurrentSession
+                ? I18n.tr("Bạn sẽ rời phiên nghe cùng hiện tại", "You will leave your current session")
+                : (t.artist || I18n.tr("Nghệ sĩ chưa rõ", "Unknown Artist")),
+            cover: art !== "" ? art : (root.invite ? (root.invite.avatar_url || "") : ""),
+            round: art === "",
+            buttons: [
+                { id: "join", label: I18n.tr("Nghe cùng", "Listen along"), primary: true },
+                { id: "later", label: I18n.tr("Để sau", "Later") }
+            ]
+        };
+    }
+    function notchAnswered(actionId) {
+        if (actionId === "join") root.accept();
+        else root.dismiss();
     }
 
     Rectangle {

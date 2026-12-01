@@ -25,6 +25,7 @@ DownloadManager 1.0 DownloadManager.qml
 DownloadQueuePopover 1.0 DownloadQueuePopover.qml
 DownloadingSpinner 1.0 DownloadingSpinner.qml
 EnchantingSentence 1.0 EnchantingSentence.qml
+EqualizerPanel 1.0 EqualizerPanel.qml
 ExpressiveButton 1.0 ExpressiveButton.qml
 FloatingChatBubble 1.0 FloatingChatBubble.qml
 FriendRequestsPopover 1.0 FriendRequestsPopover.qml
@@ -137,3 +138,13 @@ SpotifySwitch 1.0 SpotifySwitch.qml
 SpotifySync 1.0 SpotifySync.qml
 SpotifySyncSection 1.0 SpotifySyncSection.qml
 GlassPanel 1.0 GlassPanel.qml
+OptionToggleRow 1.0 OptionToggleRow.qml
+RulerControl 1.0 RulerControl.qml
+SoundTunerView 1.0 SoundTunerView.qml
+SpeedPitchPanel 1.0 SpeedPitchPanel.qml
+StepButton 1.0 StepButton.qml
+TickRuler 1.0 TickRuler.qml
+EqLightning 1.0 EqLightning.qml
+NotchActivityRow 1.0 NotchActivityRow.qml
+NotchPeekLayer 1.0 NotchPeekLayer.qml
+NotchDownloadBubble 1.0 NotchDownloadBubble.qml

@@ -21,8 +21,14 @@ Item {
     // Last real playback position from mpv and when it was read (ms); drives the per-frame lyric clock
     property real syncTime: 0.0
     property double syncStamp: 0
-    property string activeTab: "lyrics" // "lyrics" | "queue" | "comments"
+    property string activeTab: "lyrics" // "lyrics" | "queue" | "comments" | "eq"
     property bool isLoggedIn: false
+    property bool isEqEnabled: false
+    property var eqGains: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    property var eqCustomPresets: []
+    // Speed, pitch and reverb (speed_pitch_engine.js state), shown in the sound tab
+    property var fx: ({})
+    property bool bitPerfectActive: false
     // Corner radius declared once; everything nested derives from it (R_inner = R_outer - inset)
     readonly property real panelRadius: 24
     readonly property real dockInset: 8
@@ -224,6 +230,7 @@ Item {
                 elide: Text.ElideRight
                 text: root.activeTab === "queue" ? I18n.tr("Tiếp theo", "Up next")
                       : root.activeTab === "comments" ? I18n.tr("Bình luận", "Comments")
+                      : root.activeTab === "eq" ? equalizerView.title
                       : I18n.tr("Lời bài hát", "Lyrics")
                 color: "#ffffff"
                 font.family: Theme.fontFamily
@@ -237,7 +244,7 @@ Item {
                 visible: text !== ""
                 text: root.activeTab === "queue" ? I18n.tr(root.upNextTracks.length + " bài", root.upNextTracks.length + (root.upNextTracks.length === 1 ? " track" : " tracks"))
                       : root.activeTab === "comments" ? (commentsView.countText !== "" ? I18n.tr(commentsView.countText + " bình luận", commentsView.countText + " comments") : "")
-                      : (root.currentTrack ? (root.currentTrack.title || "") : "")
+                      : ""
                 color: Qt.rgba(1, 1, 1, 0.45)
                 font.family: Theme.fontFamily
                 font.pixelSize: 12
@@ -274,6 +281,12 @@ Item {
                     active: root.activeTab === "queue"
                     onClicked: root.tabRequested("queue")
                 }
+                HeaderAction {
+                    icon: "../assets/icons/material/ms-tune.svg"
+                    tip: I18n.tr("Âm thanh", "Sound")
+                    active: root.activeTab === "eq"
+                    onClicked: root.tabRequested("eq")
+                }
             }
         }
     }
@@ -289,6 +302,11 @@ Item {
     signal trackContextMenuRequested(var track, real gx, real gy)
     signal tabRequested(string tab)
     signal queueMoveRequested(int from, int to)
+    signal eqEnabledToggled(bool enabled)
+    signal eqGainsUpdated(var gains)
+    signal eqSavePresetRequested(string name)
+    signal eqDeletePresetRequested(string presetId)
+    signal fxUpdated(var next)
 
     readonly property var upNextTracks: {
         if (!root.currentTracks || root.currentTracks.length === 0) return [];
@@ -2097,6 +2115,36 @@ Item {
             onCloseRequested: root.closeRequested()
         }
 
+        // =====================================================================
+        // VIEW 4: 10-BAND GRAPHIC EQUALIZER
+        // =====================================================================
+        SoundTunerView {
+            id: equalizerView
+            anchors.fill: parent
+            visible: opacity > 0.01
+            opacity: root.activeTab === "eq" ? 1.0 : 0.0
+            scale: root.activeTab === "eq" ? 1.0 : 0.94
+            Behavior on opacity { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+            Behavior on scale { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+            eqEnabled: root.isEqEnabled
+            eqGains: root.eqGains
+            eqCustomPresets: root.eqCustomPresets
+            fx: root.fx
+            accentColor: root.accentColor
+            active: root.activeTab === "eq" && root.isPanelRenderable
+            bitPerfectActive: root.bitPerfectActive
+            showHeader: !root.cardLook
+            topInset: root.headerSpace
+            bottomInset: root.dockSpace
+            sideInset: root.dockInset
+            onCloseRequested: root.closeRequested()
+            onEqEnabledToggled: enabled => root.eqEnabledToggled(enabled)
+            onEqGainsUpdated: gains => root.eqGainsUpdated(gains)
+            onEqSavePresetRequested: name => root.eqSavePresetRequested(name)
+            onEqDeletePresetRequested: presetId => root.eqDeletePresetRequested(presetId)
+            onFxUpdated: next => root.fxUpdated(next)
+        }
+
         // Action row lives at panelContainer level so it stays visible on both tabs;
         // bottomDock inside lyricsView only reserves its space for the lyric canvas.
         Item {
@@ -2119,6 +2167,7 @@ Item {
                 onLyricsClicked: root.tabRequested("lyrics")
                 onCommentsClicked: root.tabRequested(root.activeTab === "comments" ? "lyrics" : "comments")
                 onQueueClicked: root.tabRequested(root.activeTab === "queue" ? "lyrics" : "queue")
+                onEqClicked: root.tabRequested(root.activeTab === "eq" ? "lyrics" : "eq")
             }
         }
     }

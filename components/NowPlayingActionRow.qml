@@ -12,22 +12,24 @@ Item {
     signal lyricsClicked()
     signal commentsClicked()
     signal queueClicked()
+    signal eqClicked()
 
-    readonly property var tabs: ["lyrics", "comments", "queue"]
+    readonly property var tabs: ["lyrics", "comments", "queue", "eq"]
     readonly property int activeIndex: Math.max(0, tabs.indexOf(activeTab))
 
     function activate(i) {
         if (i === 0) root.lyricsClicked();
         else if (i === 1) root.commentsClicked();
-        else root.queueClicked();
+        else if (i === 2) root.queueClicked();
+        else root.eqClicked();
     }
 
     implicitHeight: 50
-    implicitWidth: 240
+    implicitWidth: 280
 
     FontLoader { id: heavyFont; source: "../assets/fonts/Montserrat-Black.ttf" }
     readonly property string heavyFamily: (heavyFont.status === FontLoader.Ready && heavyFont.name !== "") ? heavyFont.name : "Montserrat"
-    readonly property real wordPx: 32
+    readonly property real wordPx: 28
     readonly property real wordSqueeze: 0.72
 
     Row {
@@ -35,13 +37,14 @@ Item {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 6
-        spacing: 22
+        spacing: 15
 
         Repeater {
             model: [
                 I18n.tr("LỜI", "LYRICS"),
                 I18n.tr("BÌNH LUẬN", "COMMENTS"),
-                I18n.tr("TIẾP THEO", "UP NEXT")
+                I18n.tr("TIẾP THEO", "UP NEXT"),
+                "EQ"
             ]
 
             delegate: Item {

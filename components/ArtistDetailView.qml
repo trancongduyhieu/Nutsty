@@ -203,7 +203,7 @@ Item {
                                     spacing: 6
 
                                     AppIcon {
-                                        source: "../assets/icons/radio-symbolic.svg"
+                                        source: "../assets/icons/material/ms-sensors.svg"
                                         iconSize: 15
                                         color: "#0c0d10"
                                     }

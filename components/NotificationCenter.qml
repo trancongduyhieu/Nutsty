@@ -26,6 +26,7 @@ Item {
     property bool isOpen: false
     property real targetX: 0
     property real targetY: 64
+    property bool centered: false      // targetX is the panel's middle (notch mode), not the bell
     property real now: Date.now()
 
     signal friendRequestsRequested(real xPos, real yPos)
@@ -41,8 +42,9 @@ Item {
     readonly property var history: store ? store.items : []
     readonly property bool hasPinned: friendRequestCount > 0 || hasUpdate
 
-    function toggleAt(xPos, yPos) {
+    function toggleAt(xPos, yPos, centered) {
         if (root.isOpen) { root.close(); return; }
+        root.centered = centered === true;
         root.targetX = xPos > 0 ? xPos : root.width - 40;
         root.targetY = yPos > 0 ? yPos : 64;
         root.now = Date.now();
@@ -147,7 +149,7 @@ Item {
         id: cardWrap
         width: Math.min(372, root.width - 32)
         height: Math.min(col.implicitHeight, root.height - y - 16)
-        x: Math.max(16, Math.min(root.targetX - width + 40, root.width - width - 16))
+        x: Math.max(16, Math.min(root.centered ? Math.round(root.targetX - width / 2) : root.targetX - width + 40, root.width - width - 16))
         y: Math.max(16, root.targetY + 10)
         scale: root.isOpen ? 1 : 0.96
         transformOrigin: Item.TopRight
@@ -265,8 +267,8 @@ Item {
                             width: parent.width
                             horizontalAlignment: Text.AlignHCenter
                             wrapMode: Text.WordWrap
-                            text: I18n.tr("Bạn bè nghe cùng, bản cập nhật và kết quả xuất nhập sẽ hiện ở đây.",
-                                          "Friends listening along, updates and import or export results show up here.")
+                            text: I18n.tr("Bạn bè nghe cùng, tin nhắn khi nghe cùng, bản cập nhật và kết quả xuất nhập sẽ hiện ở đây.",
+                                          "Friends listening along, their messages, updates and import or export results show up here.")
                             font.family: Theme.fontFamily
                             font.pixelSize: 12
                             color: root.mutedText
@@ -292,7 +294,8 @@ Item {
                         id: row
                         required property var modelData
                         width: ListView.view.width
-                        height: Math.max(56, msg.implicitHeight + 24)
+                        readonly property bool isChat: row.modelData.kind === "chat"
+                        height: Math.max(56, msgCol.implicitHeight + 24)
                         radius: 12
                         color: rowArea.hovered ? root.rowHover : "transparent"
 
@@ -300,28 +303,68 @@ Item {
 
                         RowIcon {
                             id: ic
+                            visible: !row.isChat
                             kind: row.modelData.kind
                             anchors.left: parent.left
                             anchors.leftMargin: 10
                             anchors.top: parent.top
                             anchors.topMargin: 12
                         }
-                        Text {
-                            id: msg
+                        // a chat message shows who sent it: their avatar, with the chat glyph as a badge
+                        RoundedImage {
+                            visible: row.isChat
+                            anchors.fill: ic
+                            radius: 16
+                            source: row.modelData.avatar || ""
+                            sourceSize: Qt.size(64, 64)
+                            initialsText: row.modelData.from || ""
+                            fallbackIconColor: root.accentColor
+                            Rectangle {
+                                width: 16; height: 16; radius: 8
+                                anchors.right: parent.right
+                                anchors.bottom: parent.bottom
+                                anchors.rightMargin: -3
+                                anchors.bottomMargin: -3
+                                color: root.ground
+                                AppIcon {
+                                    anchors.centerIn: parent
+                                    source: Kinds.icon("chat")
+                                    iconSize: 10
+                                    color: Qt.lighter(root.accentColor, 1.3)
+                                }
+                            }
+                        }
+                        Column {
+                            id: msgCol
                             anchors.left: ic.right
                             anchors.leftMargin: 12
                             anchors.right: when.left
                             anchors.rightMargin: 10
                             anchors.verticalCenter: parent.verticalCenter
-                            text: row.modelData.text
-                            wrapMode: Text.Wrap
-                            maximumLineCount: 3
-                            elide: Text.ElideRight
-                            font.family: Theme.fontFamily
-                            font.pixelSize: 13
-                            font.weight: row.modelData.read ? Font.Normal : Font.Medium
-                            color: row.modelData.read ? root.mutedText : "#ffffff"
-                            lineHeight: 1.15
+                            spacing: 2
+                            Text {
+                                width: parent.width
+                                visible: row.isChat
+                                text: row.modelData.from || ""
+                                elide: Text.ElideRight
+                                font.family: Theme.fontFamily
+                                font.pixelSize: 12
+                                font.weight: Font.DemiBold
+                                color: Qt.lighter(root.accentColor, 1.35)
+                            }
+                            Text {
+                                id: msg
+                                width: parent.width
+                                text: row.modelData.text
+                                wrapMode: Text.Wrap
+                                maximumLineCount: row.isChat ? 5 : 3
+                                elide: Text.ElideRight
+                                font.family: Theme.fontFamily
+                                font.pixelSize: 13
+                                font.weight: row.modelData.read ? Font.Normal : Font.Medium
+                                color: row.modelData.read ? root.mutedText : "#ffffff"
+                                lineHeight: 1.15
+                            }
                         }
                         Text {
                             id: when

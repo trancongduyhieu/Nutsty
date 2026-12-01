@@ -5,6 +5,7 @@ import QtQuick.Layouts
 import QtQuick.Controls.Basic
 import "."
 import "window_frame_logic.js" as Frame
+import "notch_activity.js" as Act
 
 Rectangle {
     id: headerRoot
@@ -39,6 +40,91 @@ Rectangle {
     }
     // the chip row's full height inside the open notch (island pill height)
     readonly property real moodRowH: 38
+
+    // Notch activities (notch_activity.js): toasts and the new-track peek grow the center notch
+    // down under its row, one at a time by priority; they wait while the mood island is open.
+    property var actState: Act.empty()
+    readonly property var activity: notchMode ? actState.current : null
+    // the last activity stays drawn while the notch shrinks back
+    property var shownActivity: null
+    onActivityChanged: {
+        if (activity) shownActivity = activity;
+        actTimer.stop();
+        if (activity && !actHold) { actTimer.interval = activity.durationMs; actTimer.start(); }
+    }
+    property bool actHold: false
+    onActHoldChanged: {
+        if (actHold) actTimer.stop();
+        else if (activity) { actTimer.interval = 1600; actTimer.start(); }
+    }
+    readonly property bool actBlocked: moodOpenInNotch
+    onActBlockedChanged: setAct(actBlocked ? Act.suspend(actState) : Act.advance(actState, Date.now(), false))
+    Timer {
+        id: actTimer
+        onTriggered: if (headerRoot.activity) headerRoot.setAct(Act.finish(headerRoot.actState, headerRoot.activity.token, Date.now(), headerRoot.actBlocked))
+    }
+    function pushToast(message, kind) {
+        if (!message) return;
+        setAct(Act.request(actState, "toast", (kind || "info") + "|" + message, { message: message, kind: kind || "info" }, Date.now(), actBlocked));
+    }
+    function pushTrackPeek(key, title, artist, cover) {
+        if (!title) return;
+        setAct(Act.request(actState, "peek", key || title, { title: title, artist: artist || "", cover: cover || "" }, Date.now(), actBlocked));
+    }
+    function dismissActivity() {
+        if (activity) setAct(Act.finish(actState, activity.token, Date.now(), actBlocked));
+    }
+    // Cards with buttons (friend suggestion, listen invite, resume). The owner hears the answer
+    // through notchAction, and notchActionEnded when a card left unanswered (timed out, too old).
+    signal notchAction(string key, string actionId)
+    signal notchActionEnded(string key)
+    function pushAction(key, payload) {
+        setAct(Act.request(actState, "action", key, payload, Date.now(), actBlocked));
+    }
+    // the owner withdrew the card itself (answered elsewhere): no ended signal back
+    function dropAction(key) {
+        if (Act.keysOf(actState, "action").indexOf(key) < 0) return;
+        actAnswered[key] = true;
+        setAct(Act.drop(actState, "action", key, Date.now(), actBlocked));
+    }
+    function answerAction(actionId) {
+        var a = activity;
+        if (!a || a.type !== "action") return;
+        actAnswered[a.key] = true;
+        setAct(Act.finish(actState, a.token, Date.now(), actBlocked));
+        notchAction(a.key, actionId);
+    }
+    property var actAnswered: ({})
+    function setAct(next) {
+        var before = Act.keysOf(actState, "action");
+        actState = next;
+        var after = Act.keysOf(next, "action");
+        for (var i = 0; i < before.length; i++) {
+            var k = before[i];
+            if (after.indexOf(k) >= 0) continue;
+            if (actAnswered[k]) delete actAnswered[k];
+            else notchActionEnded(k);
+        }
+    }
+    property real actMorph: 0
+    property real actMorphVel: 0
+    readonly property real actMorphTarget: activity ? 1 : 0
+    FrameAnimation {
+        running: Math.abs(headerRoot.actMorph - headerRoot.actMorphTarget) > 0.0005 || Math.abs(headerRoot.actMorphVel) > 0.002
+        onTriggered: {
+            var open = headerRoot.actMorphTarget > 0.5;
+            var s = Frame.springStep(headerRoot.actMorph, headerRoot.actMorphVel, headerRoot.actMorphTarget,
+                                     open ? 0.42 : 0.45, open ? 0.8 : 1.0, frameTime);
+            var done = Math.abs(s[0] - headerRoot.actMorphTarget) <= 0.0005 && Math.abs(s[1]) <= 0.002;
+            headerRoot.actMorphVel = done ? 0 : s[1];
+            headerRoot.actMorph = done ? headerRoot.actMorphTarget : s[0];
+            if (done && !open) headerRoot.shownActivity = null;
+        }
+    }
+    // the activity row's size drives the notch while it is up (activityRow measures its content)
+    readonly property real actRowH: activityRow.implicitHeight
+    // how open the center notch is, whoever opened it: glass, smoke and corner radius follow this
+    readonly property real islandMorph: Math.max(moodMorph, actMorph)
     // Now Playing in notch mode: the center notch swaps the nav icons for the view's mode switcher
     // (artwork / lyrics / up next / sleep), as liner keeps its lyric controls in its notch. Same
     // spring as the mood island so the notch width morphs between the two rows.
@@ -74,6 +160,23 @@ Rectangle {
             var done = Math.abs(s[0] - headerRoot.npRowTarget) <= 0.25 && Math.abs(s[1]) <= 0.5;
             headerRoot.npRowVel = done ? 0 : s[1];
             headerRoot.npRowW = done ? headerRoot.npRowTarget : s[0];
+        }
+    }
+    // the mood label's slot in the nav row (0 when hidden), on the same springs as npRowW
+    readonly property real moodSlotTarget: notchMode && moodShown ? moodNotchTxt.implicitWidth + 24 + 8 + navGap : 0
+    readonly property real navGap: notchMode ? 6 : 0
+    property real moodSlotW: 0
+    Component.onCompleted: moodSlotW = moodSlotTarget   // start settled, no spring on launch
+    property real moodSlotVel: 0
+    FrameAnimation {
+        running: Math.abs(headerRoot.moodSlotW - headerRoot.moodSlotTarget) > 0.25 || Math.abs(headerRoot.moodSlotVel) > 0.5
+        onTriggered: {
+            var grow = headerRoot.moodSlotTarget > headerRoot.moodSlotW;
+            var s = Frame.springStep(headerRoot.moodSlotW, headerRoot.moodSlotVel, headerRoot.moodSlotTarget,
+                                     grow ? 0.42 : 0.44, grow ? 0.8 : 1.0, frameTime);
+            var done = Math.abs(s[0] - headerRoot.moodSlotTarget) <= 0.25 && Math.abs(s[1]) <= 0.5;
+            headerRoot.moodSlotVel = done ? 0 : s[1];
+            headerRoot.moodSlotW = done ? headerRoot.moodSlotTarget : Math.max(0, s[0]);
         }
     }
     // where the Now Playing view parents its mode switcher while in notch mode
@@ -119,11 +222,25 @@ Rectangle {
     readonly property Item profileButton: profileBtn
     // the welcome card has just landed in the avatar
     function pulseProfile() { landAnim.restart(); }
+    // average progress of running downloads (0..1), -1 when none: drives the download bubble
+    readonly property real downloadProgress: {
+        if (typeof downloadManager === "undefined" || !downloadManager) return -1;
+        var _rev = downloadManager.revision;
+        return Act.downloadProgress(downloadManager.downloadTasks);
+    }
     property string userAvatar: ""
     property string userName: ""
     // Now Playing covers the feed, so the mood island has nothing to filter there
     property bool isNowPlayingOpen: false
-    signal notificationsClicked(real xPos, real yPos)
+    // centered: xPos is the middle of the center notch (the panel hangs from it), else the bell
+    signal notificationsClicked(real xPos, real yPos, bool centered)
+    function openNotifications() {
+        var pt = notificationBtn.mapToItem(headerRoot, notificationBtn.width / 2, notificationBtn.height);
+        if (headerRoot.notchMode)
+            headerRoot.notificationsClicked(notchFrame.centerMid, pt.y, true);
+        else
+            headerRoot.notificationsClicked(pt.x, pt.y, false);
+    }
     property int unreadNotificationsCount: 0
 
     // Mood Bar Integration in Top Header
@@ -175,11 +292,11 @@ Rectangle {
         id: notchGlass
         z: -2
         readonly property bool active: headerRoot.notchMode && headerRoot.backgroundSourceItem !== null
-                                       && headerRoot.moodMorph > 0.001 && notchFrame.centerVisible
+                                       && headerRoot.islandMorph > 0.001 && notchFrame.centerVisible
         visible: active
-        opacity: Math.min(1, Math.max(0, headerRoot.moodMorph * 1.5))
+        opacity: Math.min(1, Math.max(0, headerRoot.islandMorph * 1.5))
         width: headerRoot.width
-        height: notchFrame.band + Frame.H + headerRoot.moodRowH + 6 + 4
+        height: notchFrame.band + Frame.H + Math.max(headerRoot.moodRowH, headerRoot.actRowH) + 6 + 4
 
         readonly property point cropPos: {
             var _dep = headerRoot.x + headerRoot.y + headerRoot.width + headerRoot.height;
@@ -269,14 +386,17 @@ Rectangle {
         readonly property real closedW: navCluster.implicitWidth + 8
             + (Math.max(headerRoot.npRowW, 1) - navCluster.implicitWidth) * Math.min(1, Math.max(0, headerRoot.npMorph))
         readonly property real openW: Math.max(navCluster.implicitWidth, dynamicMoodIsland.expandedTargetWidth) + 8
-        centerContentWidth: closedW + (openW - closedW) * headerRoot.moodMorph
+        // an activity only ever widens the notch (a short toast keeps the row's width)
+        readonly property real actW: Math.max(closedW, activityRow.implicitWidth + 8)
+        centerContentWidth: closedW + Math.max((openW - closedW) * headerRoot.moodMorph, (actW - closedW) * headerRoot.actMorph)
         // whole pixels: a bottom edge between pixel rows smears into a soft bright line while it moves
-        centerExtraHeight: Math.round((headerRoot.moodRowH + 6) * Math.max(0, headerRoot.moodMorph))
+        centerExtraHeight: Math.round(Math.max((headerRoot.moodRowH + 6) * Math.max(0, headerRoot.moodMorph),
+                                               (headerRoot.actRowH + 4) * Math.max(0, headerRoot.actMorph)))
         // with the glass the smoke lives in the glass layer (glass + 0.5 smoke + fill 0.35 ~ 0.68 dark);
         // without a backdrop source it falls back to a near solid black island
-        centerTint: notchGlass.active ? 0 : 0.92 * Math.min(1, Math.max(0, headerRoot.moodMorph))
+        centerTint: notchGlass.active ? 0 : 0.92 * Math.min(1, Math.max(0, headerRoot.islandMorph))
         // bottom corners round out as it opens (boring.notch: 14 -> 24)
-        centerBottomRadius: Frame.BR + 7 * Math.min(1, Math.max(0, headerRoot.moodMorph))
+        centerBottomRadius: Frame.BR + 7 * Math.min(1, Math.max(0, headerRoot.islandMorph))
         rightContentWidth: headerRoot.navBox * 2 + 2 + 8
         // windowed: concentric with the 24px window corner; maximized: liner's 12px
         cornerRadius: headerRoot.isMaximized ? 12 : 24 - band
@@ -350,6 +470,55 @@ Rectangle {
         MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: headerRoot.collapseRequested() }
     }
 
+    // Center notch activity (toast / track peek): a window onto the notch as it grows, like the
+    // mood chips, so nothing sits outside the notch mid-animation
+    Item {
+        id: activityClip
+        visible: headerRoot.notchMode && notchFrame.centerVisible && headerRoot.actMorph > 0.01 && height > 0.5
+        width: Math.max(0, notchFrame.centerContentWidth)
+        height: Math.max(0, Math.min(headerRoot.actRowH, notchFrame.centerExtraHeight - 2))
+        x: Math.round(notchFrame.centerMid - width / 2)
+        y: notchFrame.band + notchFrame.contentHeight + 1
+        z: 12
+        clip: true
+        // content shows late on the way in and leaves early on the way out (boring.notch)
+        opacity: headerRoot.activity
+            ? Math.min(1, Math.max(0, (headerRoot.actMorph - 0.25) / 0.6))
+            : Math.min(1, Math.max(0, (headerRoot.actMorph - 0.6) / 0.4))
+
+        NotchActivityRow {
+            id: activityRow
+            activity: headerRoot.shownActivity
+            accentColor: headerRoot.accentColor
+            maxWidth: Math.max(220, headerRoot.width - 320)
+            width: implicitWidth
+            height: implicitHeight
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.top: parent.top
+            onHoldChanged: hold => headerRoot.actHold = hold
+            onActivated: headerRoot.dismissActivity()
+            onActionTriggered: actionId => headerRoot.answerAction(actionId)
+            // a new track while the peek is up: a small push on the notch's own spring, so it
+            // swells a few percent and settles back with the same bounce as its width
+            onPeekSwapped: headerRoot.actMorphVel += 1.6
+        }
+    }
+
+    // Downloads in progress: a round island buds off the center notch's right side
+    NotchDownloadBubble {
+        id: downloadBubble
+        z: 3
+        readonly property real notchRight: notchFrame.centerNotchX + Frame.notchOuterWidth("center", notchFrame.centerContentWidth) - Frame.R
+        readonly property real roomRight: Math.round(headerRoot.width) - notchFrame.band - Frame.notchOuterWidth("end", notchFrame.rightContentWidth)
+        readonly property bool fits: notchFrame.centerVisible && notchRight + gap + size + 10 < roomRight
+        progress: headerRoot.notchMode && fits ? headerRoot.downloadProgress : -1
+        activeCount: (typeof downloadManager !== "undefined" && downloadManager) ? downloadManager.activeTasksCount : 0
+        anchorX: notchRight
+        centerY: notchFrame.band + Frame.H / 2 - 1
+        accentColor: headerRoot.accentColor
+        onClicked: headerRoot.downloadPopoverRequested()
+    }
+
     // Center notch slot for the Now Playing mode switcher (YTMusicNowPlayingView parents it here)
     Item {
         id: npNotchHost
@@ -384,7 +553,9 @@ Rectangle {
         // Top Navigation Cluster: Home, Search, Library, Downloads, Settings (Pure Borderless Icons matching wallpaper accent)
         RowLayout {
             id: navCluster
-            spacing: headerRoot.notchMode ? 6 : 14
+            // notch mode: no row spacing, each icon carries its own gap (navGap) so the mood
+            // slot can shrink all the way to 0 without a 6 px jump at the end
+            spacing: headerRoot.notchMode ? 0 : 14
             // gives the center notch over to the Now Playing mode switcher
             opacity: Math.min(1, Math.max(0, 1 - headerRoot.npMorph / 0.5))
             enabled: headerRoot.npMorph < 0.5
@@ -462,6 +633,7 @@ Rectangle {
             // 1. Home Button (windowed header only; the notch layout uses the Nutsty mark in the left notch)
             Item {
                 id: homeBtn
+                Layout.leftMargin: headerRoot.navGap
                 visible: !headerRoot.notchMode
                 // tucks under the open mood island instead of showing through its glass
                 readonly property bool underMood: headerRoot.moodCovers(homeBtn)
@@ -496,6 +668,7 @@ Rectangle {
             // 2. Dedicated Search Button (SimpMusic / Spotify style borderless icon)
             Item {
                 id: searchNavBtn
+                Layout.leftMargin: headerRoot.navGap
                 // tucks under the open mood island instead of showing through its glass
                 readonly property bool underMood: headerRoot.moodCovers(searchNavBtn)
                 opacity: underMood ? 0 : 1
@@ -529,6 +702,7 @@ Rectangle {
             // 3. Downloads / Local Library Button
             Item {
                 id: libBtn
+                Layout.leftMargin: headerRoot.navGap
                 // tucks under the open mood island instead of showing through its glass
                 readonly property bool underMood: headerRoot.moodCovers(libBtn)
                 opacity: underMood ? 0 : 1
@@ -563,18 +737,25 @@ Rectangle {
 
             // Notch mode, home feed: the selected mood in the middle of the icon row; it opens the
             // chip row by growing the center notch down (the island's own pill is unused here)
+            // Its slot (pill + margins + row spacing) springs open and shut, so the notch widens and
+            // narrows smoothly when a view without moods shows instead of snapping (moodSlotW).
             Item {
                 id: moodNotchLabel
-                visible: headerRoot.notchMode && headerRoot.moodShown
-                Layout.preferredWidth: moodNotchTxt.implicitWidth + 24
+                readonly property real pillW: moodNotchTxt.implicitWidth + 24
+                readonly property real fullSlot: pillW + 8 + headerRoot.navGap
+                readonly property real reveal: fullSlot > 0 ? Math.min(1, Math.max(0, headerRoot.moodSlotW / fullSlot)) : 0
+                visible: headerRoot.moodSlotW > 0.5
+                clip: true
+                opacity: reveal
+                // the slot holds its own gap, so the whole thing narrows to 0
+                Layout.preferredWidth: headerRoot.moodSlotW
                 Layout.preferredHeight: headerRoot.navBox
-                Layout.leftMargin: 4
-                Layout.rightMargin: 4
 
                 Rectangle {
-                    anchors.fill: parent
-                    anchors.topMargin: 2
-                    anchors.bottomMargin: 2
+                    anchors.centerIn: parent
+                    anchors.horizontalCenterOffset: headerRoot.navGap / 2
+                    width: moodNotchLabel.pillW
+                    height: parent.height - 4
                     radius: height / 2
                     color: Qt.rgba(headerRoot.accentColor.r, headerRoot.accentColor.g, headerRoot.accentColor.b,
                                    moodNotchMouse.containsMouse ? 1.0 : 0.95)
@@ -585,6 +766,7 @@ Rectangle {
                 Text {
                     id: moodNotchTxt
                     anchors.centerIn: parent
+                    anchors.horizontalCenterOffset: headerRoot.navGap / 2
                     text: headerRoot.formatMoodTitle(headerRoot.selectedMood)
                     font.family: Theme.fontFamily
                     font.pixelSize: 12
@@ -608,6 +790,7 @@ Rectangle {
             // 4. Downloads Queue Popover Button
             Item {
                 id: downloadQueueBtn
+                Layout.leftMargin: headerRoot.navGap
                 // tucks under the open mood island instead of showing through its glass
                 readonly property bool underMood: headerRoot.moodCovers(downloadQueueBtn)
                 opacity: underMood ? 0 : 1
@@ -655,6 +838,7 @@ Rectangle {
             // 5. Settings & Account Button
             Item {
                 id: setBtn
+                Layout.leftMargin: headerRoot.navGap
                 // tucks under the open mood island instead of showing through its glass
                 readonly property bool underMood: headerRoot.moodCovers(setBtn)
                 opacity: underMood ? 0 : 1
@@ -688,6 +872,7 @@ Rectangle {
             // 6. Notification Bell Button (Flat layout, accent indicator badge)
             Item {
                 id: notificationBtn
+                Layout.leftMargin: headerRoot.navGap
                 // tucks under the open mood island instead of showing through its glass
                 readonly property bool underMood: headerRoot.moodCovers(notificationBtn)
                 opacity: underMood ? 0 : 1
@@ -739,10 +924,7 @@ Rectangle {
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: {
-                        var pt = notificationBtn.mapToItem(headerRoot, notificationBtn.width / 2, notificationBtn.height);
-                        headerRoot.notificationsClicked(pt.x, pt.y);
-                    }
+                    onClicked: headerRoot.openNotifications()
                 }
             }
         }

@@ -10,6 +10,8 @@ import "components/social_engine.js" as SocialEngine
 import "components/playback_engine.js" as PlaybackEngine
 import "components/lossless_logic.js" as LosslessLogic
 import "components/lyrics_offset_logic.js" as LyricsOffset
+import "components/equalizer_engine.js" as EqEngine
+import "components/speed_pitch_engine.js" as SpeedPitch
 
 Scope {
     id: appScope
@@ -1989,6 +1991,11 @@ Scope {
     // kind picks the toast icon: update, listen, friend, library, download, success, error, info
     function showToast(msg, kind) {
         if (!msg) return;
+        // notch mode: the message grows out of the center notch instead of a floating toast
+        if (topHeader.notchMode) {
+            topHeader.pushToast(msg, kind || "info");
+            return;
+        }
         win.toastMessage = msg;
         win.toastKind = kind || "info";
         win.toastVisible = true;
@@ -2303,6 +2310,17 @@ Scope {
         win.syncCurrentTrackLiked();
         win.syncNowPlaying(true);
         trackChangeReportTimer.restart();
+        win.fxOnTrackChanged();
+        win.peekTrackInNotch();
+    }
+    // A new track briefly peeks out of the center notch (boring.notch's sneak peek). Not on the
+    // track restored at launch, and not in Now Playing, where the cover is already on screen.
+    readonly property double launchedAt: Date.now()
+    function peekTrackInNotch() {
+        var t = win.currentTrack;
+        if (!t || win.isNowPlayingOpen || Date.now() - win.launchedAt < 5000) return;
+        var title = t.title || t.name || "";
+        topHeader.pushTrackPeek(t.videoId || t.path || title, title, t.artist || "", win.getTrackCoverUrl(t) || "");
     }
     property bool isPlaying: false
     // The recap plays its own snippets: the player pauses while it is open and resumes after
@@ -2430,7 +2448,102 @@ Scope {
     property bool isMochySidePanelOpen: false
     property bool upNextTunerOpen: false
     property bool coverTunerOpen: false
-    property string mochyActiveTab: "lyrics" // "lyrics" | "queue" | "comments"
+    property string mochyActiveTab: "lyrics" // "lyrics" | "queue" | "comments" | "eq"
+    property bool isEqEnabled: false
+    property var eqGains: EqEngine.FLAT_EQ.slice()
+    property var eqCustomPresets: []
+
+    Timer {
+        id: eqApplyTimer
+        interval: 16
+        repeat: false
+        onTriggered: win.pushEqToDaemon()
+    }
+    Timer {
+        id: eqSaveTimer
+        interval: 350
+        repeat: false
+        onTriggered: win.saveSettings()
+    }
+    // Speed, pitch and reverb (Liner keys, see speed_pitch_engine.js / backend/audio_fx.py)
+    property var fxState: SpeedPitch.normalize(null)
+    property string fxTrackKey: ""
+    Timer {
+        id: fxApplyTimer
+        interval: 16
+        repeat: false
+        onTriggered: win.pushFxToDaemon()
+    }
+    Timer {
+        id: fxSaveTimer
+        interval: 350
+        repeat: false
+        onTriggered: win.saveSettings()
+    }
+    function pushFxToDaemon() {
+        Quickshell.execDetached([
+            win.appDir + "/bin/nutsty-bridge",
+            "set_fx", JSON.stringify(SpeedPitch.toPayload(win.fxState))
+        ]);
+    }
+    function setFxState(next) {
+        win.fxState = SpeedPitch.normalize(next);
+        fxApplyTimer.restart();
+        fxSaveTimer.restart();
+    }
+    // Liner resets speed and pitch on a new track unless "Keep across tracks" is on
+    function fxOnTrackChanged() {
+        var t = win.currentTrack;
+        var key = t ? String(t.videoId || t.path || "") : "";
+        if (key === win.fxTrackKey) return;
+        var hadTrack = win.fxTrackKey !== "";
+        win.fxTrackKey = key;
+        if (!hadTrack || !key || win.fxState.keepSpeedAcrossTracks) return;
+        if (win.fxState.playbackRate === 1 && win.fxState.pitchSemitones === 0) return;
+        win.setFxState(SpeedPitch.resetSpeedAndPitch(win.fxState));
+    }
+    function pushEqToDaemon() {
+        Quickshell.execDetached([
+            win.appDir + "/bin/nutsty-bridge",
+            "set_eq", win.isEqEnabled ? "1" : "0", JSON.stringify(EqEngine.normalizeEqGains(win.eqGains))
+        ]);
+    }
+    function setEqEnabled(on) {
+        win.isEqEnabled = !!on;
+        eqApplyTimer.restart();
+        eqSaveTimer.restart();
+    }
+    function setEqGains(gains) {
+        win.eqGains = EqEngine.normalizeEqGains(gains);
+        eqApplyTimer.restart();
+        eqSaveTimer.restart();
+    }
+    function saveEqCustomPreset(name) {
+        var trimmed = String(name || "").trim().slice(0, EqEngine.EQ_PRESET_NAME_MAX);
+        if (!trimmed) return;
+        var next = [{
+            id: "eq_" + Date.now() + "_" + Math.floor(Math.random() * 1000),
+            name: trimmed,
+            gains: EqEngine.normalizeEqGains(win.eqGains)
+        }];
+        var prev = EqEngine.normalizeEqCustomPresets(win.eqCustomPresets);
+        for (var i = 0; i < prev.length; ++i) {
+            if (prev[i].name.toLowerCase() !== trimmed.toLowerCase()) {
+                next.push(prev[i]);
+            }
+        }
+        win.eqCustomPresets = EqEngine.normalizeEqCustomPresets(next);
+        win.saveSettings();
+    }
+    function deleteEqCustomPreset(presetId) {
+        var prev = EqEngine.normalizeEqCustomPresets(win.eqCustomPresets);
+        var out = [];
+        for (var i = 0; i < prev.length; ++i) {
+            if (prev[i].id !== presetId) out.push(prev[i]);
+        }
+        win.eqCustomPresets = out;
+        win.saveSettings();
+    }
     property int mochyPanelStyle: 2 // 1: Flush Split-Rail, 2: Bento Glass Island (User Choice)
     // Preview of the frameless right panel: every tab and the tab buttons share the Up Next lean
     // Right panel look (preview): "classic" framed, "tilt" leaning plane, "type" giant outline type
@@ -2831,6 +2944,17 @@ Scope {
             TopHeaderBar {
                 id: topHeader
                 Layout.fillWidth: true
+                // cards answered in (or timed out of) the notch go back to their owners
+                onNotchAction: (key, actionId) => {
+                    if (key === "suggest") suggestTrackToast.notchAnswered(actionId);
+                    else if (key === "invite") listenInviteToast.notchAnswered(actionId);
+                    else if (key === "resume") resumeListeningToast.notchAnswered(actionId);
+                }
+                onNotchActionEnded: key => {
+                    if (key === "suggest") suggestTrackToast.dismiss();
+                    else if (key === "invite") listenInviteToast.dismiss();
+                    else if (key === "resume") resumeListeningToast.dismiss();
+                }
                 currentTab: win.currentTab
                 currentView: win.currentView
                 moods: win.homeMoods
@@ -2907,7 +3031,7 @@ Scope {
                     settingsModal.visible = true;
                 }
                 unreadNotificationsCount: win.unreadFriendRequestsCount + (win.hasAppUpdate ? 1 : 0) + win.notificationStore.unread
-                onNotificationsClicked: (xPos, yPos) => notificationCenter.toggleAt(xPos, yPos)
+                onNotificationsClicked: (xPos, yPos, centered) => notificationCenter.toggleAt(xPos, yPos, centered)
 
                 onTabSelected: tab => win.filterByTab(tab)
                 onCloseWindowRequested: {
@@ -3455,7 +3579,17 @@ Scope {
 
                     onCloseRequested: win.isMochySidePanelOpen = false
                     isLoggedIn: win.isAuthLoggedIn
+                    isEqEnabled: win.isEqEnabled
+                    eqGains: win.eqGains
+                    eqCustomPresets: win.eqCustomPresets
+                    fx: win.fxState
+                    onFxUpdated: next => win.setFxState(next)
+                    bitPerfectActive: win.bitPerfectActive
                     onTabRequested: tab => win.mochyActiveTab = tab
+                    onEqEnabledToggled: enabled => win.setEqEnabled(enabled)
+                    onEqGainsUpdated: gains => win.setEqGains(gains)
+                    onEqSavePresetRequested: name => win.saveEqCustomPreset(name)
+                    onEqDeletePresetRequested: presetId => win.deleteEqCustomPreset(presetId)
                     onOpenDetailsRequested: {
                         win.isMochySidePanelOpen = false;
                         win.isNowPlayingOpen = true;
@@ -4625,6 +4759,7 @@ Scope {
 
         SuggestTrackToast {
             id: suggestTrackToast
+            notchHost: topHeader
             anchors.top: parent.top
             anchors.topMargin: 20
             anchors.horizontalCenter: parent.horizontalCenter
@@ -4648,8 +4783,9 @@ Scope {
 
         ListenInviteToast {
             id: listenInviteToast
+            notchHost: topHeader
             anchors.top: parent.top
-            anchors.topMargin: suggestTrackToast.isShown ? 140 : 20
+            anchors.topMargin: suggestTrackToast.isShown && !suggestTrackToast.inNotch ? 140 : 20
             anchors.horizontalCenter: parent.horizontalCenter
             accentColor: win.accentColor
             onAcceptRequested: inv => win.acceptListenInvite(inv)
@@ -4657,8 +4793,9 @@ Scope {
 
         ResumeListeningToast {
             id: resumeListeningToast
+            notchHost: topHeader
             anchors.top: parent.top
-            anchors.topMargin: (suggestTrackToast.isShown ? 140 : 20) + (listenInviteToast.isShown ? 130 : 0)
+            anchors.topMargin: (suggestTrackToast.isShown && !suggestTrackToast.inNotch ? 140 : 20) + (listenInviteToast.isShown && !listenInviteToast.inNotch ? 130 : 0)
             anchors.horizontalCenter: parent.horizontalCenter
             accentColor: win.accentColor
             onContinueRequested: p => win.resumeFromOtherDevice(p)
@@ -4901,6 +5038,12 @@ Scope {
             if (obj.crossfadeSeconds !== undefined) win.crossfadeSeconds = Math.max(2, Math.min(12, parseInt(obj.crossfadeSeconds) || 6));
             if (obj.autoMixEnabled !== undefined) win.autoMixEnabled = !!obj.autoMixEnabled;
             if (obj.bassPulseEnabled !== undefined) win.bassPulseEnabled = !!obj.bassPulseEnabled;
+            if (!eqSaveTimer.running) {
+                if (obj.isEqEnabled !== undefined) win.isEqEnabled = !!obj.isEqEnabled;
+                if (obj.eqGains !== undefined) win.eqGains = EqEngine.normalizeEqGains(obj.eqGains);
+            }
+            if (obj.eqCustomPresets !== undefined) win.eqCustomPresets = EqEngine.normalizeEqCustomPresets(obj.eqCustomPresets);
+            if (!fxSaveTimer.running) win.fxState = SpeedPitch.normalize(obj);
             var ll = LosslessLogic.normalizeLosslessSettings(obj, win.isWindowsPlatform);
             win.losslessEnabled = ll.losslessEnabled;
             win.losslessQuality = ll.losslessQuality;
@@ -4976,6 +5119,15 @@ Scope {
             cacheLimitMb: win.cacheLimitMb,
             autoMixEnabled: win.autoMixEnabled,
             bassPulseEnabled: win.bassPulseEnabled,
+            isEqEnabled: win.isEqEnabled,
+            eqGains: EqEngine.normalizeEqGains(win.eqGains),
+            eqCustomPresets: EqEngine.normalizeEqCustomPresets(win.eqCustomPresets),
+            playbackRate: win.fxState.playbackRate,
+            pitchSemitones: win.fxState.pitchSemitones,
+            isPitchLinked: win.fxState.isPitchLinked,
+            keepSpeedAcrossTracks: win.fxState.keepSpeedAcrossTracks,
+            isReverbEnabled: win.fxState.isReverbEnabled,
+            reverbLevel: win.fxState.reverbLevel,
             losslessEnabled: win.losslessEnabled,
             losslessQuality: win.losslessQuality,
             losslessQualityChosen: win.losslessQualityChosen,
@@ -6064,6 +6216,16 @@ Scope {
         id: frostifyIpc
         target: "frostify"
         function testShufflePlay() { mainGrid.shufflePlayRequested(); }
+        // Notch activity check: a toast, or the peek of the playing track, grown out of the center notch
+        function notchToast(msg: string, kind: string) { win.showToast(msg, kind); }
+        function closeNowPlaying() { win.isNowPlayingOpen = false; }
+        function setView(v: string) { win.currentView = v; }
+        // Listen Along chat check: a message lands in the bell like one from a friend would
+        function testChatMessage(from: string, text: string) { floatingChatContainer.spawnBubble(from, "", text); win.notificationStore.addChat(from, "", text); }
+        function openNotifications() { topHeader.openNotifications(); }
+        function notchSuggest() { suggestTrackToast.showSuggestion("Test", "", win.currentTrack || { title: "Test track", artist: "Test artist", videoId: "dQw4w9WgXcQ" }); }
+        function notchInvite() { listenInviteToast.showInvite({ sender_name: "Test", track: { title: "Test track", artist: "Test artist" } }, false); }
+        function notchPeek() { var t = win.currentTrack; if (t) topHeader.pushTrackPeek("ipc" + Date.now(), t.title || t.name || "", t.artist || "", win.getTrackCoverUrl(t) || ""); }
         // Bass pulse check: turn it on/off for this run (not saved) and read what the backdrop gets
         function setBassPulse(on: bool) { win.bassPulseEnabled = on; }
         function bassPulseState(): string {
