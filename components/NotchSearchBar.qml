@@ -87,7 +87,9 @@ Item {
                 selectedTextColor: "#ffffff"
                 font.pixelSize: 14
                 clip: true
-                text: root.ctl ? root.ctl.query : ""
+                // no binding to ctl.query: writing text back mid-composition throws away what the
+                // input method is building (Telex), so outside changes come in through Connections
+                Component.onCompleted: text = root.ctl ? root.ctl.query : ""
                 // displayText also holds what the input method is still composing (Telex "e"
                 // waits for its tone mark), so the search follows every key, not just committed text
                 onDisplayTextChanged: if (root.ctl && activeFocus && root.ctl.query !== displayText) root.ctl.query = displayText

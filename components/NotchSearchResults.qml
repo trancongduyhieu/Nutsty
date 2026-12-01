@@ -105,7 +105,9 @@ Item {
     readonly property int artistH: avatar + 26
     readonly property int nArtists: Math.max(3, Math.floor((maxWidth - 2 * pad + artistGap) / (avatar + 8 + artistGap)))
     readonly property int artistGap: 18
-    readonly property bool showArtists: ytLike && (artists.length > 0 || (loading && shownQuery === ""))
+    // the artists row keeps its place for YouTube-like sources even when a query finds none,
+    // so the panel (and its footer) holds still while typing instead of jumping up and down
+    readonly property bool showArtists: ytLike
     readonly property bool showFooter: canSeeAll || (source !== "soundcloud" && !ytLike)
 
     implicitWidth: maxWidth
@@ -250,8 +252,17 @@ Item {
             font.pixelSize: 11; font.weight: Font.DemiBold; font.letterSpacing: 0.4
             verticalAlignment: Text.AlignVCenter
         }
-        Row {
+        Item {
             visible: root.showArtists
+            width: parent.width; height: root.artistH
+        Text {
+            anchors.centerIn: parent
+            visible: root.artists.length === 0 && !root.loading && root.shownQuery !== ""
+            text: I18n.tr("Không thấy nghệ sĩ nào", "No artists found")
+            color: Theme.textSecondary
+            font.pixelSize: 12
+        }
+        Row {
             height: root.artistH
             spacing: root.artistGap
             Repeater {
@@ -296,6 +307,7 @@ Item {
                     }
                 }
             }
+        }
         }
 
         Item { width: 1; height: 10; visible: root.showFooter }
