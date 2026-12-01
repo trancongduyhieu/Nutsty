@@ -115,6 +115,10 @@ Item {
                     + (showArtists ? 12 + 18 + artistH : 0)
                     + (showFooter ? 10 + 28 : 0) + pad
 
+    // The panel floats over the home page: without this, a click on a card or "See all" also
+    // reaches whatever sits underneath (a playlist card) and both act.
+    MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons; hoverEnabled: true }
+
     Column {
         x: root.pad; y: root.pad
         width: root.width - 2 * root.pad
@@ -163,7 +167,7 @@ Item {
                             }
                         }
                         HoverHandler { id: cardHover; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: root.songPicked(card.modelData, cover) }
+                        TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.songPicked(card.modelData, cover) }
 
                         RoundedImage {
                             id: cover
@@ -283,7 +287,7 @@ Item {
                         }
                     }
                     HoverHandler { id: artHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: root.artistPicked(art.modelData.browseId || art.modelData.name) }
+                    TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.artistPicked(art.modelData.browseId || art.modelData.name) }
                     RoundedImage {
                         anchors.horizontalCenter: parent.horizontalCenter
                         width: root.avatar; height: root.avatar
@@ -327,7 +331,7 @@ Item {
                                                   : Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.25)
                 Behavior on color { ColorAnimation { duration: 140 } }
                 HoverHandler { id: seeAllHover; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: root.seeAllRequested(root.query.trim(), root.source === "local") }
+                TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.seeAllRequested(root.query.trim(), root.source === "local") }
                 Text {
                     id: seeAllText
                     anchors.centerIn: parent

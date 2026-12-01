@@ -49,7 +49,7 @@ Item {
             Behavior on color { ColorAnimation { duration: 140 } }
             Behavior on Layout.preferredWidth { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
             HoverHandler { id: pillHover; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: root.sourceMenuRequested() }
+            TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.sourceMenuRequested() }
             Row {
                 id: pillRow
                 anchors.verticalCenter: parent.verticalCenter
@@ -118,7 +118,7 @@ Item {
             visible: input.displayText.length > 0
             color: clearHover.hovered ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.22) : "transparent"
             HoverHandler { id: clearHover; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: { input.clear(); if (root.ctl) root.ctl.clear(); input.forceActiveFocus(); } }
+            TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: { input.clear(); if (root.ctl) root.ctl.clear(); input.forceActiveFocus(); } }
             AppIcon {
                 anchors.centerIn: parent
                 source: "../assets/icons/material/ms-close.svg"

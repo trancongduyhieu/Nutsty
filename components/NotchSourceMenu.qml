@@ -48,7 +48,7 @@ Rectangle {
                 border.color: selected ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.45)
                                        : Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.25)
                 HoverHandler { id: rowHover; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: root.picked(row.modelData.id) }
+                TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.picked(row.modelData.id) }
                 RowLayout {
                     anchors.fill: parent
                     anchors.leftMargin: 8
