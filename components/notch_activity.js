@@ -8,6 +8,8 @@
 // Activity: { type: "toast"|"peek"|"action", priority, token, key, payload, durationMs, staleMs, at }
 // "action" is a card with buttons (friend suggestion, listen invite, resume): it outranks the
 // rest, lasts payload.durationMs, and is never dropped for age before that time is up.
+// "idle" is the easter egg when the user has been away (NotchIdleGag): lowest priority, shown only
+// when the notch is free, never queued, and dropped (not resumed) when anything else arrives.
 
 var PEEK_MS = 2800;
 var TOAST_MS = 3200;
@@ -17,7 +19,7 @@ function priorityOf(type, payload) {
     if (type === "action") return 4;
     if (type === "toast") return payload && payload.kind === "error" ? 3 : 2;
     if (type === "peek") return 1;
-    return 0;
+    return 0;   // idle
 }
 
 function empty() { return { current: null, queue: [], nextToken: 1 }; }
@@ -29,7 +31,7 @@ function make(state, type, key, payload, now) {
         token: state.nextToken,
         key: key || "",
         payload: payload || {},
-        durationMs: type === "action" ? Math.max(1000, Number(payload && payload.durationMs) || 8000) : (type === "peek" ? PEEK_MS : TOAST_MS),
+        durationMs: (type === "action" || type === "idle") ? Math.max(1000, Number(payload && payload.durationMs) || 8000) : (type === "peek" ? PEEK_MS : TOAST_MS),
         staleMs: type === "action" ? Math.max(STALE_MS, Number(payload && payload.durationMs) || 8000) : STALE_MS,
         at: now
     };
@@ -50,6 +52,8 @@ function sortQueue(q) {
 
 // Returns the new state. `blocked` = the user holds the notch open.
 function request(state, type, key, payload, now, blocked) {
+    // the idle gag only plays on a free notch; it never waits for one
+    if (type === "idle" && (blocked || state.current)) return state;
     var act = make(state, type, key, payload, now);
     var next = { current: state.current, queue: withoutKey(state.queue, type, act.key), nextToken: state.nextToken + 1 };
     // a peek only matters for the newest track: drop any older peek waiting
@@ -61,7 +65,7 @@ function request(state, type, key, payload, now, blocked) {
     var cur = next.current;
     if (!blocked && (!cur || act.priority >= cur.priority || (cur.type === act.type && cur.key === act.key))) {
         // a toast or card that is pushed aside comes back after; a pushed-aside peek is just dropped
-        if (cur && cur.type !== "peek" && !(cur.type === act.type && cur.key === act.key))
+        if (cur && !transient(cur) && !(cur.type === act.type && cur.key === act.key))
             next.queue = sortQueue(next.queue.concat([cur]));
         next.current = act;
     } else {
@@ -69,6 +73,9 @@ function request(state, type, key, payload, now, blocked) {
     }
     return next;
 }
+
+// a peek or the idle gag that loses the notch is dropped, not brought back later
+function transient(a) { return a.type === "peek" || a.type === "idle"; }
 
 // The current activity ended (its timer, or a click). Ignores stale tokens.
 function finish(state, token, now, blocked) {
@@ -93,7 +100,7 @@ function advance(state, now, blocked) {
 // The user opened the notch: whatever showed goes back to the queue (a peek is dropped).
 function suspend(state) {
     if (!state.current) return state;
-    var q = state.current.type !== "peek" ? sortQueue(state.queue.concat([state.current])) : state.queue;
+    var q = !transient(state.current) ? sortQueue(state.queue.concat([state.current])) : state.queue;
     return { current: null, queue: q, nextToken: state.nextToken };
 }
 

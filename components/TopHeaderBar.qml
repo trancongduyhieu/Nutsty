@@ -54,8 +54,9 @@ Rectangle {
     }
     property bool actHold: false
     onActHoldChanged: {
-        if (actHold) actTimer.stop();
-        else if (activity) { actTimer.interval = 1600; actTimer.start(); }
+        if (actHold && !idleGagShowing) actTimer.stop();
+        // the idle gag keeps its own timeline: leaving it does not cut it short
+        else if (activity && activity.type !== "idle") { actTimer.interval = 1600; actTimer.start(); }
     }
     readonly property bool actBlocked: moodOpenInNotch
     onActBlockedChanged: setAct(actBlocked ? Act.suspend(actState) : Act.advance(actState, Date.now(), false))
@@ -70,6 +71,23 @@ Rectangle {
     function pushTrackPeek(key, title, artist, cover) {
         if (!title) return;
         setAct(Act.request(actState, "peek", key || title, { title: title, artist: artist || "", cover: cover || "" }, Date.now(), actBlocked));
+    }
+    // the idle easter egg (notch_idle.js): plays only on a free notch, never waits
+    function pushIdleGag(gag, durationMs) {
+        setAct(Act.request(actState, "idle", "idle", { gag: gag, durationMs: durationMs }, Date.now(), actBlocked));
+    }
+    readonly property bool idleGagShowing: activity !== null && activity.type === "idle"
+    // lifted once the notch has fully opened, and kept lifted while landings dent it
+    property bool gagUnclipped: false
+    onActMorphChanged: if (actMorph > 0.98 && activityRow.overflowing) gagUnclipped = true
+    Connections {
+        target: activityRow
+        function onOverflowingChanged() { if (!activityRow.overflowing) headerRoot.gagUnclipped = false; }
+    }
+    // a gag asked for by hand (Settings preview): a toast or peek in the way steps aside, a card does not
+    function forceIdleGag(gag, durationMs) {
+        if (activity && activity.type !== "action") dismissActivity();
+        pushIdleGag(gag, durationMs);
     }
     function dismissActivity() {
         if (activity) setAct(Act.finish(actState, activity.token, Date.now(), actBlocked));
@@ -480,7 +498,8 @@ Rectangle {
         x: Math.round(notchFrame.centerMid - width / 2)
         y: notchFrame.band + notchFrame.contentHeight + 1
         z: 12
-        clip: true
+        // the idle gag's letters jump out of the notch while it is fully open
+        clip: !headerRoot.gagUnclipped
         // content shows late on the way in and leaves early on the way out (boring.notch)
         opacity: headerRoot.activity
             ? Math.min(1, Math.max(0, (headerRoot.actMorph - 0.25) / 0.6))
@@ -491,7 +510,8 @@ Rectangle {
             activity: headerRoot.shownActivity
             accentColor: headerRoot.accentColor
             maxWidth: Math.max(220, headerRoot.width - 320)
-            width: implicitWidth
+            // the idle gag spans the whole notch so its call can slide to the notch's left edge
+            width: activity && activity.type === "idle" ? Math.max(implicitWidth, parent.width) : implicitWidth
             height: implicitHeight
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.top: parent.top
@@ -501,6 +521,8 @@ Rectangle {
             // a new track while the peek is up: a small push on the notch's own spring, so it
             // swells a few percent and settles back with the same bounce as its width
             onPeekSwapped: headerRoot.actMorphVel += 1.6
+            // a letter landing dents the notch, which springs back
+            onIdleImpact: force => headerRoot.actMorphVel -= Math.min(1.2, force / 450)
         }
     }
 

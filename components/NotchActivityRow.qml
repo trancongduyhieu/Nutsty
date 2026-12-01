@@ -16,6 +16,9 @@ Item {
     signal holdChanged(bool hold)
     signal activated()
     signal actionTriggered(string actionId)
+    signal idleImpact(real force)
+    // the idle gag's letters may leave the notch for a moment (the owner lifts its clip)
+    readonly property bool overflowing: type === "idle" && idleGag.overflowing
 
     readonly property string type: activity ? activity.type : ""
     readonly property var payload: activity ? activity.payload : ({})
@@ -23,13 +26,15 @@ Item {
     readonly property color tone: isError ? Qt.rgba(244 / 255, 63 / 255, 94 / 255, 1) : accentColor
 
     implicitWidth: type === "action" ? Math.min(maxWidth, 400)
+        : type === "idle" ? Math.min(maxWidth, idleGag.implicitWidth)
         : Math.min(maxWidth, (type === "peek" ? peekRow.implicitWidth : toastRow.implicitWidth) + 24)
     implicitHeight: type === "action" ? actionCol.implicitHeight + 18
+        : type === "idle" ? idleGag.implicitHeight
         : (type === "peek" ? 46 : Math.max(40, toastLabel.implicitHeight + 18))
     readonly property real accentLuma: 0.299 * accentColor.r + 0.587 * accentColor.g + 0.114 * accentColor.b
 
     Accessible.role: Accessible.AlertMessage
-    Accessible.name: type === "peek" ? I18n.tr("Đang phát: ", "Now playing: ") + (payload.title || "")
+    Accessible.name: type === "idle" ? "Nutsty" : type === "peek" ? I18n.tr("Đang phát: ", "Now playing: ") + (payload.title || "")
         : (type === "action" ? (payload.eyebrow || "") + " " + (payload.title || "") : (payload.message || ""))
 
     // the whole row: a click dismisses a toast or peek (cards answer through their buttons only)
@@ -128,6 +133,17 @@ Item {
         coverShow: root.inAmount(root.swapT)
         textShow: root.textInAmount(root.swapT)
         textShift: 8 * (1 - root.textInAmount(root.swapT))
+    }
+
+    // Idle easter egg (notch_idle.js): laid out across the whole notch width
+    NotchIdleGag {
+        id: idleGag
+        visible: root.type === "idle"
+        anchors.fill: parent
+        gagId: root.type === "idle" ? (root.payload.gag || "") : ""
+        token: root.activity && root.type === "idle" ? root.activity.token : 0
+        accentColor: root.accentColor
+        onImpact: force => root.idleImpact(force)
     }
 
     // Action card: who / what on top, the track in the middle, buttons below

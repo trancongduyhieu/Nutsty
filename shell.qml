@@ -12,6 +12,7 @@ import "components/lossless_logic.js" as LosslessLogic
 import "components/lyrics_offset_logic.js" as LyricsOffset
 import "components/equalizer_engine.js" as EqEngine
 import "components/speed_pitch_engine.js" as SpeedPitch
+import "components/notch_idle.js" as IdleGag
 
 Scope {
     id: appScope
@@ -2323,6 +2324,39 @@ Scope {
         topHeader.pushTrackPeek(t.videoId || t.path || title, title, t.artist || "", win.getTrackCoverUrl(t) || "");
     }
     property bool isPlaying: false
+
+    // Idle easter egg (notch_idle.js): nothing playing, window on screen and the pointer still
+    // for a while, the center notch calls out. Pointer movement re-arms it; a gag already playing
+    // runs to its end (a click on it still closes it).
+    property double idleSince: Date.now()
+    property int idlePlayed: 0
+    property string idleLastGag: ""
+    readonly property bool idleEligible: !win.isPlaying && win.visible
+        && (typeof win.minimized !== "undefined" ? !win.minimized : true)
+    function noteUserActive() {
+        var now = Date.now();
+        if (now - win.idleSince < 400 && win.idlePlayed === 0) return;
+        win.idleSince = now;
+        win.idlePlayed = 0;
+        if (idleGagTimer.running) idleGagTimer.restart();
+    }
+    function playIdleGag(forced) {
+        if (!topHeader.notchMode) return false;
+        var gag = forced || IdleGag.pick(Math.random(), win.idleLastGag);
+        win.idleLastGag = gag;
+        if (forced) topHeader.forceIdleGag(gag, IdleGag.durationOf(gag));
+        else topHeader.pushIdleGag(gag, IdleGag.durationOf(gag));
+        return true;
+    }
+    Timer {
+        id: idleGagTimer
+        interval: Math.max(1000, IdleGag.nextDelay(win.idlePlayed))
+        running: win.idleEligible && IdleGag.nextDelay(win.idlePlayed) > 0
+        onTriggered: {
+            win.playIdleGag("");
+            win.idlePlayed += 1;
+        }
+    }
     // The recap plays its own snippets: the player pauses while it is open and resumes after
     // Recap: the playing track fades out over ~0.9s and pauses on entry,
     // then resumes at volume 0 and fades back to the user's level on exit.
@@ -2675,6 +2709,18 @@ Scope {
         border.width: 0
         clip: true
         focus: true
+        // pointer activity anywhere in the window re-arms the idle easter egg (passive: steals nothing)
+        // (only real movement: Qt also sends hover updates when content moves under a still pointer)
+        HoverHandler {
+            property point lastPos: Qt.point(-1, -1)
+            onPointChanged: {
+                var p = point.scenePosition;
+                if (Math.abs(p.x - lastPos.x) + Math.abs(p.y - lastPos.y) < 3) return;
+                lastPos = p;
+                win.noteUserActive();
+            }
+        }
+        PointHandler { onActiveChanged: win.noteUserActive() }
         Keys.onPressed: (event) => {
             if (event.key === Qt.Key_Space) {
                 if (searchView && searchView.isInputActiveFocus) return;
@@ -6223,6 +6269,7 @@ Scope {
         // Listen Along chat check: a message lands in the bell like one from a friend would
         function testChatMessage(from: string, text: string) { floatingChatContainer.spawnBubble(from, "", text); win.notificationStore.addChat(from, "", text); }
         function openNotifications() { topHeader.openNotifications(); }
+        function idleGag(gag: string) { win.playIdleGag(gag); }
         function notchSuggest() { suggestTrackToast.showSuggestion("Test", "", win.currentTrack || { title: "Test track", artist: "Test artist", videoId: "dQw4w9WgXcQ" }); }
         function notchInvite() { listenInviteToast.showInvite({ sender_name: "Test", track: { title: "Test track", artist: "Test artist" } }, false); }
         function notchPeek() { var t = win.currentTrack; if (t) topHeader.pushTrackPeek("ipc" + Date.now(), t.title || t.name || "", t.artist || "", win.getTrackCoverUrl(t) || ""); }

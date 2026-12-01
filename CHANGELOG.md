@@ -25,6 +25,7 @@ Số phiên bản có dạng `A.B.C`, ví dụ `1.2.0`:
 - **Tai thỏ báo bài mới**: Khi Nutsty tự chuyển sang bài kế tiếp, tai thỏ nhô ra vài giây với ảnh bìa, tên bài và nghệ sĩ. Đổi bài liên tục thì nội dung chuyển mượt: ảnh bìa cũ thu nhỏ và mờ đi, ảnh mới nở ra, tên bài cũ trượt lên còn tên mới trượt vào, kèm một cú nảy nhẹ.
 - **Bong bóng tải xuống cạnh tai thỏ**: Khi đang tải nhạc, một bong bóng tròn nhỏ tách ra từ bên phải tai thỏ, có vòng tiến độ chạy quanh. Rê chuột lên để xem đang tải bao nhiêu bài, bấm để mở danh sách tải xuống. Tải xong bong bóng thu về.
 - **Xem lại tin nhắn khi nghe cùng**: Tin nhắn bạn bè gửi lúc nghe cùng vẫn bay lên như cũ, nhưng giờ còn được lưu trong bảng Thông báo (nút chuông) kèm ảnh đại diện và tên người gửi, để lỡ bỏ qua thì vẫn vào đọc lại được.
+- **Tai thỏ gọi khi bạn vắng mặt**: Không phát nhạc và để yên chuột khoảng 3 phút, tai thỏ sẽ lên tiếng gọi bạn, mỗi lần một câu khác nhau. Thỉnh thoảng còn có một bất ngờ nhỏ. Bấm vào tai thỏ nếu muốn nó thôi sớm.
 
 ### Fixed
 - **Hủy tải xuống là hủy hẳn**: Trước đây bấm hủy một bài đang tải, có lúc bài vẫn tải xong và hiện trong mục Đã tải. Giờ hủy là dừng ngay, mọi phần đã tải dở (kể cả ảnh bìa) đều được xóa, và bài không vào thư viện.
