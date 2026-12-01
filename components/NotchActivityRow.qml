@@ -30,7 +30,7 @@ Item {
         : Math.min(maxWidth, (type === "peek" ? peekRow.implicitWidth : toastRow.implicitWidth) + 24)
     implicitHeight: type === "action" ? actionCol.implicitHeight + 18
         : type === "idle" ? idleGag.implicitHeight
-        : (type === "peek" ? 46 : Math.max(40, toastLabel.implicitHeight + 18))
+        : (type === "peek" ? 46 : Math.max(40, toastRow.label.implicitHeight + 18))
     readonly property real accentLuma: 0.299 * accentColor.r + 0.587 * accentColor.g + 0.114 * accentColor.b
 
     Accessible.role: Accessible.AlertMessage
@@ -46,80 +46,95 @@ Item {
     }
     HoverHandler { onHoveredChanged: root.holdChanged(hovered) }
 
-    // Toast: kind badge + message (two lines at most)
-    Row {
-        id: toastRow
-        visible: root.type === "toast"
-        anchors.centerIn: parent
-        spacing: 10
-
-        Rectangle {
-            width: 26; height: 26; radius: 13
-            anchors.verticalCenter: parent.verticalCenter
-            color: Qt.rgba(root.tone.r, root.tone.g, root.tone.b, 0.22)
-            AppIcon {
-                anchors.centerIn: parent
-                source: Kinds.icon(root.payload.kind)
-                iconSize: 14
-                color: Qt.lighter(root.tone, 1.3)
-            }
-        }
-
-        Text {
-            id: toastLabel
-            anchors.verticalCenter: parent.verticalCenter
-            width: Math.min(implicitWidth, root.maxWidth - 24 - 36)
-            text: root.payload.message || ""
-            color: "#ffffff"
-            font.family: Theme.fontFamily
-            font.pixelSize: 13
-            font.weight: Font.Medium
-            wrapMode: Text.Wrap
-            maximumLineCount: 2
-            elide: Text.ElideRight
-        }
-    }
-
-    // Peek: the new track, cover then title over artist. A track change while a peek is up
-    // swaps the content in place like the Dynamic Island: the old cover shrinks and fades as the
-    // new one blooms, the old text slides up and out while the new text rises in a beat later.
-    // swapT runs 0 -> 1; a change mid-swap starts the next one from where the incoming layer is.
-    property var peekOutPayload: ({})
-    property real peekOutStart: 1      // how visible the outgoing layer was when it started leaving
+    // Swapping in place, like the Dynamic Island: when a toast or peek replaces another (Liked,
+    // then Unliked; a new track; a toast after a peek) the old content leaves while the new one
+    // arrives. The old cover / badge shrinks and fades as the new one blooms, the old text slides
+    // up and out while the new text rises in a beat later. Two toasts of the same kind keep their
+    // badge still and swap only the words. swapT runs 0 -> 1; a change mid-swap starts the next
+    // one from where the incoming layer had got to.
+    property string outType: ""
+    property var outPayload: ({})
+    property real outStart: 1      // how visible the outgoing layer was when it started leaving
+    property bool keepBadge: false
     property real swapT: 1
     property var lastActivity: null
     NumberAnimation on swapT { id: swapAnim; running: false; from: 0; to: 1; duration: 360 }
+    function swaps(t) { return t === "toast" || t === "peek"; }
     onActivityChanged: {
         var prev = root.lastActivity;
         root.lastActivity = root.activity;
-        if (!prev || !root.activity || prev.type !== "peek" || root.activity.type !== "peek"
+        if (!prev || !root.activity || !root.swaps(prev.type) || !root.swaps(root.activity.type)
             || prev.token === root.activity.token) return;
-        // the layer that was coming in becomes the one going out, at the strength it had reached
-        root.peekOutStart = swapAnim.running ? root.inAmount(root.swapT) : 1;
-        root.peekOutPayload = prev.payload || {};
+        // the same toast again just restarts its timer: nothing to swap
+        if (prev.type === "toast" && root.activity.type === "toast"
+            && (prev.payload || {}).message === (root.activity.payload || {}).message
+            && (prev.payload || {}).kind === (root.activity.payload || {}).kind) return;
+        root.outStart = swapAnim.running ? root.inAmount(root.swapT) : 1;
+        root.outType = prev.type;
+        root.outPayload = prev.payload || {};
+        root.keepBadge = prev.type === "toast" && root.activity.type === "toast"
+            && Kinds.icon((prev.payload || {}).kind) === Kinds.icon((root.activity.payload || {}).kind)
+            && Kinds.isError((prev.payload || {}).kind) === Kinds.isError((root.activity.payload || {}).kind);
         swapAnim.restart();
-        root.peekSwapped();
+        root.contentSwapped();
     }
-    signal peekSwapped()
+    signal contentSwapped()
     function clamp01(v) { return Math.min(1, Math.max(0, v)); }
     function easeOut(v) { var u = 1 - root.clamp01(v); return 1 - u * u * u; }
     // incoming text lags the cover by a short beat; the outgoing layer is gone by 60%
     function inAmount(t) { return root.easeOut(t / 0.85); }
     function textInAmount(t) { return root.easeOut((t - 0.15) / 0.85); }
     function outAmount(t) { return root.easeOut(t / 0.6); }
+    // a toast's words are one line where the next one lands: the old words are gone by 40% and
+    // the new ones start at 30%, so the two lines barely overlap
+    function toastOutAmount(t) { return root.easeOut(t / 0.4); }
+    function toastInAmount(t) { return root.easeOut((t - 0.3) / 0.7); }
+    readonly property bool swapping: swapT < 1
+    readonly property real outGone: outAmount(swapT)
+
+    // outgoing toast (only while a swap runs)
+    NotchToastLayer {
+        visible: root.swapping && root.outType === "toast" && opacity > 0.001
+        anchors.left: parent.left
+        anchors.leftMargin: 12
+        anchors.verticalCenter: parent.verticalCenter
+        info: root.outPayload
+        accentColor: root.accentColor
+        maxWidth: root.maxWidth
+        readonly property real wordsGone: root.toastOutAmount(root.swapT)
+        badgeShow: root.keepBadge ? 0 : root.outStart * (1 - root.outGone)
+        badgeFrom: 0.8
+        textShow: root.outStart * (1 - wordsGone)
+        textShift: -10 * wordsGone
+    }
+
+    // current toast
+    NotchToastLayer {
+        id: toastRow
+        visible: root.type === "toast"
+        anchors.left: parent.left
+        anchors.leftMargin: 12
+        anchors.verticalCenter: parent.verticalCenter
+        info: root.payload
+        accentColor: root.accentColor
+        maxWidth: root.maxWidth
+        readonly property real wordsIn: root.outType === "toast" ? root.toastInAmount(root.swapT) : root.textInAmount(root.swapT)
+        badgeShow: root.keepBadge ? 1 : root.inAmount(root.swapT)
+        textShow: wordsIn
+        textShift: 10 * (1 - wordsIn)
+    }
 
     // outgoing track (only while a swap runs)
     NotchPeekLayer {
-        visible: root.type === "peek" && root.swapT < 1 && opacity > 0.001
+        visible: root.swapping && root.outType === "peek" && opacity > 0.001
         anchors.centerIn: parent
-        info: root.peekOutPayload
+        info: root.outPayload
         accentColor: root.accentColor
         maxTextWidth: root.maxWidth - 24 - 42 - 26
-        readonly property real gone: root.outAmount(root.swapT)
-        coverShow: root.peekOutStart * (1 - gone)
+        coverShow: root.outStart * (1 - root.outGone)
         coverFrom: 0.9
-        textShow: root.peekOutStart * (1 - gone)
-        textShift: -8 * gone
+        textShow: root.outStart * (1 - root.outGone)
+        textShift: -8 * root.outGone
     }
 
     // current track

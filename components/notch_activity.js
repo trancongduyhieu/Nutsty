@@ -64,8 +64,10 @@ function request(state, type, key, payload, now, blocked) {
     }
     var cur = next.current;
     if (!blocked && (!cur || act.priority >= cur.priority || (cur.type === act.type && cur.key === act.key))) {
-        // a toast or card that is pushed aside comes back after; a pushed-aside peek is just dropped
-        if (cur && !transient(cur) && !(cur.type === act.type && cur.key === act.key))
+        // a toast or card that is pushed aside comes back after; a pushed-aside peek is just dropped,
+        // and so is a toast replaced by a newer toast of its own rank (Liked, then Unliked: the
+        // newer one says what is true now, so the old one must not come back after it)
+        if (cur && !transient(cur) && !(cur.type === act.type && cur.key === act.key) && !supersedes(act, cur))
             next.queue = sortQueue(next.queue.concat([cur]));
         next.current = act;
     } else {
@@ -73,6 +75,9 @@ function request(state, type, key, payload, now, blocked) {
     }
     return next;
 }
+
+// a newer toast of the same rank takes the place of the one showing
+function supersedes(act, cur) { return act.type === "toast" && cur.type === "toast" && act.priority === cur.priority; }
 
 // a peek or the idle gag that loses the notch is dropped, not brought back later
 function transient(a) { return a.type === "peek" || a.type === "idle"; }

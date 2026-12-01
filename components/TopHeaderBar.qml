@@ -571,15 +571,21 @@ Rectangle {
             maxWidth: Math.max(220, headerRoot.width - 320)
             // the idle gag spans the whole notch so its call can slide to the notch's left edge
             width: activity && activity.type === "idle" ? Math.max(implicitWidth, parent.width) : implicitWidth
+            // the next toast or track eases to its width with the notch, so the badge / cover
+            // glides instead of jumping when the new words are shorter or longer
+            Behavior on width {
+                enabled: activityRow.activity !== null && activityRow.activity.type !== "idle"
+                NumberAnimation { duration: 360; easing.type: Easing.OutCubic }
+            }
             height: implicitHeight
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.top: parent.top
             onHoldChanged: hold => headerRoot.actHold = hold
             onActivated: headerRoot.dismissActivity()
             onActionTriggered: actionId => headerRoot.answerAction(actionId)
-            // a new track while the peek is up: a small push on the notch's own spring, so it
-            // swells a few percent and settles back with the same bounce as its width
-            onPeekSwapped: headerRoot.actMorphVel += 1.6
+            // new content while the notch is up (a new track, the next toast): a small push on
+            // the notch's own spring, so it swells a few percent and settles back with its width
+            onContentSwapped: headerRoot.actMorphVel += 1.6
             // a letter landing dents the notch, which springs back
             onIdleImpact: force => headerRoot.actMorphVel -= Math.min(1.2, force / 450)
         }
