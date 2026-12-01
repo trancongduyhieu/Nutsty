@@ -5,6 +5,7 @@ import QtQuick.Effects
 import QtQuick.Shapes
 import Quickshell
 import "."
+import "cover_art.js" as CoverArt
 
 Item {
     id: root
@@ -496,8 +497,7 @@ Item {
         ? root.coverFallbackUrl : root.coverImageUrlPrimary
     readonly property string coverImageUrlPrimary: {
         if (root.resolvedSquareImage !== "") {
-            var r = root.resolvedSquareImage;
-            return (r.startsWith("/") && !r.startsWith("file://")) ? ("file://" + r) : r;
+            return CoverArt.imageUrl(root.resolvedSquareImage);
         }
         if (!root.currentTrack) return "";
         var s = String(root.currentTrack.image || root.currentTrack.artUrl || root.currentTrack.cover || root.currentTrack.thumbnail || "");
@@ -505,7 +505,7 @@ Item {
             s = "https://i.ytimg.com/vi/" + root.currentTrack.videoId + "/hqdefault.jpg";
         }
         if (s.indexOf("i.ytimg.com") !== -1) s = s.split("?")[0];
-        return (s.startsWith("/") && !s.startsWith("file://")) ? ("file://" + s) : s;
+        return CoverArt.imageUrl(s);
     }
 
     function easeOutCubic(x) {
@@ -668,8 +668,16 @@ Item {
         syncVisibleLines(root.effectiveLyricTime);
     }
 
+    // Lite mode (no GPU, CPU-rendered): 15 steps a second instead of every vsync
+    readonly property bool clockLive: root.isPanelRenderable && root.lyricSchedule.count > 0 && root.isPlaying
     FrameAnimation {
-        running: root.isPanelRenderable && root.lyricSchedule.count > 0 && root.isPlaying
+        running: root.clockLive && !root.liteMode
+        onTriggered: root.advanceClock()
+    }
+    Timer {
+        interval: 66
+        repeat: true
+        running: root.clockLive && root.liteMode
         onTriggered: root.advanceClock()
     }
 

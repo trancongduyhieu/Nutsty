@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Effects
+import "cover_art.js" as CoverArt
 
 Item {
     id: root
@@ -15,7 +16,7 @@ Item {
 
     readonly property bool isWindowActive: (typeof win === "undefined" || !win || Boolean(win.isWindowEffectivelyActive))
     // Lite mode (on by default without a GPU): each animated frame re-runs the full-window warp + 64px
-    // blur, so the artwork stays a static blurred frame instead
+    // blur, so the artwork stays a static, smoothly upscaled frame instead (liteHaze below)
     readonly property bool liteMode: (typeof win !== "undefined" && win && Boolean(win.liteMode))
 
     // Time counter for serene fluid 2D warping wave (50s period)
@@ -104,7 +105,7 @@ Item {
         backImg.source = "";
     }
     function sync() {
-        var want = String(root.source);
+        var want = CoverArt.imageUrl(root.source);
         if (want === String(frontImg.source)) {
             // Back to the artwork already on screen (cancelled skip): drop the pending one
             if (mixT > 0 || String(backImg.source) !== "") { mixAnim.stop(); settling = false; mixT = 0; backImg.source = ""; }
@@ -190,12 +191,28 @@ Item {
         height: root.height
         source: warpEffect
         scale: 1 + root.pulseZoom * root.pulse + root.bodyZoom * root.body
-        visible: root.frontImg.status === Image.Ready
+        visible: root.frontImg.status === Image.Ready && !root.liteMode
         blurEnabled: true
         blur: 1.0
         blurMax: 64
         saturation: 1.45
         brightness: -0.04
+    }
+
+    // Lite mode: the warp + MultiEffect chain keeps the window repainting about 13 times a second even
+    // with the warp still and the blur off (measured: ~40 ms of CPU a frame without a GPU). A 16 px copy
+    // of the artwork stretched over the window with smooth scaling reads as the same soft haze and
+    // costs one plain texture per repaint
+    Image {
+        id: liteHaze
+        anchors.fill: parent
+        visible: root.liteMode && status === Image.Ready
+        source: root.liteMode ? root.frontImg.source : ""
+        sourceSize: Qt.size(16, 16)
+        fillMode: Image.PreserveAspectCrop
+        asynchronous: true
+        smooth: true
+        scale: Math.max(1.0, root.zoom)
     }
 
     // Fallback subtle dark atmosphere while the very first artwork loads

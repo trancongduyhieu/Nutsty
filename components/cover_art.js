@@ -333,3 +333,15 @@ function fileUrl(path) {
     var p = String(path).replace(/\\/g, "/");
     return /^[A-Za-z]:\//.test(p) ? "file:///" + p : "file://" + p;
 }
+
+// Image source for a cover that may be a local path: local thumbnails come from library.py as
+// plain paths, and on Windows "C:\..." reads as a URL with scheme "c" (QML: Protocol "c" is unknown).
+// Also repairs a path already stored in a url property ("c:%5CUsers%5C..."). URLs pass unchanged.
+function imageUrl(src) {
+    var s = String(src || "");
+    if (/^[A-Za-z]:/.test(s)) {
+        try { s = decodeURIComponent(s); } catch (e) {}
+        return fileUrl(s);
+    }
+    return s.charAt(0) === "/" ? fileUrl(s) : s;
+}

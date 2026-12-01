@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Effects
 import "."
+import "cover_art.js" as CoverArt
 
 Item {
     id: root
@@ -63,7 +64,7 @@ Item {
     }
 
     readonly property url effectiveSource: {
-        var s = String(root.source);
+        var s = CoverArt.imageUrl(root.source);
         if (root.highResFallbackActive && s.indexOf("maxresdefault.jpg") !== -1) {
             return s.replace("maxresdefault.jpg", "hqdefault.jpg");
         }
@@ -71,7 +72,7 @@ Item {
             var fitted = root.fittedGoogleUrl(s);
             if (fitted !== "") return fitted;
         }
-        return root.source;
+        return s;
     }
 
     // Effective zoom scale (automatically zooms 1.34x for 4:3 YouTube thumbnails to crop black bars)

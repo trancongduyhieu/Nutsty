@@ -67,8 +67,17 @@ Item {
         syncVisible();
     }
 
+    // Lite mode (no GPU, CPU-rendered): 15 steps a second instead of every vsync
+    readonly property bool liteMode: typeof win !== "undefined" && win && Boolean(win.liteMode)
+    readonly property bool clockLive: root.renderable && root.isPlaying && root.motion.lines.length > 0
     FrameAnimation {
-        running: root.renderable && root.isPlaying && root.motion.lines.length > 0
+        running: root.clockLive && !root.liteMode
+        onTriggered: root.advanceClock()
+    }
+    Timer {
+        interval: 66
+        repeat: true
+        running: root.clockLive && root.liteMode
         onTriggered: root.advanceClock()
     }
 
