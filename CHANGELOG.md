@@ -7,6 +7,16 @@ Số phiên bản có dạng `A.B.C`, ví dụ `1.2.0`:
 - **B (số thứ 2)** tăng khi có tính năng mới mà mọi thứ cũ vẫn dùng bình thường. Số thứ 3 về 0, ví dụ `2.1.3` lên `2.2.0`.
 - **A (số đầu tiên)** tăng khi có thay đổi lớn buộc bạn làm lại gì đó hoặc dữ liệu, cài đặt của bản cũ không dùng được nữa. Hai số sau về 0, ví dụ `2.4.1` lên `3.0.0`.
 
+## [3.0.1] - 2026-12-01
+
+### Added
+- **Lời bài hát chạy dưới tai thỏ**: Bật "Lời bài hát dưới tai thỏ" trong Cài đặt > Lời bài hát Desktop thì câu đang hát hiện ngay dưới tai thỏ giữa, chữ sáng dần theo giọng ca. Câu dài quá thì tự chạy ngang, đổi câu thì câu cũ trượt lên nhường chỗ câu mới. Lời tự ẩn khi bạn đang mở thẻ Lời bài hát. Mặc định tắt.
+- **Bạn bè nghe cùng hiện trên tai thỏ**: Khi có người nghe cùng bạn, ảnh đại diện của họ xếp chồng sau ảnh của bạn trên tai thỏ, có viền theo màu ảnh bìa. Người vào thì ảnh nảy ra, người rời thì ảnh thu lại. Rê chuột lên để xem ai đang nghe cùng, bấm để mở danh sách người nghe cùng ngay bên dưới tai thỏ. Thanh phát nhạc nhờ vậy cũng gọn hơn: khi tai thỏ đã hiện ảnh bạn bè, thanh phát nhạc không lặp lại số người và ảnh của họ nữa.
+- **Tin nhắn nghe cùng nhỏ giọt từ tai thỏ**: Tin nhắn khi nghe cùng, của bạn bè lẫn của chính bạn, giờ chảy ra từ đáy tai thỏ như một giọt nước rồi nở thành bong bóng, kèm một vệt sáng chạy dọc viền tai thỏ. Nhiều tin đến liền nhau thì lần lượt hiện từng tin.
+
+### Fixed
+- **Mời nghe cùng lần nữa được ngay**: Trước đây mời lại cùng một người trong vòng 30 giây thì lời mời không được gửi đi, và nút "Đã mời" bị khóa cho tới khi đóng danh sách. Giờ chỉ cần chờ vài giây là mời lại được, nút "Đã mời" cũng tự trở lại thành "Mời".
+
 ## [3.0.0] - 2026-12-01
 
 ### Added
