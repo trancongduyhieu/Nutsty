@@ -28,6 +28,7 @@ Rectangle {
     property bool movingRight: true
     property bool ready: false
     property bool impactArmed: false
+    readonly property bool liteMode: (typeof win !== "undefined" && win && Boolean(win.liteMode))
     property real impact: 0
 
     // The wall: the leading edge never passes its goal
@@ -57,8 +58,14 @@ Rectangle {
         var nl = targetX, nr = targetX + targetWidth;
         goalLeft = nl;
         goalRight = nr;
-        // No place yet (first layout pass): jump there instead of growing out of the corner
-        if (rightEdge - leftEdge <= 0.5) {
+        // No place yet (first layout pass): jump there instead of growing out of the corner.
+        // Lite mode jumps too: without a GPU the ~1.5 s spring + splat redraws the whole window
+        // every frame on the CPU and the tab switch stutters
+        if (rightEdge - leftEdge <= 0.5 || liteMode) {
+            trailRelease.stop();
+            splat.stop();
+            impactArmed = false;
+            impact = 0;
             ready = false;
             leftEdge = nl;
             rightEdge = nr;
