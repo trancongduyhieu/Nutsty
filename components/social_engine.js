@@ -964,7 +964,8 @@ function handleSocialEvents(win, events) {
                 if (matchC) cAvatar = matchC.avatar_url || "";
             }
             if (cText && !_isDuplicateIncomingChat(ev, cFrom, cText, cMsgId)) {
-                floatingChatContainer.spawnBubble(cFrom, cAvatar, cText);
+                // in notch mode the message drips out of the notch, beside the sender's bead
+                if (!topHeader.notchChat(cFrom, cAvatar, cText)) floatingChatContainer.spawnBubble(cFrom, cAvatar, cText);
                 // the bubble floats away; the bell keeps the message to read later
                 if (win.notificationStore) win.notificationStore.addChat(cFrom, cAvatar, cText);
             }
@@ -1292,7 +1293,8 @@ function startListeningAlong(win, friend) {
 // Listen-along invites: the host sends "listen_invite" with its current track; the friend gets a
 // toast and joins through the normal startListeningAlong path, so the host syncs it on "join".
 // ---------------------------------------------------------------------------------------------
-var INVITE_COOLDOWN_MS = 30000;
+// only a guard against a double click: inviting again after the friend said "Later" must go through
+var INVITE_COOLDOWN_MS = 4000;
 var INVITE_MAX_AGE_SEC = 120;
 var _inviteSentAt = {};
 
@@ -1560,5 +1562,6 @@ function sendChatMessage(win, text) {
         }
     }
 
-    floatingChatContainer.spawnBubble(myName, myAvatar, cleanText);
+    // in notch mode your message drips out of the notch too, its light from your avatar
+    if (!topHeader.notchChat(myName, myAvatar, cleanText, true)) floatingChatContainer.spawnBubble(myName, myAvatar, cleanText);
 }

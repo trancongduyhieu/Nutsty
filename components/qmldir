@@ -146,6 +146,8 @@ StepButton 1.0 StepButton.qml
 TickRuler 1.0 TickRuler.qml
 EqLightning 1.0 EqLightning.qml
 NotchActivityRow 1.0 NotchActivityRow.qml
+NotchLyricStrip 1.0 NotchLyricStrip.qml
+NotchFriendsPerch 1.0 NotchFriendsPerch.qml
 NotchPeekLayer 1.0 NotchPeekLayer.qml
 NotchIdleGag 1.0 NotchIdleGag.qml
 NotchDownloadBubble 1.0 NotchDownloadBubble.qml

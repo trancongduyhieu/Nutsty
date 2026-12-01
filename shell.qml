@@ -230,6 +230,8 @@ Scope {
         }
     }
     property bool lyricsRomanizationEnabled: true
+    // lyrics under the center notch (Settings > Lyrics)
+    property bool notchLyricsEnabled: false
     property var kineticOptions: ({ set: "auto", peaks: "natural", doodles: "normal", film: true })   // preset 8 settings
     property bool animatedCoverEnabled: true
     // Crossfade & AutoMix (player_daemon.py crossfade_play / automix_plan)
@@ -468,6 +470,8 @@ Scope {
     property bool isSyncingFromFriend: false
     property var activeCoListeners: []
     property var activeCoListenersDetails: []
+    // IPC testPerch: pretend faces on the notch, kept apart so the real binding is never overwritten
+    property var testPerchPeers: []
     readonly property bool isCoListeningActive: (win.listeningAlongFriend !== null && win.listeningAlongFriend !== undefined) || (win.activeCoListeners && win.activeCoListeners.length > 0)
     readonly property bool isContextMenuActive: trackContextMenu.isOpen || trackContextMenu.closingGuard
 
@@ -3097,6 +3101,19 @@ Scope {
                 isNowPlayingOpen: win.isNowPlayingOpen
                 isMaximized: Boolean(win.visibility === 4 || win.maximized)
                 notchMode: true
+                activeLyrics: win.activeLyrics
+                lyricsTime: win.lyricsTime
+                songLength: win.totalDuration
+                // the Lyrics tab already shows them
+                lyricStripEnabled: win.notchLyricsEnabled && !(win.isMochySidePanelOpen && win.mochyActiveTab === "lyrics")
+                liteMode: win.liteMode
+                // everyone in the session but me: the host when I joined, the guests when I host
+                perchPeers: {
+                    if (!win.isCoListeningActive) return win.testPerchPeers;
+                    var out = (win.activeCoListenersDetails || []).slice();
+                    if (win.listeningAlongFriend) out.unshift(SocialEngine.normalizePeer(win.listeningAlongFriend));
+                    return out;
+                }
                 frameHeight: masterContainer.height
                 onCollapseRequested: win.isNowPlayingOpen = false
                 accentColor: win.accentColor
@@ -3104,6 +3121,12 @@ Scope {
                 userAvatar: win.currentUserAvatar
                 userName: win.currentUserName
 
+                // the faces in the notch: the host manages listeners there; a guest has no card, so it is the profile
+                onCoListenersClicked: (cx, cy) => {
+                    if (win.activeCoListenersDetails && win.activeCoListenersDetails.length > 0)
+                        coListenersPopover.openAt(win.activeCoListenersDetails, cx, cy, true);
+                    else topHeader.profileClicked();
+                }
                 onProfileClicked: {
                     win.isNowPlayingOpen = false;
                     if (win.currentView !== "profile") win.previousView = win.currentView;
@@ -4061,6 +4084,7 @@ Scope {
                 }
             }
             onExitListeningAlongRequested: win.exitListeningAlong()
+            peersInNotch: topHeader.facesShown
             onOpenCoListenersRequested: (tx, ty) => coListenersPopover.openAt(win.activeCoListenersDetails, tx, ty)
             onSendChatMessageRequested: text => win.sendChatMessage(text)
         }
@@ -4272,6 +4296,7 @@ Scope {
             taskbarLyricsPlacement: win.taskbarLyricsPlacement
             taskbarLyricsAlign: win.taskbarLyricsAlign
             lyricsRomanizationEnabled: win.lyricsRomanizationEnabled
+            notchLyricsEnabled: win.notchLyricsEnabled
             kineticOptions: win.kineticOptions
             animatedCoverEnabled: win.animatedCoverEnabled
             canvasPreference: win.canvasPreference
@@ -4430,6 +4455,10 @@ Scope {
             }
             onToggleLyricsRomanizationRequested: enabled => {
                 win.lyricsRomanizationEnabled = enabled;
+                win.saveSettings();
+            }
+            onToggleNotchLyricsRequested: enabled => {
+                win.notchLyricsEnabled = enabled;
                 win.saveSettings();
             }
             onChangeKineticOptionRequested: (key, value) => {
@@ -5123,6 +5152,7 @@ Scope {
             if (obj.taskbarLyricsPlacement !== undefined && typeof obj.taskbarLyricsPlacement === "string") win.taskbarLyricsPlacement = obj.taskbarLyricsPlacement;
             if (obj.taskbarLyricsAlign !== undefined && typeof obj.taskbarLyricsAlign === "string") win.taskbarLyricsAlign = obj.taskbarLyricsAlign;
             if (obj.lyricsRomanizationEnabled !== undefined) win.lyricsRomanizationEnabled = !!obj.lyricsRomanizationEnabled;
+            if (obj.notchLyricsEnabled !== undefined) win.notchLyricsEnabled = !!obj.notchLyricsEnabled;
             if (obj.kineticOptions && typeof obj.kineticOptions === "object")
                 win.kineticOptions = Object.assign({}, win.kineticOptions, obj.kineticOptions);
             else if (obj.kineticAlwaysPeak === true)
@@ -5239,6 +5269,7 @@ Scope {
             taskbarLyricsPlacement: win.taskbarLyricsPlacement,
             taskbarLyricsAlign: win.taskbarLyricsAlign,
             lyricsRomanizationEnabled: win.lyricsRomanizationEnabled,
+            notchLyricsEnabled: win.notchLyricsEnabled,
             kineticOptions: win.kineticOptions,
             animatedCoverEnabled: win.animatedCoverEnabled,
             canvasPreference: win.canvasPreference,
@@ -6415,7 +6446,14 @@ Scope {
         function closeNowPlaying() { win.isNowPlayingOpen = false; }
         function setView(v: string) { win.currentView = v; }
         // Listen Along chat check: a message lands in the bell like one from a friend would
-        function testChatMessage(from: string, text: string) { floatingChatContainer.spawnBubble(from, "", text); win.notificationStore.addChat(from, "", text); }
+        function testChatMessage(from: string, text: string) { if (!topHeader.notchChat(from, "", text)) floatingChatContainer.spawnBubble(from, "", text); win.notificationStore.addChat(from, "", text); }
+        // your own message in the notch, without sending it anywhere
+        function testMyChat(text: string) { topHeader.notchChat(topHeader.userName, topHeader.userAvatar, text, true); }
+        // a pretend friend perched on the notch while not listening along ("" clears it)
+        function testPerch(names: string) { win.testPerchPeers = names ? names.split(",").map(function (n) { return { name: n, email: n }; }) : []; }
+        // a pretend guest joining for real (goes through the same path as a "join" event)
+        function testJoin(name: string) { win.ensureCoListenerRegistered({ from_email: name, from_name: name, event: "join" }, false); }
+        function testLeaveAll() { win.activeCoListeners = []; win.activeCoListenersDetails = []; }
         function openNotifications() { topHeader.openNotifications(); }
         function idleGag(gag: string) { win.playIdleGag(gag); }
         function notchSuggest() { suggestTrackToast.showSuggestion("Test", "", win.currentTrack || { title: "Test track", artist: "Test artist", videoId: "dQw4w9WgXcQ" }); }

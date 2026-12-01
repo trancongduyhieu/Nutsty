@@ -76,6 +76,7 @@ Rectangle {
     property string taskbarLyricsPlacement: "taskbar"
     property string taskbarLyricsAlign: "center"
     property bool lyricsRomanizationEnabled: true
+    property bool notchLyricsEnabled: false
     property var kineticOptions: ({})
     property int lyricsPreset: 2 // id from LyricsPresets.qml (1-8)
     property int customX: -1
@@ -591,6 +592,7 @@ Rectangle {
     signal changeTaskbarLyricsPlacementRequested(string placement)
     signal changeTaskbarLyricsAlignRequested(string align)
     signal toggleLyricsRomanizationRequested(bool enabled)
+    signal toggleNotchLyricsRequested(bool enabled)
     signal changeKineticOptionRequested(string key, var value)
     signal selectLyricsPresetRequested(int preset)
     signal resetLyricsPositionRequested()
@@ -5277,6 +5279,65 @@ Rectangle {
                             preventStealing: false
                             cursorShape: Qt.PointingHandCursor
                             onClicked: root.toggleLyricsRomanizationRequested(!root.lyricsRomanizationEnabled)
+                        }
+                    }
+                }
+
+                // Lyrics under the center notch (NotchLyricStrip)
+                Item {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 46
+
+                    Column {
+                        anchors.left: parent.left
+                        anchors.right: toggleNotchLyrics.left
+                        anchors.rightMargin: 16
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 2
+
+                        Text {
+                            text: I18n.tr("Lời bài hát dưới tai thỏ", "Lyrics under the notch")
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 14
+                            font.bold: true
+                            color: Theme.textPrimary
+                        }
+
+                        Text {
+                            text: I18n.tr("Tai thỏ hát theo từng câu, tự ẩn khi đang mở thẻ Lời bài hát", "The notch sings along line by line, hidden while the Lyrics tab is open")
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 11
+                            color: Theme.textSecondary
+                            width: parent.width
+                            wrapMode: Text.WordWrap
+                        }
+                    }
+
+                    Rectangle {
+                        id: toggleNotchLyrics
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 44
+                        height: 24
+                        radius: 12
+                        color: root.notchLyricsEnabled ? root.accentColor : Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.16)
+                        Behavior on color { ColorAnimation { duration: 150 } }
+
+                        Rectangle {
+                            width: 18
+                            height: 18
+                            radius: 9
+                            color: "#ffffff"
+                            anchors.verticalCenter: parent.verticalCenter
+                            x: root.notchLyricsEnabled ? parent.width - width - 3 : 3
+                            Behavior on x { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                        }
+
+                        MouseArea {
+                            anchors.fill: parent
+                            preventStealing: false
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: root.toggleNotchLyricsRequested(!root.notchLyricsEnabled)
                         }
                     }
                 }

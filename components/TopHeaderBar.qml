@@ -7,6 +7,7 @@ import "."
 import "window_frame_logic.js" as Frame
 import "notch_activity.js" as Act
 import "notch_search.js" as NS
+import "notch_lyrics.js" as NL
 
 Rectangle {
     id: headerRoot
@@ -140,10 +141,66 @@ Rectangle {
             if (done && !open) headerRoot.shownActivity = null;
         }
     }
+    // Lyric strip: with timed lyrics the center notch hangs one line deeper and sings along
+    // (NotchLyricStrip). It steps aside for anything else the notch shows (an activity, the mood
+    // island, search) and for Now Playing, which has its own lyrics.
+    property var activeLyrics: []
+    property real lyricsTime: 0
+    property real songLength: 0
+    property bool lyricStripEnabled: false
+    readonly property bool lyricsTimed: NL.isTimed(activeLyrics)
+    readonly property bool lyrShown: notchMode && lyricStripEnabled && lyricsTimed && !isNowPlayingOpen
+                                     && !activity && !moodOpenInNotch && !searchOpen
+    readonly property real lyrStripH: 26
+    // the slot is the notch's own row width (the icons): the notch only grows down, and a line
+    // longer than the row scrolls
+    property real lyrMorph: 0
+    property real lyrMorphVel: 0
+    FrameAnimation {
+        readonly property real target: headerRoot.lyrShown ? 1 : 0
+        running: Math.abs(headerRoot.lyrMorph - target) > 0.0005 || Math.abs(headerRoot.lyrMorphVel) > 0.002
+        onTriggered: {
+            var open = target > 0.5;
+            var s = Frame.springStep(headerRoot.lyrMorph, headerRoot.lyrMorphVel, target,
+                                     open ? 0.42 : 0.45, open ? 0.8 : 1.0, frameTime);
+            var done = Math.abs(s[0] - target) <= 0.0005 && Math.abs(s[1]) <= 0.002;
+            headerRoot.lyrMorphVel = done ? 0 : s[1];
+            headerRoot.lyrMorph = done ? target : s[0];
+        }
+    }
+    // Friends perched on the notch while listening along (NotchFriendsPerch): a message from one of
+    // them drips out of the notch, which opens its glass for it (chatMorph) without growing
+    property var perchPeers: []
+    property bool liteMode: false
+    readonly property bool perchShown: notchMode && notchFrame.centerVisible
+    // friends' faces are up in the notch: the player bar's Listen Along pill drops its own copy
+    readonly property bool facesShown: perchShown && friendsPerch.stayingCount > 0
+    // a click on the faces: the listeners card opens under the notch (x, y: under the faces)
+    signal coListenersClicked(real x, real y)
+    // true when the notch takes the message (the caller then skips its own bubble); mine: you sent it
+    function notchChat(name, avatar, text, mine) {
+        if (!perchShown || !text) return false;
+        friendsPerch.showMessage(name, avatar, text, mine);
+        return true;
+    }
+    property real chatMorph: 0
+    property real chatMorphVel: 0
+    FrameAnimation {
+        readonly property real target: friendsPerch.busy ? 1 : 0
+        running: Math.abs(headerRoot.chatMorph - target) > 0.0005 || Math.abs(headerRoot.chatMorphVel) > 0.002
+        onTriggered: {
+            var open = target > 0.5;
+            var s = Frame.springStep(headerRoot.chatMorph, headerRoot.chatMorphVel, target,
+                                     open ? 0.42 : 0.45, open ? 0.8 : 1.0, frameTime);
+            var done = Math.abs(s[0] - target) <= 0.0005 && Math.abs(s[1]) <= 0.002;
+            headerRoot.chatMorphVel = done ? 0 : s[1];
+            headerRoot.chatMorph = done ? target : s[0];
+        }
+    }
     // the activity row's size drives the notch while it is up (activityRow measures its content)
     readonly property real actRowH: activityRow.implicitHeight
     // how open the center notch is, whoever opened it: glass, smoke and corner radius follow this
-    readonly property real islandMorph: Math.max(moodMorph, actMorph, resMorph)
+    readonly property real islandMorph: Math.max(moodMorph, actMorph, resMorph, lyrMorph, chatMorph)
     // Now Playing in notch mode: the center notch swaps the nav icons for the view's mode switcher
     // (artwork / lyrics / up next / sleep), as liner keeps its lyric controls in its notch. Same
     // spring as the mood island so the notch width morphs between the two rows.
@@ -369,7 +426,7 @@ Rectangle {
         visible: active
         opacity: Math.min(1, Math.max(0, headerRoot.islandMorph * 1.5))
         width: headerRoot.width
-        height: notchFrame.band + Frame.H + Math.max(headerRoot.moodRowH, headerRoot.actRowH, headerRoot.resultsH) + 6 + 4
+        height: notchFrame.band + Frame.H + Math.max(headerRoot.moodRowH, headerRoot.actRowH, headerRoot.resultsH, headerRoot.lyrStripH) + 6 + 4
 
         readonly property point cropPos: {
             var _dep = headerRoot.x + headerRoot.y + headerRoot.width + headerRoot.height;
@@ -468,7 +525,8 @@ Rectangle {
         // whole pixels: a bottom edge between pixel rows smears into a soft bright line while it moves
         centerExtraHeight: Math.round(Math.max((headerRoot.moodRowH + 6) * Math.max(0, headerRoot.moodMorph),
                                                (headerRoot.actRowH + 4) * Math.max(0, headerRoot.actMorph),
-                                               (headerRoot.resultsH + 2) * Math.max(0, headerRoot.resMorph)))
+                                               (headerRoot.resultsH + 2) * Math.max(0, headerRoot.resMorph),
+                                               (headerRoot.lyrStripH + 4) * Math.max(0, headerRoot.lyrMorph)))
         // with the glass the smoke lives in the glass layer (glass + 0.5 smoke + fill 0.35 ~ 0.68 dark);
         // without a backdrop source it falls back to a near solid black island
         centerTint: notchGlass.active ? 0 : 0.92 * Math.min(1, Math.max(0, headerRoot.islandMorph))
@@ -589,6 +647,48 @@ Rectangle {
             // a letter landing dents the notch, which springs back
             onIdleImpact: force => headerRoot.actMorphVel -= Math.min(1.2, force / 450)
         }
+    }
+
+    // Center notch lyric strip, a window onto the notch as it grows (like the activity above)
+    Item {
+        id: lyricClip
+        visible: headerRoot.notchMode && notchFrame.centerVisible && headerRoot.lyrMorph > 0.01 && height > 0.5
+        width: Math.max(0, notchFrame.centerContentWidth - 16)
+        height: Math.max(0, Math.min(headerRoot.lyrStripH, notchFrame.centerExtraHeight - 2))
+        x: Math.round(notchFrame.centerMid - width / 2)
+        y: notchFrame.band + notchFrame.contentHeight + 1
+        z: 11
+        clip: true
+        opacity: headerRoot.lyrShown
+            ? Math.min(1, Math.max(0, (headerRoot.lyrMorph - 0.25) / 0.6))
+            : Math.min(1, Math.max(0, (headerRoot.lyrMorph - 0.6) / 0.4))
+        NotchLyricStrip {
+            width: parent.width
+            height: headerRoot.lyrStripH
+            lines: headerRoot.lyricsTimed ? headerRoot.activeLyrics : []
+            time: headerRoot.lyricsTime
+            songEnd: headerRoot.songLength
+        }
+    }
+
+    // Friends perched beside the center notch, and their messages dripping out of it
+    NotchFriendsPerch {
+        id: friendsPerch
+        z: 13
+        width: headerRoot.width
+        height: headerRoot.height
+        visible: headerRoot.perchShown
+        peers: headerRoot.perchShown ? headerRoot.perchPeers : []
+        accentColor: headerRoot.accentColor
+        liteMode: headerRoot.liteMode
+        band: notchFrame.band
+        flare: Frame.R
+        leftWall: notchFrame.centerNotchX + Frame.R
+        rightWall: notchFrame.centerNotchX + Frame.notchOuterWidth("center", notchFrame.centerContentWidth) - Frame.R
+        notchBottom: notchFrame.band + Frame.H + notchFrame.centerExtraHeight
+        cornerR: notchFrame.centerBottomRadius
+        backdrop: notchGlass.active ? headerRoot.backgroundSourceItem : null
+        backdropOrigin: notchGlass.cropPos
     }
 
     // --- Search in the notch -------------------------------------------------------------
@@ -786,13 +886,82 @@ Rectangle {
                 enabled: !underMood
                 Behavior on opacity { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
                 Behavior on scale { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
-                Layout.preferredWidth: headerRoot.navBox
+                // friends listening along stack behind your avatar, and the notch widens for them
+                Layout.preferredWidth: headerRoot.navBox + (friendFaces.implicitWidth > 0.5 ? friendFaces.implicitWidth + 2 : 0)
                 Layout.preferredHeight: headerRoot.navBox
                 readonly property bool isActive: headerRoot.currentView === "profile"
+                ToolTip.visible: profileMouse.containsMouse && friendsPerch.stayingCount > 0
+                ToolTip.text: I18n.tr("%1 đang nghe cùng bạn", "%1 listening along with you").arg(friendsPerch.names)
+                ToolTip.delay: 300
+
+                // a thin ring around you and them while someone listens along
+                Rectangle {
+                    anchors.fill: parent
+                    radius: height / 2
+                    color: "transparent"
+                    border.width: 1.5
+                    border.color: Qt.rgba(headerRoot.accentColor.r, headerRoot.accentColor.g, headerRoot.accentColor.b, 0.7)
+                    opacity: friendsPerch.stayingCount > 0 ? 1 : 0
+                    Behavior on opacity { NumberAnimation { duration: 260 } }
+                }
+                Row {
+                    id: friendFaces
+                    x: 2
+                    anchors.verticalCenter: parent.verticalCenter
+                    Repeater {
+                        model: friendsPerch.faces
+                        delegate: Item {
+                            id: face
+                            required property int index
+                            required property string key
+                            required property string name
+                            required property string avatar
+                            required property bool leaving
+                            required property int ping
+                            // each face shows 13 px of itself, the next one (or you) covers the rest
+                            width: 13 * appear
+                            height: 22
+                            visible: index < 3 || leaving
+                            property real appear: 0
+                            Component.onCompleted: inAnim.start()
+                            NumberAnimation { id: inAnim; target: face; property: "appear"; to: 1; duration: 420; easing.type: Easing.OutBack; easing.overshoot: 2.0 }
+                            onLeavingChanged: if (leaving) { inAnim.stop(); outAnim.start(); } else { outAnim.stop(); inAnim.start(); }
+                            SequentialAnimation {
+                                id: outAnim
+                                NumberAnimation { target: face; property: "appear"; to: 0; duration: 260; easing.type: Easing.InCubic }
+                                ScriptAction { script: friendsPerch.drop(face.key) }
+                            }
+                            // lights up when they write
+                            property real glow: 0
+                            onPingChanged: if (ping > 0) glowAnim.restart()
+                            SequentialAnimation {
+                                id: glowAnim
+                                NumberAnimation { target: face; property: "glow"; to: 1; duration: 140; easing.type: Easing.OutCubic }
+                                PauseAnimation { duration: 2200 }
+                                NumberAnimation { target: face; property: "glow"; to: 0; duration: 700; easing.type: Easing.InOutQuad }
+                            }
+                            RoundedImage {
+                                width: 22; height: 22
+                                radius: 11
+                                scale: face.appear * (1 + 0.12 * face.glow)
+                                source: face.avatar
+                                initialsText: face.name.charAt(0).toUpperCase()
+                                placeholderColor: Qt.darker(headerRoot.accentColor, 2.4)
+                                sourceSize: Qt.size(48, 48)
+                                borderWidth: 1.5
+                                borderColor: face.glow > 0.01
+                                    ? Qt.rgba(headerRoot.accentColor.r, headerRoot.accentColor.g, headerRoot.accentColor.b, 0.4 + 0.6 * face.glow)
+                                    : Qt.rgba(0, 0, 0, 0.85)
+                            }
+                        }
+                    }
+                }
 
                 Item {
                     id: profileAvatarBump
-                    anchors.fill: parent
+                    anchors.right: parent.right
+                    width: headerRoot.navBox
+                    height: parent.height
                 RoundedImage {
                     anchors.centerIn: parent
                     width: 22; height: 22
@@ -814,7 +983,7 @@ Rectangle {
                 // Ring and bump when the welcome card lands in the avatar
                 Rectangle {
                     id: landRing
-                    anchors.centerIn: parent
+                    anchors.centerIn: profileAvatarBump
                     width: 22; height: 22; radius: width / 2
                     color: "transparent"
                     border.width: 1.5
@@ -838,7 +1007,12 @@ Rectangle {
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: headerRoot.profileClicked()
+                    onClicked: {
+                        if (headerRoot.facesShown) {
+                            var pt = profileBtn.mapToItem(null, profileBtn.width / 2, profileBtn.height);
+                            headerRoot.coListenersClicked(pt.x, pt.y);
+                        } else headerRoot.profileClicked();
+                    }
                 }
             }
 

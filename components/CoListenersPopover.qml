@@ -24,11 +24,15 @@ Item {
     property Item backgroundSourceItem: null
     property real targetX: 0
     property real targetY: 0
+    // opened from the notch: the card hangs under targetY instead of standing on it
+    property bool openBelow: false
     // Friends to offer in the invite list (win.mergedFriendsList) and whether inviting is possible now
     property var friends: []
     property bool canInvite: false
     property bool inviteExpanded: false
     property var invitedKeys: ({})
+    // "Invited" turns back into "Invite" after a moment, so a friend who said "Later" can be asked again
+    Timer { id: invitedReset; interval: 4000; onTriggered: root.invitedKeys = ({}) }
 
     readonly property var inviteCandidates: {
         var taken = {};
@@ -55,7 +59,8 @@ Item {
         onTriggered: root.closingGuard = false
     }
 
-    function openAt(listenersList, xPos, yPos) {
+    function openAt(listenersList, xPos, yPos, below) {
+        root.openBelow = !!below;
         closeTimer.stop();
         root.closingGuard = false;
         // Live refreshes while open (someone joined or left) keep the invite list as it is
@@ -104,7 +109,8 @@ Item {
 
         // Clamping within window
         x: Math.max(16, Math.min(root.targetX - width / 2, root.width - width - 16))
-        y: Math.max(16, Math.min(root.targetY - height - 12, root.height - height - 16))
+        y: root.openBelow ? Math.max(16, Math.min(root.targetY + 10, root.height - height - 16))
+                          : Math.max(16, Math.min(root.targetY - height - 12, root.height - height - 16))
 
         scale: root.isOpen ? 1 : 0.94
         Behavior on scale {
@@ -530,6 +536,7 @@ Item {
                                         var next = Object.assign({}, root.invitedKeys);
                                         next[inviteRow.key] = true;
                                         root.invitedKeys = next;
+                                        invitedReset.restart();
                                         root.inviteRequested(inviteRow.modelData);
                                     }
                                 }

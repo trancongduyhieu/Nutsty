@@ -50,6 +50,8 @@ Item {
     property bool isSleepTimerActive: false
     property var listeningAlongFriend: null
     property var activeCoListenersDetails: []
+    // the notch already shows who is here: the pill keeps only its controls (chat, manage, leave)
+    property bool peersInNotch: false
     property bool isChatInputOpen: false
     readonly property bool isCoListeningActive: (root.listeningAlongFriend !== null && root.listeningAlongFriend !== undefined) || (root.activeCoListenersDetails && root.activeCoListenersDetails.length > 0)
     property int sleepTimerRemainingSeconds: 0
@@ -1028,6 +1030,7 @@ Item {
                                         color: "#ffffff"
                                     }
                                     Text {
+                                        visible: !root.peersInNotch
                                         anchors.verticalCenter: parent.verticalCenter
                                         text: coListenPill.listenerCount
                                         color: root.accentColor
@@ -1056,6 +1059,7 @@ Item {
                                 spacing: 6
                                 leftPadding: 4
                                 RoundedImage {
+                                    visible: !root.peersInNotch
                                     width: 24; height: 24; radius: 12
                                     anchors.verticalCenter: parent.verticalCenter
                                     borderColor: root.accentColor
