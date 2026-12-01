@@ -16,6 +16,7 @@ import QtMultimedia
 // closes. Data: GET /api/listening/recap.
 Item {
     id: root
+    readonly property bool claimsKeys: true  // arrows, Space and Esc drive the story, not the player (shortcuts.js)
 
     property var recap: null
     property string userName: ""

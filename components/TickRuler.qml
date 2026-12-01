@@ -6,6 +6,7 @@ import "."
 // Drag (left raises the value), wheel or arrow keys move it one step per tick.
 Item {
     id: root
+    readonly property bool claimsKeys: true  // its arrow keys win over the app shortcuts (shortcuts.js)
 
     property real value: 0
     property real from: 0

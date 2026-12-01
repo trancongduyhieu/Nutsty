@@ -60,7 +60,7 @@ Rectangle {
     }
     Timer { id: cacheDoneTimer; interval: 2400; onTriggered: root.cacheJustCleaned = false }
     property string canvasPreference: "apple_first"
-    property int currentTab: 0 // 0: Account, 1: Desktop Lyrics, 2: Playback, 3: Appearance (header order 0, 2, 3, 1)
+    property int currentTab: 0 // 0: Account, 1: Desktop Lyrics, 2: Playback, 3: Appearance, 4: Shortcuts (header order 0, 2, 3, 1, 4)
     onCurrentTabChanged: if (typeof settingsFlickable !== "undefined") settingsFlickable.contentY = 0
     property bool desktopLyricsEnabled: true
     property bool taskbarLyricsEnabled: true
@@ -972,6 +972,35 @@ Rectangle {
                             }
                         }
                     }
+
+                    // Tab 4: Phím tắt
+                    Item {
+                        id: tab4Btn
+                        width: tab4Txt.implicitWidth
+                        height: 32
+
+                        Text {
+                            id: tab4Txt
+                            anchors.centerIn: parent
+                            text: I18n.tr("Phím tắt", "Shortcuts")
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 14
+                            font.bold: root.currentTab === 4
+                            color: root.currentTab === 4 ? "#ffffff" : (tab4H.hovered ? "#ffffff" : Qt.rgba(255, 255, 255, 0.60))
+                            Behavior on color { ColorAnimation { duration: 120 } }
+                        }
+
+                        HoverHandler { id: tab4H }
+
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                root.closeAllDropdowns();
+                                root.currentTab = 4;
+                            }
+                        }
+                    }
                 }
 
                 // Sliding Underline Indicator (___) - The only active underline indicator
@@ -981,7 +1010,7 @@ Rectangle {
                     height: 2
                     radius: 1
                     color: "#ffffff"
-                    readonly property Item activeBtn: [tab0Btn, tab1Btn, tab2Btn, tab3Btn][root.currentTab] || tab0Btn
+                    readonly property Item activeBtn: [tab0Btn, tab1Btn, tab2Btn, tab3Btn, tab4Btn][root.currentTab] || tab0Btn
                     x: activeBtn.x
                     width: activeBtn.width
 
@@ -1020,7 +1049,88 @@ Rectangle {
                                        ? tab2Content.implicitHeight + (streamQualityRowItem.menuOpen || downloadQualityRowItem.menuOpen ? 240 : 30)
                                        : root.currentTab === 3
                                          ? tab3Content.implicitHeight + (langRowItem.menuOpen || canvasPrefRowItem.menuOpen ? 240 : 30)
+                                         : root.currentTab === 4
+                                           ? tab4Content.implicitHeight + 30
                                          : tab0Content.implicitHeight + 30) + 8
+
+                    // TAB 4: every keyboard shortcut, plus a button for the floating "?" panel
+                    Column {
+                        id: tab4Content
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        spacing: 18
+                        visible: root.currentTab === 4
+                        readonly property color accent: (typeof win !== "undefined" && win.accentColor) ? win.accentColor : Theme.accent
+
+                        Item {
+                            width: parent.width
+                            height: Math.max(36, shortcutsIntro.implicitHeight)
+
+                            Column {
+                                id: shortcutsIntro
+                                anchors.left: parent.left
+                                anchors.right: openPanelBtn.left
+                                anchors.rightMargin: 16
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: 3
+                                Text {
+                                    width: parent.width
+                                    text: I18n.tr("Điều khiển bằng bàn phím", "Control with the keyboard")
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: 13
+                                    font.bold: true
+                                    color: Theme.textPrimary
+                                }
+                                Text {
+                                    width: parent.width
+                                    text: I18n.tr("Phím không kèm Ctrl sẽ tạm nghỉ khi bạn đang gõ chữ. Bấm ? ở bất cứ đâu để xem nhanh bảng này.",
+                                                  "Keys without Ctrl pause while you are typing. Press ? anywhere for a quick look at this list.")
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: 11
+                                    color: Theme.textSecondary
+                                    wrapMode: Text.WordWrap
+                                }
+                            }
+
+                            Rectangle {
+                                id: openPanelBtn
+                                anchors.right: parent.right
+                                anchors.verticalCenter: parent.verticalCenter
+                                height: 32
+                                width: openPanelTxt.implicitWidth + 28
+                                radius: 16
+                                color: Qt.rgba(tab4Content.accent.r, tab4Content.accent.g, tab4Content.accent.b, openPanelH.hovered ? 0.30 : 0.18)
+                                border.width: 1
+                                border.color: Qt.rgba(tab4Content.accent.r, tab4Content.accent.g, tab4Content.accent.b, 0.42)
+                                Behavior on color { ColorAnimation { duration: 120 } }
+                                HoverHandler { id: openPanelH }
+                                Text {
+                                    id: openPanelTxt
+                                    anchors.centerIn: parent
+                                    text: I18n.tr("Mở bảng nổi", "Open as panel")
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: 12
+                                    font.bold: true
+                                    color: "#ffffff"
+                                }
+                                MouseArea {
+                                    anchors.fill: parent
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: {
+                                        root.visible = false;
+                                        if (typeof win !== "undefined") win.toggleShortcutsPanel();
+                                    }
+                                }
+                            }
+                        }
+
+                        ShortcutList {
+                            width: parent.width
+                            accentColor: tab4Content.accent
+                            columns: parent.width >= 640 ? 2 : 1
+                        }
+                    }
 
                     // =========================================================
                     // TAB 0: Google & Cloud Account Content (100% Frameless)

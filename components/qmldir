@@ -153,3 +153,5 @@ NotchSearchBar 1.0 NotchSearchBar.qml
 NotchSearchResults 1.0 NotchSearchResults.qml
 NotchSourceMenu 1.0 NotchSourceMenu.qml
 SourceMark 1.0 SourceMark.qml
+KeyboardShortcutsPanel 1.0 KeyboardShortcutsPanel.qml
+ShortcutList 1.0 ShortcutList.qml

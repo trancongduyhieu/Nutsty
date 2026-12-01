@@ -13,6 +13,7 @@ import "components/lyrics_offset_logic.js" as LyricsOffset
 import "components/equalizer_engine.js" as EqEngine
 import "components/speed_pitch_engine.js" as SpeedPitch
 import "components/notch_idle.js" as IdleGag
+import "components/shortcuts.js" as ShortcutKeys
 
 Scope {
     id: appScope
@@ -2483,6 +2484,16 @@ Scope {
     property bool upNextTunerOpen: false
     property bool coverTunerOpen: false
     property string mochyActiveTab: "lyrics" // "lyrics" | "queue" | "comments" | "eq"
+    // the player bar's lyrics / queue buttons and the Y / Q keys: open that side panel tab, or close it
+    function toggleMochyTab(tab) {
+        if (win.isMochySidePanelOpen && win.mochyActiveTab === tab) {
+            win.isMochySidePanelOpen = false;
+        } else {
+            win.mochyActiveTab = tab;
+            win.isMochySidePanelOpen = true;
+            if (win.isNowPlayingOpen) win.isNowPlayingOpen = false;
+        }
+    }
     property bool isEqEnabled: false
     property var eqGains: EqEngine.FLAT_EQ.slice()
     property var eqCustomPresets: []
@@ -2648,9 +2659,13 @@ Scope {
     Shortcut {
         sequence: "Escape"
         context: Qt.ApplicationShortcut
-        enabled: topHeader.searchOpen || win.isMochySidePanelOpen || win.isNowPlayingOpen
+        // the recap story closes itself on Esc (claimsKeys)
+        enabled: win.shortcutsPanelOpen || topHeader.searchOpen
+                 || (!ShortcutKeys.claimsKeys(win.activeFocusItem) && (win.isMochySidePanelOpen || win.isNowPlayingOpen))
         onActivated: {
-            if (topHeader.searchOpen) {
+            if (win.shortcutsPanelOpen) {
+                shortcutsPanelLoader.item.closeModal();
+            } else if (topHeader.searchOpen) {
                 topHeader.closeNotchSearch();
             } else if (win.isMochySidePanelOpen) {
                 win.isMochySidePanelOpen = false;
@@ -2660,17 +2675,81 @@ Scope {
         }
     }
 
+    // --- keyboard shortcuts (components/shortcuts.js lists them for the "?" panel and Settings) ---
+    // The keys stay off while a text field has the keyboard, or while the focused item reads them
+    // itself (claimsKeys: the tick rulers, the recap story).
+    readonly property bool shortcutsPanelOpen: shortcutsPanelLoader.item !== null && shortcutsPanelLoader.item.isOpen
+    readonly property bool keysFree: !((searchView && searchView.isInputActiveFocus)
+                                       || ShortcutKeys.isTextItem(win.activeFocusItem)
+                                       || ShortcutKeys.claimsKeys(win.activeFocusItem))
+
+    function toggleShortcutsPanel() { shortcutsPanelLoader.ensure().toggle(); }
+
+    function toggleMute() {
+        if (win.volume > 0) {
+            bottomPlayer.prevVolume = win.volume;
+            win.setVolume(0);
+        } else {
+            win.setVolume(bottomPlayer.prevVolume > 0 ? bottomPlayer.prevVolume : 100);
+        }
+    }
+
+    function stepVolume(dir) { win.setVolume(ShortcutKeys.stepVolume(win.volume, dir)); }
+
+    function stepSeek(dir) {
+        if (!win.currentTrack) return;
+        win.seekAudio(ShortcutKeys.stepSeek(win.currentTime, win.totalDuration, dir));
+    }
+
+    function openNowPlayingTab(tab) {
+        if (win.isNowPlayingOpen && ytNowPlayingView.activeTab === tab) {
+            win.isNowPlayingOpen = false;
+            return;
+        }
+        win.isMochySidePanelOpen = false;
+        win.isNowPlayingOpen = true;
+        ytNowPlayingView.activeTab = tab;
+    }
+
     Shortcut {
         sequence: "Space"
         context: Qt.ApplicationShortcut
-        enabled: {
-            if (searchView && searchView.isInputActiveFocus) return false;
-            var af = win.activeFocusItem;
-            if (af && (("cursorPosition" in af) || ("selectedText" in af))) return false;
-            return true;
-        }
+        enabled: win.keysFree
         onActivated: win.togglePlay()
     }
+    Shortcut { sequence: "Ctrl+Right"; context: Qt.ApplicationShortcut; enabled: win.keysFree; onActivated: win.playNext() }
+    Shortcut { sequence: "Ctrl+Left"; context: Qt.ApplicationShortcut; enabled: win.keysFree; onActivated: win.playPrev() }
+    Shortcut { sequence: "Right"; context: Qt.ApplicationShortcut; enabled: win.keysFree; onActivated: win.stepSeek(1) }
+    Shortcut { sequence: "Left"; context: Qt.ApplicationShortcut; enabled: win.keysFree; onActivated: win.stepSeek(-1) }
+    Shortcut { sequence: "Up"; context: Qt.ApplicationShortcut; enabled: win.keysFree; onActivated: win.stepVolume(1) }
+    Shortcut { sequence: "Down"; context: Qt.ApplicationShortcut; enabled: win.keysFree; onActivated: win.stepVolume(-1) }
+    Shortcut { sequence: "M"; context: Qt.ApplicationShortcut; enabled: win.keysFree; onActivated: win.toggleMute() }
+    Shortcut { sequence: "L"; context: Qt.ApplicationShortcut; enabled: win.keysFree; onActivated: win.toggleLikeCurrentTrack() }
+    Shortcut {
+        sequence: "S"
+        context: Qt.ApplicationShortcut
+        enabled: win.keysFree
+        onActivated: { win.isShuffle = !win.isShuffle; win.saveSettings(); }
+    }
+    Shortcut { sequence: "R"; context: Qt.ApplicationShortcut; enabled: win.keysFree; onActivated: win.cycleRepeatMode() }
+    Shortcut {
+        sequence: "N"
+        context: Qt.ApplicationShortcut
+        enabled: win.keysFree
+        onActivated: {
+            if (!win.isNowPlayingOpen) win.isMochySidePanelOpen = false;
+            win.isNowPlayingOpen = !win.isNowPlayingOpen;
+        }
+    }
+    Shortcut { sequence: "Y"; context: Qt.ApplicationShortcut; enabled: win.keysFree; onActivated: win.toggleMochyTab("lyrics") }
+    Shortcut { sequence: "Q"; context: Qt.ApplicationShortcut; enabled: win.keysFree; onActivated: win.toggleMochyTab("queue") }
+    Shortcut {
+        sequence: "Ctrl+,"
+        context: Qt.ApplicationShortcut
+        onActivated: settingsModal.visible = !settingsModal.visible
+    }
+    Shortcut { sequences: ["?", "Shift+?"]; context: Qt.ApplicationShortcut; enabled: win.keysFree; onActivated: win.toggleShortcutsPanel() }
+    Shortcut { sequence: "Ctrl+/"; context: Qt.ApplicationShortcut; onActivated: win.toggleShortcutsPanel() }
 
     Component.onCompleted: {
         // A crash during Listen Along can leave the suspension flag behind
@@ -3956,24 +4035,8 @@ Scope {
                     ytNowPlayingView.activeTab = "artwork";
                 }
             }
-            onLyricsClicked: {
-                if (win.isMochySidePanelOpen && win.mochyActiveTab === "lyrics") {
-                    win.isMochySidePanelOpen = false;
-                } else {
-                    win.mochyActiveTab = "lyrics";
-                    win.isMochySidePanelOpen = true;
-                    if (win.isNowPlayingOpen) win.isNowPlayingOpen = false;
-                }
-            }
-            onQueueClicked: {
-                if (win.isMochySidePanelOpen && win.mochyActiveTab === "queue") {
-                    win.isMochySidePanelOpen = false;
-                } else {
-                    win.mochyActiveTab = "queue";
-                    win.isMochySidePanelOpen = true;
-                    if (win.isNowPlayingOpen) win.isNowPlayingOpen = false;
-                }
-            }
+            onLyricsClicked: win.toggleMochyTab("lyrics")
+            onQueueClicked: win.toggleMochyTab("queue")
             onToggleShuffle: {
                 win.isShuffle = !win.isShuffle;
                 win.saveSettings();
@@ -4673,6 +4736,17 @@ Scope {
                 backgroundSourceItem: masterBackdropStack
                 accentColor: win.accentColor
                 versionString: win.appVersion
+            }
+        }
+
+        LazyModalLoader {
+            id: shortcutsPanelLoader
+            anchors.fill: parent
+            z: 9998
+            sourceComponent: KeyboardShortcutsPanel {
+                backgroundSourceItem: masterBackdropStack
+                accentColor: win.accentColor
+                flowActive: win.isPlaying && win.currentTrack !== null
             }
         }
 
