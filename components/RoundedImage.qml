@@ -35,15 +35,41 @@ Item {
     // Reactive fallback for maxresdefault -> hqdefault (preserves property binding without mutation)
     property bool highResFallbackActive: false
     property real detectedAspect: 1.0
+    // Google image CDN URLs (=w1200-h1200-l90-rj) are resized server side: with an explicit
+    // sourceSize, fetch the smallest bucket that covers it instead of a 1200px original (~130 KB
+    // vs ~15-55 KB). Falls back to the original URL if the resized one fails.
+    property bool fitRemoteSize: true
+    property bool remoteSizeFallback: false
     onSourceChanged: {
         highResFallbackActive = false;
+        remoteSizeFallback = false;
         detectedAspect = 1.0;
+    }
+
+    function fittedGoogleUrl(s) {
+        if (root.sourceSize.width <= 0 || root.sourceSize.height <= 0) return "";
+        if (s.indexOf("googleusercontent.com/") === -1 && s.indexOf("ggpht.com/") === -1) return "";
+        var m = s.match(/=w(\d+)-h(\d+)((?:-[A-Za-z0-9]+)*)$/);
+        if (!m || m[1] !== m[2]) return "";
+        var want = Math.max(root.sourceSize.width, root.sourceSize.height);
+        var buckets = [120, 226, 360, 544, 800];
+        for (var i = 0; i < buckets.length; i++) {
+            if (buckets[i] >= want) {
+                if (buckets[i] >= parseInt(m[1])) return "";
+                return s.slice(0, m.index) + "=w" + buckets[i] + "-h" + buckets[i] + m[3];
+            }
+        }
+        return "";
     }
 
     readonly property url effectiveSource: {
         var s = String(root.source);
         if (root.highResFallbackActive && s.indexOf("maxresdefault.jpg") !== -1) {
             return s.replace("maxresdefault.jpg", "hqdefault.jpg");
+        }
+        if (root.fitRemoteSize && !root.remoteSizeFallback) {
+            var fitted = root.fittedGoogleUrl(s);
+            if (fitted !== "") return fitted;
         }
         return root.source;
     }
@@ -158,6 +184,10 @@ Item {
                 }
             } else if (status === Image.Error) {
                 var srcStr = String(root.source);
+                if (!root.remoteSizeFallback && String(root.effectiveSource) !== srcStr) {
+                    root.remoteSizeFallback = true;
+                    return;
+                }
                 if (srcStr.indexOf("maxresdefault.jpg") !== -1 && !root.highResFallbackActive) {
                     root.highResFallbackActive = true;
                 }

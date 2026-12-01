@@ -206,6 +206,7 @@ Rectangle {
         searchRoot.activeTab = "all";
         searchRoot.viewMode = "results";
         searchRoot.loadedTabs = {};
+        searchRoot.revealFrom = {};
         realtimeSuggestTimer.stop();
         searchRoot.songsFilterItems = [];
         searchRoot.albumsFilterItems = [];
@@ -214,24 +215,85 @@ Rectangle {
         searchRoot.artistsFilterItems = [];
     }
 
-    onActiveTabChanged: {
-        if (activeTab !== "all") {
-            // Instant pre-population from searchData to prevent (0) display while fetching full 60 items
-            if (searchData) {
-                if (activeTab === "songs" && (!searchRoot.songsFilterItems || searchRoot.songsFilterItems.length === 0) && searchData.songs && searchData.songs.length > 0) {
-                    searchRoot.songsFilterItems = searchData.songs;
-                } else if (activeTab === "albums" && (!searchRoot.albumsFilterItems || searchRoot.albumsFilterItems.length === 0) && searchData.albums && searchData.albums.length > 0) {
-                    searchRoot.albumsFilterItems = searchData.albums;
-                } else if (activeTab === "community_playlists" && (!searchRoot.communityPlaylistsFilterItems || searchRoot.communityPlaylistsFilterItems.length === 0) && searchData.community_playlists && searchData.community_playlists.length > 0) {
-                    searchRoot.communityPlaylistsFilterItems = searchData.community_playlists;
-                } else if (activeTab === "featured_playlists" && (!searchRoot.featuredPlaylistsFilterItems || searchRoot.featuredPlaylistsFilterItems.length === 0) && searchData.featured_playlists && searchData.featured_playlists.length > 0) {
-                    searchRoot.featuredPlaylistsFilterItems = searchData.featured_playlists;
-                } else if (activeTab === "artists" && (!searchRoot.artistsFilterItems || searchRoot.artistsFilterItems.length === 0) && searchData.artists && searchData.artists.length > 0) {
-                    searchRoot.artistsFilterItems = searchData.artists;
-                }
-            }
-            fetchTabCategory(activeTab);
+    // Rows at index >= revealFrom[cat] were added by the latest merge and fade in below the rows
+    // already on screen; rows that were visible never move or flash.
+    property var revealFrom: ({})
+    // In-flight /api/filter_search per cacheKey -> { apply: bool } (hover prefetch vs. click)
+    property var pendingTabFetches: ({})
+
+    function revealFromOf(cat) {
+        return (searchRoot.revealFrom && searchRoot.revealFrom[cat] !== undefined) ? searchRoot.revealFrom[cat] : 0;
+    }
+
+    function tabQuery() {
+        return (searchRoot.currentQuery || (searchRoot.searchData ? searchRoot.searchData.query : "") || "").trim();
+    }
+
+    function tabCacheKey(cat, q) {
+        return cat + "_" + String(q || "").toLowerCase();
+    }
+
+    function setTabItems(cat, items) {
+        if (cat === "songs") searchRoot.songsFilterItems = items;
+        else if (cat === "albums") searchRoot.albumsFilterItems = items;
+        else if (cat === "community_playlists") searchRoot.communityPlaylistsFilterItems = items;
+        else if (cat === "featured_playlists") searchRoot.featuredPlaylistsFilterItems = items;
+        else if (cat === "artists") searchRoot.artistsFilterItems = items;
+    }
+
+    function markTabLoaded(cat) {
+        if (isTabLoaded(cat)) return;
+        var t = Object.assign({}, searchRoot.loadedTabs);
+        t[cat] = true;
+        searchRoot.loadedTabs = t;
+    }
+
+    function itemKey(it) {
+        if (!it) return "";
+        return String(it.videoId || it.browseId || it.id || it.playlistId || ((it.title || it.name || "") + "|" + (it.artist || "")));
+    }
+
+    // Keep the rows on screen in place (refreshed with the full answer's data), append the rest
+    function applyTabItems(cat, fresh) {
+        var shown = isTabLoaded(cat) ? getTabItems(cat) : [];
+        var byKey = {};
+        for (var i = 0; i < fresh.length; i++) byKey[itemKey(fresh[i])] = fresh[i];
+        var merged = [];
+        var seen = {};
+        for (var j = 0; j < shown.length; j++) {
+            var k = itemKey(shown[j]);
+            if (seen[k]) continue;
+            seen[k] = true;
+            merged.push(byKey[k] || shown[j]);
         }
+        for (var n = 0; n < fresh.length; n++) {
+            var fk = itemKey(fresh[n]);
+            if (seen[fk]) continue;
+            seen[fk] = true;
+            merged.push(fresh[n]);
+        }
+        var rf = Object.assign({}, searchRoot.revealFrom);
+        rf[cat] = shown.length;
+        searchRoot.revealFrom = rf;   // before the model changes, so new delegates read it
+        setTabItems(cat, merged);
+        markTabLoaded(cat);
+    }
+
+    onActiveTabChanged: {
+        if (activeTab === "all") return;
+        var cat = activeTab;
+        if (!isTabLoaded(cat)) {
+            var cached = searchRoot.tabResultsCache[tabCacheKey(cat, tabQuery())];
+            if (cached && cached.length > 0) {
+                // Prefetched (chip hover) or seen before: the full list at once, no growth
+                applyTabItems(cat, cached);
+                return;
+            }
+            // Rows already known from the "All" answer show at once; the rest fade in below
+            var known = searchData ? (searchData[cat] || []) : [];
+            if (known.length > 0) applyTabItems(cat, known);
+        }
+        fetchTabCategory(cat, true);
     }
 
     // Signals
@@ -323,48 +385,42 @@ Rectangle {
         return !!(searchRoot.loadedTabs && searchRoot.loadedTabs[cat]);
     }
 
-    function fetchTabCategory(cat) {
-        var q = searchRoot.currentQuery || (searchRoot.searchData ? searchRoot.searchData.query : "");
-        if (!q) return;
-        var cleanQ = q.trim();
-        var cacheKey = cat + "_" + cleanQ.toLowerCase();
-        if (searchRoot.tabResultsCache && searchRoot.tabResultsCache[cacheKey] && searchRoot.tabResultsCache[cacheKey].length > 0) {
-            var cached = searchRoot.tabResultsCache[cacheKey];
-            if (cat === "songs") searchRoot.songsFilterItems = cached;
-            else if (cat === "albums") searchRoot.albumsFilterItems = cached;
-            else if (cat === "community_playlists") searchRoot.communityPlaylistsFilterItems = cached;
-            else if (cat === "featured_playlists") searchRoot.featuredPlaylistsFilterItems = cached;
-            else if (cat === "artists") searchRoot.artistsFilterItems = cached;
-            var updatedTabs = Object.assign({}, searchRoot.loadedTabs);
-            updatedTabs[cat] = true;
-            searchRoot.loadedTabs = updatedTabs;
+    // apply=false: hover prefetch, only fills the cache. A click while it is in flight upgrades it.
+    function fetchTabCategory(cat, apply) {
+        var cleanQ = tabQuery();
+        if (!cleanQ || cat === "all") return;
+        var cacheKey = tabCacheKey(cat, cleanQ);
+        var cached = searchRoot.tabResultsCache[cacheKey];
+        if (cached && cached.length > 0) {
+            if (apply) applyTabItems(cat, cached);
             return;
         }
-        searchRoot.isTabLoading = true;
+        var pending = searchRoot.pendingTabFetches[cacheKey];
+        if (pending) {
+            if (apply) pending.apply = true;
+            return;
+        }
+        var job = { apply: !!apply };
+        searchRoot.pendingTabFetches[cacheKey] = job;
+        if (apply) searchRoot.isTabLoading = true;
         var xhr = new XMLHttpRequest();
         var url = "http://127.0.0.1:17890/api/filter_search?q=" + encodeURIComponent(cleanQ) + "&filter=" + encodeURIComponent(cat);
         xhr.open("GET", url, true);
         xhr.onreadystatechange = function() {
-            if (xhr.readyState === XMLHttpRequest.DONE) {
-                searchRoot.isTabLoading = false;
-                if (xhr.status === 200) {
-                    try {
-                        var res = JSON.parse(xhr.responseText);
-                        if (Array.isArray(res)) {
-                            if (!searchRoot.tabResultsCache) searchRoot.tabResultsCache = {};
-                            searchRoot.tabResultsCache[cacheKey] = res;
-                            if (cat === "songs") searchRoot.songsFilterItems = res;
-                            else if (cat === "albums") searchRoot.albumsFilterItems = res;
-                            else if (cat === "community_playlists") searchRoot.communityPlaylistsFilterItems = res;
-                            else if (cat === "featured_playlists") searchRoot.featuredPlaylistsFilterItems = res;
-                            else if (cat === "artists") searchRoot.artistsFilterItems = res;
-                            var updatedTabs2 = Object.assign({}, searchRoot.loadedTabs);
-                            updatedTabs2[cat] = true;
-                            searchRoot.loadedTabs = updatedTabs2;
-                        }
-                    } catch(e) {}
-                }
-            }
+            if (xhr.readyState !== XMLHttpRequest.DONE) return;
+            delete searchRoot.pendingTabFetches[cacheKey];
+            if (job.apply) searchRoot.isTabLoading = false;
+            if (xhr.status !== 200) return;
+            var res = null;
+            try { res = JSON.parse(xhr.responseText); } catch (e) { return; }
+            if (!Array.isArray(res)) return;
+            if (res.length > 0) searchRoot.tabResultsCache[cacheKey] = res;
+            if (!job.apply) return;
+            // The query changed while this was in flight: keep the cache, leave the lists
+            if (searchRoot.tabQuery().toLowerCase() !== cleanQ.toLowerCase()) return;
+            // An empty answer (network hiccup) must not wipe the rows shown from "All"
+            if (res.length === 0 && searchRoot.getTabItems(cat).length > 0) return;
+            searchRoot.applyTabItems(cat, res);
         };
         xhr.send();
     }
@@ -1184,6 +1240,8 @@ Rectangle {
                             anchors.fill: parent
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
+                            // Hovering a chip starts its request: by the click it is often done
+                            onEntered: if (modelData.id !== "all" && !searchRoot.isTabLoaded(modelData.id)) searchRoot.fetchTabCategory(modelData.id, false)
                             onClicked: {
                                 if (searchRoot.activeTab === modelData.id) {
                                     searchRoot.activeTab = "all";
@@ -1538,7 +1596,7 @@ Rectangle {
                                                             spacing: 6
 
                                                             AppIcon {
-                                                                source: topResultUnifiedCard.isAlbum ? "../assets/icons/view-more-symbolic.svg" : "../assets/icons/radio-symbolic.svg"
+                                                                source: topResultUnifiedCard.isAlbum ? "../assets/icons/view-more-symbolic.svg" : "../assets/icons/material/ms-sensors.svg"
                                                                 iconSize: 11
                                                                 color: Theme.textPrimary
                                                             }
@@ -2195,6 +2253,16 @@ Rectangle {
 
                             delegate: Rectangle {
                                 id: fullSongRow
+                                // New rows from a merge fade and rise in below the ones already shown (stagger capped)
+                                property bool revealed: index < searchRoot.revealFromOf("songs")
+                                opacity: revealed ? 1 : 0
+                                transform: Translate { y: fullSongRow.revealed ? 0 : 10; Behavior on y { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } } }
+                                Behavior on opacity { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
+                                Timer {
+                                    running: !fullSongRow.revealed
+                                    interval: 16 + Math.min(Math.max(0, index - searchRoot.revealFromOf("songs")), 10) * 35
+                                    onTriggered: fullSongRow.revealed = true
+                                }
                                 width: fullSongsCol.width
                                 height: 52
                                 radius: 8
@@ -2377,6 +2445,17 @@ Rectangle {
                             model: searchRoot.isTabLoaded("albums") ? searchRoot.getTabItems("albums") : []
 
                             delegate: Rectangle {
+                                id: revealRow_albums
+                                // New rows from a merge fade and rise in below the ones already shown (stagger capped)
+                                property bool revealed: index < searchRoot.revealFromOf("albums")
+                                opacity: revealed ? 1 : 0
+                                transform: Translate { y: revealRow_albums.revealed ? 0 : 10; Behavior on y { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } } }
+                                Behavior on opacity { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
+                                Timer {
+                                    running: !revealRow_albums.revealed
+                                    interval: 16 + Math.min(Math.max(0, index - searchRoot.revealFromOf("albums")), 10) * 35
+                                    onTriggered: revealRow_albums.revealed = true
+                                }
                                 width: fullAlbCol.width
                                 height: 68
                                 radius: 8
@@ -2497,6 +2576,17 @@ Rectangle {
                             model: searchRoot.isTabLoaded("community_playlists") ? searchRoot.getTabItems("community_playlists") : []
 
                             delegate: Rectangle {
+                                id: revealRow_community_playlists
+                                // New rows from a merge fade and rise in below the ones already shown (stagger capped)
+                                property bool revealed: index < searchRoot.revealFromOf("community_playlists")
+                                opacity: revealed ? 1 : 0
+                                transform: Translate { y: revealRow_community_playlists.revealed ? 0 : 10; Behavior on y { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } } }
+                                Behavior on opacity { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
+                                Timer {
+                                    running: !revealRow_community_playlists.revealed
+                                    interval: 16 + Math.min(Math.max(0, index - searchRoot.revealFromOf("community_playlists")), 10) * 35
+                                    onTriggered: revealRow_community_playlists.revealed = true
+                                }
                                 width: fullCommPlCol.width
                                 height: 68
                                 radius: 8
@@ -2615,6 +2705,17 @@ Rectangle {
                             model: searchRoot.isTabLoaded("featured_playlists") ? searchRoot.getTabItems("featured_playlists") : []
 
                             delegate: Rectangle {
+                                id: revealRow_featured_playlists
+                                // New rows from a merge fade and rise in below the ones already shown (stagger capped)
+                                property bool revealed: index < searchRoot.revealFromOf("featured_playlists")
+                                opacity: revealed ? 1 : 0
+                                transform: Translate { y: revealRow_featured_playlists.revealed ? 0 : 10; Behavior on y { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } } }
+                                Behavior on opacity { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
+                                Timer {
+                                    running: !revealRow_featured_playlists.revealed
+                                    interval: 16 + Math.min(Math.max(0, index - searchRoot.revealFromOf("featured_playlists")), 10) * 35
+                                    onTriggered: revealRow_featured_playlists.revealed = true
+                                }
                                 width: fullFeatPlCol.width
                                 height: 68
                                 radius: 8
@@ -2733,6 +2834,17 @@ Rectangle {
                             model: searchRoot.isTabLoaded("artists") ? searchRoot.getTabItems("artists") : []
 
                             delegate: Rectangle {
+                                id: revealRow_artists
+                                // New rows from a merge fade and rise in below the ones already shown (stagger capped)
+                                property bool revealed: index < searchRoot.revealFromOf("artists")
+                                opacity: revealed ? 1 : 0
+                                transform: Translate { y: revealRow_artists.revealed ? 0 : 10; Behavior on y { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } } }
+                                Behavior on opacity { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
+                                Timer {
+                                    running: !revealRow_artists.revealed
+                                    interval: 16 + Math.min(Math.max(0, index - searchRoot.revealFromOf("artists")), 10) * 35
+                                    onTriggered: revealRow_artists.revealed = true
+                                }
                                 width: fullArtCol.width
                                 height: 68
                                 radius: 8

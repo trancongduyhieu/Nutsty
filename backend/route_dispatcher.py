@@ -102,6 +102,8 @@ def dispatch_request(method, path, query_dict, body_str):
             music_routes.handle_get_comments(handler, query_dict)
         elif clean_path == "/api/comments/page":
             music_routes.handle_get_comments_page(handler, query_dict)
+        elif clean_path == "/api/artist":
+            music_routes.handle_get_artist(handler, query_dict)
         elif clean_path == "/api/artist_shuffle":
             music_routes.handle_get_artist_shuffle(handler, query_dict)
         elif clean_path == "/api/resolve_cover":

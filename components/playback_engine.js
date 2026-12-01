@@ -1543,6 +1543,8 @@ function downloadEntireAlbum(win, tracks) {
     }
 }
 
+var artistReqSeq = 0;
+
 function loadArtistDetails(win, artistNameOrId) {
     if (!artistNameOrId) return;
     var artTarget = String(artistNameOrId).trim();
@@ -1559,10 +1561,31 @@ function loadArtistDetails(win, artistNameOrId) {
     win.isLoadingArtist = true;
     win.currentArtistData = null;
 
+    // Warm daemon worker first (~0.7 s): a cold `ytmusic_helper.py artist` pays the Python start,
+    // imports and a new YTMusic client on every page. The one-shot process stays as the fallback.
     artistDetailsProc.running = false;
     artistDetailsProc.targetArtist = artTarget;
-    artistDetailsProc.command = ["python3", "-u", win.appDir + "/backend/ytmusic_helper.py", "artist", artTarget];
-    artistDetailsProc.running = true;
+    var reqSeq = ++artistReqSeq;
+    var xhr = new XMLHttpRequest();
+    var param = (artTarget.indexOf("UC") === 0) ? "id=" : "name=";
+    xhr.open("GET", "http://127.0.0.1:17890/api/artist?" + param + encodeURIComponent(artTarget), true);
+    xhr.onreadystatechange = function() {
+        if (xhr.readyState !== XMLHttpRequest.DONE) return;
+        // A newer artist page was opened while this one was in flight: drop the late answer
+        if (artistReqSeq !== reqSeq || win.currentView !== "artist") return;
+        var res = null;
+        if (xhr.status === 200) {
+            try { res = JSON.parse(xhr.responseText); } catch (e) { res = null; }
+        }
+        if (res && res.metadata && (res.metadata.channelId || res.metadata.browseId)) {
+            win.currentArtistData = res;
+            win.isLoadingArtist = false;
+            return;
+        }
+        artistDetailsProc.command = ["python3", "-u", win.appDir + "/backend/ytmusic_helper.py", "artist", artTarget];
+        artistDetailsProc.running = true;
+    };
+    xhr.send();
 }
 
 function goBackFromArtist(win) {

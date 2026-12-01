@@ -57,6 +57,13 @@ def handle_get_filter_search(handler, query):
     handler._send_json(data, 200)
 
 
+def handle_get_artist(handler, query):
+    """Artist page through the warm worker: no python start, reused YTMusic client."""
+    target = (query.get("id", [""])[0] or query.get("name", [""])[0]).strip()
+    data = ytmusic_helper.get_artist(target)
+    handler._send_json(data, 200)
+
+
 def handle_get_playlist(handler, query):
     pl_id = query.get("id", [""])[0]
     if pl_id.startswith("custom_"):

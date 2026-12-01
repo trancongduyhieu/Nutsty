@@ -279,10 +279,39 @@ def save_json(filepath, data, indent=2):
         sys.stderr.write(f"[save_json error {filepath}]: {e}\n")
 
 
+# Building a YTMusic client costs one GET to music.youtube.com (visitor id, ~0.4-0.7 s) and a
+# fresh TLS handshake. The warm route_dispatcher worker reuses one client per auth file state;
+# the key holds the file's mtime so a login, re-login or logout builds a new client.
+_CLIENT_CACHE = {"key": None, "client": None, "ts": 0.0}
+_CLIENT_CACHE_LOCK = threading.Lock()
+_CLIENT_CACHE_TTL = 1800.0
+
+
+def _auth_file_key():
+    try:
+        st = os.stat(AUTH_FILE)
+        return (AUTH_FILE, st.st_mtime_ns, st.st_size)
+    except OSError:
+        return (AUTH_FILE, None, None)
+
+
 def get_ytmusic_client(session=None):
+    if session is not None:
+        return _build_ytmusic_client(session)
+    key = _auth_file_key()
+    now = time.time()
+    with _CLIENT_CACHE_LOCK:
+        if (_CLIENT_CACHE["client"] is not None and _CLIENT_CACHE["key"] == key
+                and now - _CLIENT_CACHE["ts"] < _CLIENT_CACHE_TTL):
+            return _CLIENT_CACHE["client"]
+    client = _build_ytmusic_client(create_resilient_session())
+    with _CLIENT_CACHE_LOCK:
+        _CLIENT_CACHE.update(key=key, client=client, ts=now)
+    return client
+
+
+def _build_ytmusic_client(session):
     from ytmusicapi import YTMusic
-    if session is None:
-        session = create_resilient_session()
     if os.path.exists(AUTH_FILE):
         try:
             return YTMusic(AUTH_FILE, requests_session=session)
