@@ -104,6 +104,20 @@ def send_desktop_notification(title, message):
     except Exception:
         pass
 
+class DownloadCancelled(Exception):
+    """Raised inside a download run once the user cancelled that run."""
+
+
+def _remove_quietly(path):
+    try:
+        if path and os.path.exists(path):
+            os.remove(path)
+            return True
+    except Exception:
+        pass
+    return False
+
+
 class DownloadManager:
     def __init__(self):
         self.lock = threading.Lock()
@@ -231,7 +245,9 @@ class DownloadManager:
         with self.lock:
             self.cancelled_ids.discard(video_id)
             # Only skip if actively downloading in worker thread or already waiting in self.queue
-            if video_id in self.active_downloads or any(q.get("videoId") == video_id for q in self.queue):
+            cur = self.current_task
+            running_live = cur is not None and cur.get("videoId") == video_id and not cur.get("cancelled")
+            if running_live or any(q.get("videoId") == video_id for q in self.queue):
                 return False
 
             task = {
@@ -272,11 +288,26 @@ class DownloadManager:
         })
         return True
 
+    def _flag_cancelled(self, video_id):
+        """Mark every run of video_id (running or queued) as cancelled. Caller holds the lock."""
+        hit = 0
+        cur = self.current_task
+        if cur is not None and cur.get("videoId") == video_id and not cur.get("cancelled"):
+            cur["cancelled"] = True
+            hit += 1
+        for t in self.queue:
+            if t.get("videoId") == video_id and not t.get("cancelled"):
+                t["cancelled"] = True
+                hit += 1
+        # a cancelled run is neither done nor failed: it leaves the batch count
+        self.batch_total = max(0, self.batch_total - hit)
+
     def cancel(self, video_id):
         if not video_id:
             return
         with self.lock:
             self.cancelled_ids.add(video_id)
+            self._flag_cancelled(video_id)
             self.queue = [t for t in self.queue if t.get("videoId") != video_id]
             self.active_downloads.discard(video_id)
             self.tasks.pop(video_id, None)
@@ -293,6 +324,7 @@ class DownloadManager:
             return
         with self.lock:
             self.cancelled_ids.add(video_id)
+            self._flag_cancelled(video_id)
             self.queue = [t for t in self.queue if t.get("videoId") != video_id]
             self.active_downloads.discard(video_id)
             self.tasks.pop(video_id, None)
@@ -325,7 +357,7 @@ class DownloadManager:
                 while self.queue:
                     cand = self.queue.pop(0)
                     cid = cand.get("videoId")
-                    if cid and cid not in self.cancelled_ids:
+                    if cid and not cand.get("cancelled"):
                         task = cand
                         self.active_downloads.add(cid)
                         self.current_task = task
@@ -348,16 +380,33 @@ class DownloadManager:
                 "active_count": len(self.active_downloads) + len(self.queue)
             })
 
-            success = self._execute_download(task)
+            try:
+                success = self._execute_download(task)
+            except DownloadCancelled:
+                success = False
+            except Exception as e:
+                sys.stderr.write(f"[DownloadManager] run error: {e}\n")
+                with self.lock:
+                    task["state"] = STATE_FAILED
+                    task["error"] = str(e)
+                success = False
 
             with self.lock:
-                was_cancelled = video_id in self.cancelled_ids
-                self.active_downloads.discard(video_id)
+                was_cancelled = bool(task.get("cancelled"))
+                # a re-download of the same video may already be queued: only clear what is ours
+                if not any(q.get("videoId") == video_id for q in self.queue):
+                    self.active_downloads.discard(video_id)
                 self.current_task = None
                 if was_cancelled:
-                    self.tasks.pop(video_id, None)
-                    self._save_status()
-                    continue
+                    if self.tasks.get(video_id) is task:
+                        self.tasks.pop(video_id, None)
+            if was_cancelled:
+                # cancelled after the file was written (tagging, lyrics): take it back out
+                self._discard_run_files(task)
+                self._save_status()
+                continue
+
+            with self.lock:
                 if success:
                     self.batch_completed += 1
                 else:
@@ -393,6 +442,35 @@ class DownloadManager:
                     self.batch_total = 0
                     self.batch_completed = 0
                     self.batch_failed = 0
+
+    def _check_cancel(self, task):
+        if task.get("cancelled"):
+            raise DownloadCancelled()
+
+    def _discard_run_files(self, task):
+        """Delete everything a cancelled run left on disk and drop it from the library."""
+        removed_audio = False
+        bases = set()
+        for p in list(task.get("_temp_files", [])):
+            _remove_quietly(p)
+            stem = p[:-5] if p.endswith(".part") else p
+            stem = stem[:-5] if stem.endswith(".ytdl") else stem
+            bases.add(os.path.splitext(stem)[0])
+        # yt-dlp writes the cover (writethumbnail) before the audio and leaves it on cancel
+        for base in bases:
+            for ext in (".webp", ".jpg", ".png", ".part.ytdl", ".ytdl"):
+                _remove_quietly(base + ext)
+        path = task.get("path") or ""
+        if path:
+            removed_audio = _remove_quietly(path)
+            base, _ = os.path.splitext(path)
+            _remove_quietly(base + ".lrc")
+            for ext in (".webp", ".jpg", ".png"):
+                _remove_quietly(base + ext)
+        task["path"] = ""
+        if removed_audio:
+            # the single-track add already ran: a full rescan forgets the deleted file
+            self._trigger_library_rescan()
 
     def _get_exported_cookie_file(self):
         try:
@@ -440,9 +518,14 @@ class DownloadManager:
 
         last_progress_time = [0.0]
 
+        temp_files = task.setdefault("_temp_files", [])
+
         def progress_hook(d):
-            if video_id in self.cancelled_ids:
-                raise RuntimeError("Cancelled by user")
+            for key in ("tmpfilename", "filename"):
+                fn = d.get(key)
+                if fn and fn not in temp_files:
+                    temp_files.append(fn)
+            self._check_cancel(task)
             status = d.get("status")
             if status == "downloading":
                 total = d.get("total_bytes") or d.get("total_bytes_estimate") or 0
@@ -459,8 +542,7 @@ class DownloadManager:
                 if now - last_progress_time[0] >= 0.2:
                     last_progress_time[0] = now
                     with self.lock:
-                        if video_id in self.cancelled_ids:
-                            raise RuntimeError("Cancelled by user")
+                        self._check_cancel(task)
                         task["progress"] = round(pct, 1)
                         task["speed"] = speed_str
                         task["eta"] = eta_str
@@ -507,6 +589,7 @@ class DownloadManager:
                         safe_title = video_id
                     out_file = os.path.join(dl_dir, f"{safe_title[:140]}{ext}")
                     part_file = out_file + ".part"
+                    temp_files.append(part_file)
 
                     headers = {"User-Agent": s_ua, "Accept": "*/*"}
                     req = urllib.request.Request(s_url, headers=headers)
@@ -532,22 +615,31 @@ class DownloadManager:
                                     "eta": eta,
                                 })
 
+                    self._check_cancel(task)
                     if os.path.exists(part_file) and os.path.getsize(part_file) > 30000:
                         os.replace(part_file, out_file)
+                        task["path"] = out_file
                         self._embed_metadata_mutagen(
                             out_file,
                             task.get("title", ""),
                             task.get("artist", ""),
                             task.get("thumbnail", "") or f"https://i.ytimg.com/vi/{video_id}/hqdefault.jpg"
                         )
+                        self._check_cancel(task)
                         with self.lock:
                             task["state"] = STATE_DOWNLOADED
                             task["progress"] = 100.0
                             task["path"] = out_file
                         self._fetch_lyrics_for_file(out_file, task["title"], task["artist"], video_id)
+                        self._check_cancel(task)
                         self._trigger_library_rescan(out_file, task.get("title", ""), task.get("artist", ""), video_id, task.get("thumbnail", ""))
                         return True
+            except DownloadCancelled:
+                raise
             except Exception as e:
+                if task.get("cancelled"):
+                    raise DownloadCancelled()
+                _remove_quietly(locals().get("part_file"))
                 sys.stderr.write(f"[DownloadManager Tier 0 fallback]: {e}\n")
 
         safe_outtmpl = os.path.join(dl_dir, "%(title).150B.%(ext)s")
@@ -590,6 +682,7 @@ class DownloadManager:
 
         last_err = None
         for attempt_idx, current_opts in enumerate(attempts):
+            self._check_cancel(task)
             try:
                 with yt_dlp.YoutubeDL(current_opts) as ydl:
                     info = ydl.extract_info(target_url, download=True)
@@ -608,6 +701,8 @@ class DownloadManager:
                                 downloaded_file = candidate
                                 break
 
+                task["path"] = downloaded_file or ""
+                self._check_cancel(task)
                 if downloaded_file and not has_ffmpeg:
                     self._embed_metadata_mutagen(
                         downloaded_file,
@@ -626,14 +721,19 @@ class DownloadManager:
                     self._fetch_lyrics_for_file(downloaded_file, task["title"], task["artist"], video_id)
 
                 # Trigger library re-index so the new track appears in Nutsty 0ms
+                self._check_cancel(task)
                 self._trigger_library_rescan(downloaded_file, task.get("title", ""), task.get("artist", ""), video_id, task.get("thumbnail", ""))
                 return True
 
             except Exception as e:
+                # yt-dlp wraps the hook's DownloadCancelled in its own error
+                if task.get("cancelled"):
+                    raise DownloadCancelled()
                 last_err = e
                 continue
 
         # Defensive fallback: if audio file was successfully written despite a thumbnail or tag error
+        self._check_cancel(task)
         if last_err:
             dl_dir = get_download_dir()
             candidate_files = []

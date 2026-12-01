@@ -101,6 +101,17 @@ Item {
         }
         if (!vid) return;
 
+        // A new download overrides an earlier cancel: without this, the 5 s cancel filter in
+        // syncFromStatusFile and the late task_cancelled event wiped the new task (no animation)
+        if (root.cancelledTimestamps && root.cancelledTimestamps[vid]) {
+            var cOld = Object.assign({}, root.cancelledTimestamps);
+            delete cOld[vid];
+            root.cancelledTimestamps = cOld;
+        }
+        var pend = Object.assign({}, root.pendingLocal || {});
+        pend[vid] = Date.now();
+        root.pendingLocal = pend;
+
         // Clear any previous deleted flags for this track
         if (root.deletedIds && root.deletedIds[vid]) {
             var dIds = Object.assign({}, root.deletedIds);
@@ -147,6 +158,10 @@ Item {
     }
 
     property var cancelledTimestamps: ({})
+    // videoId -> when the user pressed download; the status file lags the CLI "add" by a few
+    // hundred ms, and a sync in that gap must not drop the task we already show as preparing
+    property var pendingLocal: ({})
+    readonly property int pendingGraceMs: 4000
 
     function isPathDeleted(p) {
         if (!p) return false;
@@ -192,6 +207,11 @@ Item {
 
     function cancel(videoId) {
         if (!videoId) return;
+        if (root.pendingLocal && root.pendingLocal[videoId]) {
+            var pend = Object.assign({}, root.pendingLocal);
+            delete pend[videoId];
+            root.pendingLocal = pend;
+        }
         var cts = Object.assign({}, root.cancelledTimestamps || {});
         cts[videoId] = Date.now();
         root.cancelledTimestamps = cts;
@@ -454,6 +474,18 @@ Item {
                     filteredTasks[vid] = t;
                 }
 
+                // keep tasks the user just started that the daemon has not written yet
+                var pend = root.pendingLocal || {};
+                var pendNext = {};
+                var pendChanged = false;
+                for (var pv in pend) {
+                    if (tasks[pv] || nowMs - pend[pv] > root.pendingGraceMs) { pendChanged = true; continue; }
+                    pendNext[pv] = pend[pv];
+                    if (root.downloadTasks && root.downloadTasks[pv] && !filteredTasks[pv])
+                        filteredTasks[pv] = root.downloadTasks[pv];
+                }
+                if (pendChanged) root.pendingLocal = pendNext;
+
                 root.lastTaskStates = newStates;
                 root.downloadTasks = filteredTasks;
                 root.tasksList = root.getTasksList();
@@ -542,6 +574,11 @@ Item {
             }
             else if (evt === "task_cancelled" || evt === "task_removed") {
                 var vid = data.videoId;
+                // late echo of a cancel the user already undid by downloading again: keep the new task
+                var cancelledHere = root.cancelledTimestamps && root.cancelledTimestamps[vid];
+                var restarted = root.downloadTasks && root.downloadTasks[vid]
+                    && (root.downloadTasks[vid].state === 1 || root.downloadTasks[vid].state === 2);
+                if (!cancelledHere && restarted) return;
                 if (root.downloadTasks && root.downloadTasks[vid]) {
                     var updated = Object.assign({}, root.downloadTasks);
                     delete updated[vid];
