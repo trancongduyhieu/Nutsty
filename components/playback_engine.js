@@ -526,9 +526,16 @@ function playOnlineTrack(win, trk, startRadio, radioProc, prewarmTimer, pollTime
     if (pollTimer) pollTimer.restart();
 }
 
+// a stream URL that is not YouTube (SoundCloud from the notch search): mpv plays it as is,
+// through its yt-dlp hook, so it takes the file path below instead of playOnlineTrack
+function isDirectStream(trk) {
+    if (!trk || !trk.path || extractTrackVideoId(trk)) return false;
+    return trk.path.startsWith("http://") || trk.path.startsWith("https://");
+}
+
 function playTrack(win, trk, pollTimer) {
     if (!trk) return;
-    if (isTrackOnline(trk)) {
+    if (isTrackOnline(trk) && !isDirectStream(trk)) {
         return playOnlineTrack(win, trk, false, null, null, pollTimer);
     }
     if (win.listeningAlongFriend && !win.isSyncingFromFriend && !win.guestCanControlHost) {

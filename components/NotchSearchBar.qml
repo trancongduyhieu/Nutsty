@@ -1,0 +1,120 @@
+import QtQuick
+import QtQuick.Layouts
+import "."
+import "notch_search.js" as NS
+
+// The center notch's row while searching: the source pill (opens NotchSourceMenu), the query
+// field and a clear button. State lives in NotchSearchResults (ctl).
+Item {
+    id: root
+
+    property Item ctl: null
+    property color accentColor: Theme.accent
+    property bool menuOpen: false
+    readonly property Item sourcePill: pill
+
+    signal closeRequested()
+    signal sourceMenuRequested()
+
+    function focusInput() { input.forceActiveFocus(); input.selectAll(); }
+    function blurInput() { input.focus = false; }
+
+    readonly property var src: ctl ? NS.sourceOf(ctl.source) : NS.SOURCES[0]
+
+    RowLayout {
+        anchors.fill: parent
+        anchors.leftMargin: 6
+        anchors.rightMargin: 6
+        spacing: 8
+
+        Rectangle {
+            id: pill
+            Layout.preferredHeight: 26
+            Layout.preferredWidth: pillRow.implicitWidth + 18
+            radius: 13
+            color: pillHover.hovered || root.menuOpen
+                   ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.22)
+                   : Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.12)
+            border.width: 1
+            border.color: pillHover.hovered || root.menuOpen
+                          ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.45)
+                          : Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.25)
+            Behavior on color { ColorAnimation { duration: 140 } }
+            Behavior on Layout.preferredWidth { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+            HoverHandler { id: pillHover; cursorShape: Qt.PointingHandCursor }
+            TapHandler { onTapped: root.sourceMenuRequested() }
+            Row {
+                id: pillRow
+                anchors.verticalCenter: parent.verticalCenter
+                x: 6
+                spacing: 6
+                SourceMark { anchors.verticalCenter: parent.verticalCenter; source: root.src }
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: root.ctl ? root.ctl.sourceLabel(root.ctl.source) : ""
+                    color: "#ffffff"
+                    font.pixelSize: 12; font.weight: Font.DemiBold
+                }
+                AppIcon {
+                    anchors.verticalCenter: parent.verticalCenter
+                    source: "../assets/icons/material/ms-expand_more.svg"
+                    iconSize: 14
+                    color: "#ffffff"
+                    opacity: 0.75
+                    rotation: root.menuOpen ? 180 : 0
+                    Behavior on rotation { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+                }
+            }
+        }
+
+        Item {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            TextInput {
+                id: input
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                color: "#ffffff"
+                selectionColor: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.5)
+                selectedTextColor: "#ffffff"
+                font.pixelSize: 14
+                clip: true
+                text: root.ctl ? root.ctl.query : ""
+                onTextEdited: if (root.ctl) root.ctl.query = text
+                Keys.onEscapePressed: root.closeRequested()
+                Keys.onReturnPressed: if (root.ctl) root.ctl.runNow()
+                Keys.onEnterPressed: if (root.ctl) root.ctl.runNow()
+            }
+            Text {
+                anchors.fill: input
+                verticalAlignment: Text.AlignVCenter
+                visible: input.text.length === 0
+                text: root.ctl && root.ctl.source === "local"
+                      ? I18n.tr("Tìm bài đã tải về", "Search your downloads")
+                      : I18n.tr("Tìm bài hát, nghệ sĩ", "Search songs, artists")
+                color: "#ffffff"
+                opacity: 0.45
+                font.pixelSize: 14
+                elide: Text.ElideRight
+            }
+        }
+
+        Rectangle {
+            Layout.preferredWidth: 22
+            Layout.preferredHeight: 22
+            radius: 11
+            visible: input.text.length > 0
+            color: clearHover.hovered ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.22) : "transparent"
+            HoverHandler { id: clearHover; cursorShape: Qt.PointingHandCursor }
+            TapHandler { onTapped: { if (root.ctl) root.ctl.clear(); input.forceActiveFocus(); } }
+            AppIcon {
+                anchors.centerIn: parent
+                source: "../assets/icons/material/ms-close.svg"
+                iconSize: 14
+                color: "#ffffff"
+                opacity: clearHover.hovered ? 1 : 0.7
+            }
+        }
+    }
+}

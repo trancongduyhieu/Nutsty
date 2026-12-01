@@ -6,6 +6,7 @@ import QtQuick.Controls.Basic
 import "."
 import "window_frame_logic.js" as Frame
 import "notch_activity.js" as Act
+import "notch_search.js" as NS
 
 Rectangle {
     id: headerRoot
@@ -58,7 +59,7 @@ Rectangle {
         // the idle gag keeps its own timeline: leaving it does not cut it short
         else if (activity && activity.type !== "idle") { actTimer.interval = 1600; actTimer.start(); }
     }
-    readonly property bool actBlocked: moodOpenInNotch
+    readonly property bool actBlocked: moodOpenInNotch || searchOpen
     onActBlockedChanged: setAct(actBlocked ? Act.suspend(actState) : Act.advance(actState, Date.now(), false))
     Timer {
         id: actTimer
@@ -142,7 +143,7 @@ Rectangle {
     // the activity row's size drives the notch while it is up (activityRow measures its content)
     readonly property real actRowH: activityRow.implicitHeight
     // how open the center notch is, whoever opened it: glass, smoke and corner radius follow this
-    readonly property real islandMorph: Math.max(moodMorph, actMorph)
+    readonly property real islandMorph: Math.max(moodMorph, actMorph, resMorph)
     // Now Playing in notch mode: the center notch swaps the nav icons for the view's mode switcher
     // (artwork / lyrics / up next / sleep), as liner keeps its lyric controls in its notch. Same
     // spring as the mood island so the notch width morphs between the two rows.
@@ -158,6 +159,60 @@ Rectangle {
             var done = Math.abs(s[0] - headerRoot.npMorphTarget) <= 0.0005 && Math.abs(s[1]) <= 0.002;
             headerRoot.npMorphVel = done ? 0 : s[1];
             headerRoot.npMorph = done ? headerRoot.npMorphTarget : s[0];
+        }
+    }
+    // Search in the notch: the nav icons morph into a search row (srchMorph), then the notch
+    // grows down to the results (resMorph) once there is something typed. Same springs as above.
+    property bool searchOpen: false
+    property var localTracks: []
+    property string profileName: ""
+    property string apiBase: "http://127.0.0.1:17890"
+    signal searchPlayRequested(var track)
+    signal searchArtistRequested(string nameOrId)
+    signal searchSeeAllRequested(string query, bool local)
+    function openNotchSearch() {
+        if (!notchMode) { searchClicked(); return; }
+        isMoodIslandExpanded = false;
+        searchOpen = true;
+        Qt.callLater(function() { notchSearchBar.focusInput(); });
+    }
+    function closeNotchSearch() {
+        sourceMenuOpen = false;
+        searchOpen = false;
+        notchSearchBar.blurInput();
+    }
+    onNotchModeChanged: if (!notchMode) closeNotchSearch()
+    property bool sourceMenuOpen: false
+    readonly property Item notchSearchCtl: notchSearch
+    readonly property real searchRowW: Math.max(260, Math.min(520, width - 380))
+    readonly property real resultsW: Math.max(340, Math.min(760, width - 300))
+    readonly property real resultsH: notchSearch.implicitHeight
+    property real srchMorph: 0
+    property real srchMorphVel: 0
+    FrameAnimation {
+        readonly property real target: headerRoot.searchOpen ? 1 : 0
+        running: Math.abs(headerRoot.srchMorph - target) > 0.0005 || Math.abs(headerRoot.srchMorphVel) > 0.002
+        onTriggered: {
+            var open = target > 0.5;
+            var s = Frame.springStep(headerRoot.srchMorph, headerRoot.srchMorphVel, target,
+                                     open ? 0.42 : 0.45, open ? 0.8 : 1.0, frameTime);
+            var done = Math.abs(s[0] - target) <= 0.0005 && Math.abs(s[1]) <= 0.002;
+            headerRoot.srchMorphVel = done ? 0 : s[1];
+            headerRoot.srchMorph = done ? target : s[0];
+        }
+    }
+    property real resMorph: 0
+    property real resMorphVel: 0
+    FrameAnimation {
+        readonly property real target: headerRoot.searchOpen && notchSearch.hasQuery ? 1 : 0
+        running: Math.abs(headerRoot.resMorph - target) > 0.0005 || Math.abs(headerRoot.resMorphVel) > 0.002
+        onTriggered: {
+            var open = target > 0.5;
+            var s = Frame.springStep(headerRoot.resMorph, headerRoot.resMorphVel, target,
+                                     open ? 0.42 : 0.45, open ? 0.8 : 1.0, frameTime);
+            var done = Math.abs(s[0] - target) <= 0.0005 && Math.abs(s[1]) <= 0.002;
+            headerRoot.resMorphVel = done ? 0 : s[1];
+            headerRoot.resMorph = done ? target : s[0];
         }
     }
     // the switcher row's width, eased when it grows or shrinks in place (lyrics controls come and go)
@@ -314,7 +369,7 @@ Rectangle {
         visible: active
         opacity: Math.min(1, Math.max(0, headerRoot.islandMorph * 1.5))
         width: headerRoot.width
-        height: notchFrame.band + Frame.H + Math.max(headerRoot.moodRowH, headerRoot.actRowH) + 6 + 4
+        height: notchFrame.band + Frame.H + Math.max(headerRoot.moodRowH, headerRoot.actRowH, headerRoot.resultsH) + 6 + 4
 
         readonly property point cropPos: {
             var _dep = headerRoot.x + headerRoot.y + headerRoot.width + headerRoot.height;
@@ -401,15 +456,19 @@ Rectangle {
             ? logoNotchBtn.width + (collapseNotchBtn.shown ? 1 + headerRoot.navBox : 0) + 6 : 0
         // one morph progress drives width, depth and tint together, so the island grows as one shape
         // the closed row: nav icons, or the Now Playing mode switcher, morphing between the two
-        readonly property real closedW: navCluster.implicitWidth + 8
+        readonly property real navRowW: navCluster.implicitWidth + 8
             + (Math.max(headerRoot.npRowW, 1) - navCluster.implicitWidth) * Math.min(1, Math.max(0, headerRoot.npMorph))
+        // ... or the search row
+        readonly property real closedW: navRowW + (headerRoot.searchRowW + 8 - navRowW) * headerRoot.srchMorph
         readonly property real openW: Math.max(navCluster.implicitWidth, dynamicMoodIsland.expandedTargetWidth) + 8
         // an activity only ever widens the notch (a short toast keeps the row's width)
         readonly property real actW: Math.max(closedW, activityRow.implicitWidth + 8)
-        centerContentWidth: closedW + Math.max((openW - closedW) * headerRoot.moodMorph, (actW - closedW) * headerRoot.actMorph)
+        centerContentWidth: closedW + Math.max((openW - closedW) * headerRoot.moodMorph, (actW - closedW) * headerRoot.actMorph,
+                                               (Math.max(closedW, headerRoot.resultsW + 8) - closedW) * headerRoot.resMorph)
         // whole pixels: a bottom edge between pixel rows smears into a soft bright line while it moves
         centerExtraHeight: Math.round(Math.max((headerRoot.moodRowH + 6) * Math.max(0, headerRoot.moodMorph),
-                                               (headerRoot.actRowH + 4) * Math.max(0, headerRoot.actMorph)))
+                                               (headerRoot.actRowH + 4) * Math.max(0, headerRoot.actMorph),
+                                               (headerRoot.resultsH + 2) * Math.max(0, headerRoot.resMorph)))
         // with the glass the smoke lives in the glass layer (glass + 0.5 smoke + fill 0.35 ~ 0.68 dark);
         // without a backdrop source it falls back to a near solid black island
         centerTint: notchGlass.active ? 0 : 0.92 * Math.min(1, Math.max(0, headerRoot.islandMorph))
@@ -526,6 +585,131 @@ Rectangle {
         }
     }
 
+    // --- Search in the notch -------------------------------------------------------------
+    // the page dims under the open search; a click on it closes the search
+    Rectangle {
+        z: -3
+        width: headerRoot.width
+        height: headerRoot.frameHeight
+        color: "#000000"
+        opacity: 0.38 * Math.min(1, Math.max(0, headerRoot.srchMorph))
+        visible: headerRoot.notchMode && opacity > 0.005
+        MouseArea {
+            anchors.fill: parent
+            enabled: headerRoot.searchOpen
+            onPressed: headerRoot.closeNotchSearch()
+        }
+    }
+    // the search row, where the nav icons were
+    Item {
+        visible: headerRoot.notchMode && notchFrame.centerVisible && headerRoot.srchMorph > 0.01
+        enabled: headerRoot.searchOpen
+        width: Math.max(0, notchFrame.centerContentWidth - 4)
+        height: notchFrame.contentHeight
+        x: Math.round(notchFrame.centerMid - width / 2)
+        y: notchFrame.band
+        z: 13
+        clip: true
+        opacity: Math.min(1, Math.max(0, (headerRoot.srchMorph - 0.35) / 0.5))
+        NotchSearchBar {
+            id: notchSearchBar
+            anchors.fill: parent
+            ctl: notchSearch
+            accentColor: headerRoot.accentColor
+            menuOpen: headerRoot.sourceMenuOpen
+            onCloseRequested: headerRoot.closeNotchSearch()
+            onSourceMenuRequested: headerRoot.sourceMenuOpen = !headerRoot.sourceMenuOpen
+        }
+    }
+    // results: a window onto the notch as it grows down, like the activity row
+    Item {
+        id: searchClip
+        visible: headerRoot.notchMode && notchFrame.centerVisible && headerRoot.resMorph > 0.01 && height > 0.5
+        enabled: headerRoot.searchOpen
+        width: Math.max(0, notchFrame.centerContentWidth)
+        height: Math.max(0, Math.min(headerRoot.resultsH, notchFrame.centerExtraHeight - 1))
+        x: Math.round(notchFrame.centerMid - width / 2)
+        y: notchFrame.band + notchFrame.contentHeight + 1
+        z: 12
+        clip: true
+        opacity: headerRoot.searchOpen
+            ? Math.min(1, Math.max(0, (headerRoot.resMorph - 0.25) / 0.6))
+            : Math.min(1, Math.max(0, (headerRoot.resMorph - 0.6) / 0.4))
+        NotchSearchResults {
+            id: notchSearch
+            width: headerRoot.resultsW
+            height: implicitHeight
+            anchors.horizontalCenter: parent.horizontalCenter
+            maxWidth: headerRoot.resultsW
+            accentColor: headerRoot.accentColor
+            apiBase: headerRoot.apiBase
+            profile: headerRoot.profileName
+            localTracks: headerRoot.localTracks
+            onSongPicked: (track, cover) => headerRoot.pickSearchSong(track, cover)
+            onArtistPicked: nameOrId => { headerRoot.closeNotchSearch(); headerRoot.searchArtistRequested(nameOrId); }
+            onSeeAllRequested: (q, local) => { headerRoot.closeNotchSearch(); headerRoot.searchSeeAllRequested(q, local); }
+        }
+    }
+    NotchSourceMenu {
+        id: sourceMenu
+        z: 30
+        ctl: notchSearch
+        accentColor: headerRoot.accentColor
+        open: headerRoot.sourceMenuOpen && headerRoot.searchOpen
+        readonly property point at: {
+            var _dep = notchFrame.centerContentWidth + headerRoot.srchMorph;
+            return notchSearchBar.sourcePill.mapToItem(headerRoot, 0, notchSearchBar.sourcePill.height + 8);
+        }
+        x: Math.round(at.x)
+        y: Math.round(at.y)
+        onPicked: id => { notchSearch.source = id; headerRoot.sourceMenuOpen = false; notchSearchBar.focusInput(); }
+    }
+
+    // A picked song: its cover lifts out of the results to the middle of the window, then drops
+    // into the notch as the search closes (the track peek takes it from there)
+    function pickSearchSong(track, cover) {
+        headerRoot.searchPlayRequested(track);
+        if (cover && track && (track.image || track.cover)) {
+            var p = cover.mapToItem(headerRoot, 0, 0);
+            pickGhost.source = track.image || track.cover;
+            pickGhost.fromX = p.x; pickGhost.fromY = p.y; pickGhost.fromS = cover.width;
+            pickAnim.restart();
+        } else {
+            closeNotchSearch();
+        }
+    }
+    RoundedImage {
+        id: pickGhost
+        z: 40
+        visible: pickAnim.running
+        property real fromX: 0
+        property real fromY: 0
+        property real fromS: 100
+        readonly property real bigS: Math.min(220, headerRoot.frameHeight * 0.36)
+        width: fromS; height: width
+        radius: Math.max(6, width * 0.1)
+        sourceSize: Qt.size(440, 440)
+        borderWidth: 1
+        borderColor: Qt.rgba(1, 1, 1, 0.12)
+        SequentialAnimation {
+            id: pickAnim
+            ScriptAction { script: { pickGhost.x = pickGhost.fromX; pickGhost.y = pickGhost.fromY; pickGhost.width = pickGhost.fromS; pickGhost.opacity = 1; } }
+            ParallelAnimation {
+                NumberAnimation { target: pickGhost; property: "x"; to: headerRoot.width / 2 - pickGhost.bigS / 2; duration: 420; easing.type: Easing.OutBack; easing.overshoot: 1.2 }
+                NumberAnimation { target: pickGhost; property: "y"; to: headerRoot.frameHeight * 0.42 - pickGhost.bigS / 2; duration: 420; easing.type: Easing.OutBack; easing.overshoot: 1.2 }
+                NumberAnimation { target: pickGhost; property: "width"; to: pickGhost.bigS; duration: 420; easing.type: Easing.OutBack; easing.overshoot: 1.2 }
+            }
+            ScriptAction { script: headerRoot.closeNotchSearch() }
+            PauseAnimation { duration: 260 }
+            ParallelAnimation {
+                NumberAnimation { target: pickGhost; property: "x"; to: notchFrame.centerMid - 12; duration: 380; easing.type: Easing.InCubic }
+                NumberAnimation { target: pickGhost; property: "y"; to: notchFrame.band + notchFrame.contentHeight / 2 - 12; duration: 380; easing.type: Easing.InCubic }
+                NumberAnimation { target: pickGhost; property: "width"; to: 24; duration: 380; easing.type: Easing.InCubic }
+                NumberAnimation { target: pickGhost; property: "opacity"; to: 0; duration: 380; easing.type: Easing.InQuad }
+            }
+        }
+    }
+
     // Downloads in progress: a round island buds off the center notch's right side
     NotchDownloadBubble {
         id: downloadBubble
@@ -579,8 +763,8 @@ Rectangle {
             // slot can shrink all the way to 0 without a 6 px jump at the end
             spacing: headerRoot.notchMode ? 0 : 14
             // gives the center notch over to the Now Playing mode switcher
-            opacity: Math.min(1, Math.max(0, 1 - headerRoot.npMorph / 0.5))
-            enabled: headerRoot.npMorph < 0.5
+            opacity: Math.min(1, Math.max(0, 1 - Math.max(headerRoot.npMorph, headerRoot.srchMorph) / 0.5))
+            enabled: headerRoot.npMorph < 0.5 && headerRoot.srchMorph < 0.5
             transform: Scale {
                 origin.x: navCluster.width / 2; origin.y: navCluster.height / 2
                 xScale: 0.92 + 0.08 * navCluster.opacity; yScale: xScale
@@ -717,7 +901,7 @@ Rectangle {
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: headerRoot.searchClicked()
+                    onClicked: headerRoot.openNotchSearch()
                 }
             }
 

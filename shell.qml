@@ -2640,11 +2640,19 @@ Scope {
     }
 
     Shortcut {
+        sequence: "Ctrl+K"
+        context: Qt.ApplicationShortcut
+        onActivated: topHeader.searchOpen ? topHeader.closeNotchSearch() : topHeader.openNotchSearch()
+    }
+
+    Shortcut {
         sequence: "Escape"
         context: Qt.ApplicationShortcut
-        enabled: win.isMochySidePanelOpen || win.isNowPlayingOpen
+        enabled: topHeader.searchOpen || win.isMochySidePanelOpen || win.isNowPlayingOpen
         onActivated: {
-            if (win.isMochySidePanelOpen) {
+            if (topHeader.searchOpen) {
+                topHeader.closeNotchSearch();
+            } else if (win.isMochySidePanelOpen) {
                 win.isMochySidePanelOpen = false;
             } else if (win.isNowPlayingOpen) {
                 win.isNowPlayingOpen = false;
@@ -3027,6 +3035,21 @@ Scope {
                     if (win.currentView !== "home") win.previousView = win.currentView;
                     win.currentView = "home";
                     win.mainSectionTitle = "Home";
+                }
+                localTracks: win.allTracks
+                profileName: (Quickshell.env("NUTSTY_PROFILE") || "").toLowerCase()
+                apiBase: win.localApiUrl
+                // search in the notch: SoundCloud and library songs play their own file or URL,
+                // the rest go through YouTube Music (matched by title when they have no videoId)
+                onSearchPlayRequested: trk => win.playNotchSearchSong(trk)
+                onSearchArtistRequested: nameOrId => {
+                    win.isNowPlayingOpen = false;
+                    win.loadArtistDetails(nameOrId);
+                }
+                onSearchSeeAllRequested: (q, local) => {
+                    win.isNowPlayingOpen = false;
+                    if (local) win.filterLocalSearch(q);
+                    else if (q) win.performYTSearch(q);
                 }
                 onSearchClicked: {
                     win.isNowPlayingOpen = false;
@@ -5393,6 +5416,27 @@ Scope {
         win.browsingTracks = win.allTracks.filter(t => (t.name && t.name.toLowerCase().includes(lower)) || (t.artist && t.artist.toLowerCase().includes(lower)));
     }
 
+    // A song picked in the notch search. SoundCloud and library songs play their own URL or file;
+    // Spotify / Apple / Tidal songs first get their scored YouTube Music match (/api/source_match).
+    function playNotchSearchSong(trk) {
+        var t = Object.assign({}, trk);
+        if (t.source === "soundcloud" || (t.path && !t.videoId && t.path.indexOf("ytdl://") !== 0)) { win.playTrack(t); return; }
+        if (t.videoId) { win.playOnlineTrack(t, false); return; }
+        var xhr = new XMLHttpRequest();
+        xhr.open("GET", win.localApiUrl + "/api/source_match?title=" + encodeURIComponent(t.title || "")
+                 + "&artist=" + encodeURIComponent(t.artist || "") + "&durationMs=" + (t.durationMs || 0)
+                 + "&image=" + encodeURIComponent(t.image || "") + "&album=" + encodeURIComponent(t.album || ""));
+        xhr.onreadystatechange = function() {
+            if (xhr.readyState !== XMLHttpRequest.DONE) return;
+            var hit = null;
+            try { hit = JSON.parse(xhr.responseText); } catch (e) {}
+            if (xhr.status === 200 && hit && hit.videoId) win.playOnlineTrack(hit, false);
+            else win.showToast(I18n.tr("Không tìm thấy bài \"" + (t.title || "") + "\" trên YouTube Music để phát",
+                                       "Could not find \"" + (t.title || "") + "\" on YouTube Music to play"), "error");
+        };
+        xhr.send();
+    }
+
     function playTrack(trk) {
         return PlaybackEngine.playTrack(win, trk, pollTimer);
     }
@@ -6228,6 +6272,14 @@ Scope {
         function playNext() { frostifyIpc.playNext(); }
         function playPrev() { frostifyIpc.playPrev(); }
         function typeSearch(q: string) { frostifyIpc.typeSearch(q); }
+        // notch search: open it with a query and source ("" leaves them), or close it
+        function notchSearch(q: string, source: string) {
+            win.visible = true;
+            if (source) topHeader.notchSearchCtl.source = source;
+            topHeader.openNotchSearch();
+            if (q) topHeader.notchSearchCtl.query = q;
+        }
+        function closeNotchSearch() { topHeader.closeNotchSearch(); }
         function submitSearch(q: string) { frostifyIpc.submitSearch(q); }
         function switchSearchTab(tab: string) { frostifyIpc.switchSearchTab(tab); }
         function toggleSleepTimer() { frostifyIpc.toggleSleepTimer(); }

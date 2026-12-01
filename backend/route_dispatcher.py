@@ -96,6 +96,10 @@ def dispatch_request(method, path, query_dict, body_str):
             music_routes.handle_get_suggestions(handler, query_dict)
         elif clean_path == "/api/filter_search":
             music_routes.handle_get_filter_search(handler, query_dict)
+        elif clean_path == "/api/source_search":
+            music_routes.handle_get_source_search(handler, query_dict)
+        elif clean_path == "/api/source_match":
+            music_routes.handle_get_source_match(handler, query_dict)
         elif clean_path == "/api/playlist":
             music_routes.handle_get_playlist(handler, query_dict)
         elif clean_path == "/api/comments":

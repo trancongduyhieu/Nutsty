@@ -57,6 +57,33 @@ def handle_get_filter_search(handler, query):
     handler._send_json(data, 200)
 
 
+def handle_get_source_search(handler, query):
+    """Notch search: one source at a time (source_search.py). ?profile= as for Tidal below."""
+    try:
+        from . import source_search
+    except (ImportError, ValueError):
+        import source_search
+    q = query.get("q", [""])[0]
+    src = query.get("source", ["ytmusic"])[0]
+    profile = query["profile"][0] if "profile" in query else None
+    handler._send_json(source_search.search(q, src, profile=profile), 200)
+
+
+def handle_get_source_match(handler, query):
+    """A notch search song from Spotify / Apple / Tidal -> its YouTube Music match, or {} for none."""
+    try:
+        from . import source_search
+    except (ImportError, ValueError):
+        import source_search
+    g = lambda k, d="": query.get(k, [d])[0]
+    try:
+        dur = int(float(g("durationMs", "0") or 0))
+    except ValueError:
+        dur = 0
+    hit = source_search.match(g("title"), g("artist"), dur, g("image"), g("album"))
+    handler._send_json(hit or {}, 200)
+
+
 def handle_get_artist(handler, query):
     """Artist page through the warm worker: no python start, reused YTMusic client."""
     target = (query.get("id", [""])[0] or query.get("name", [""])[0]).strip()

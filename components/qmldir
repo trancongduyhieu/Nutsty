@@ -149,3 +149,7 @@ NotchActivityRow 1.0 NotchActivityRow.qml
 NotchPeekLayer 1.0 NotchPeekLayer.qml
 NotchIdleGag 1.0 NotchIdleGag.qml
 NotchDownloadBubble 1.0 NotchDownloadBubble.qml
+NotchSearchBar 1.0 NotchSearchBar.qml
+NotchSearchResults 1.0 NotchSearchResults.qml
+NotchSourceMenu 1.0 NotchSourceMenu.qml
+SourceMark 1.0 SourceMark.qml
