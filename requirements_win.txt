@@ -1,14 +1,16 @@
-PySide6>=6.7.0
+# Packages with DLLs/pyd are pinned to the exact versions in the last release (3.0.0): a new version
+# rewrites hundreds of bundled files, so the delta update grows from ~15 MB to ~200 MB. Bump on purpose.
+PySide6==6.12.1
 requests>=2.31.0
 mutagen>=1.47.0
 yt-dlp>=2024.0.0
 syncedlyrics>=0.10.0
 beautifulsoup4>=4.12.0
-rapidfuzz>=3.0.0
+rapidfuzz==3.14.6
 ytmusicapi>=1.7.0
 websockets>=11.0.0
 certifi>=2024.2.2
-pillow>=10.0.0
+pillow==13.0.0
 pypinyin>=0.50.0
 pykakasi>=2.3.0
 tidalapi==0.8.11

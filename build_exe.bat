@@ -27,7 +27,7 @@ if exist "venv\Scripts\activate.bat" (
 )
 
 echo [1/2] Checking PyInstaller...
-pip install pyinstaller -r requirements_win.txt
+pip install pyinstaller==6.22.3 pyinstaller-hooks-contrib==2026.10 -r requirements_win.txt
 
 echo.
 echo [2/2] Packaging Nutsty.exe using nutsty.spec...
