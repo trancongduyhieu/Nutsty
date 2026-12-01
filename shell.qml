@@ -6208,6 +6208,13 @@ Scope {
             onRead: data => PlaybackEngine.handlePlayerStatus(win, data, listenAlongSeekSafetyTimer, sessionFileView)
         }
     }
+    // dev frame probe (IPC nutsty startFrameProbe / frameProbeResult); off unless asked
+    FrameAnimation {
+        id: frameProbe
+        property var times: []
+        running: false
+        onTriggered: if (times.length < 4000) times.push(frameTime * 1000)
+    }
     } // end win (FloatingWindow)
 
     IpcHandler {
@@ -6280,6 +6287,21 @@ Scope {
             if (q) topHeader.notchSearchCtl.query = q;
         }
         function closeNotchSearch() { topHeader.closeNotchSearch(); }
+        // dev: frame pacing while something animates. startFrameProbe, do it, then frameProbeResult
+        // (measure with the window on screen: niri hands a hidden window about one frame a second)
+        function startFrameProbe() { frameProbe.times = []; frameProbe.running = true; }
+        function frameProbeResult(): string {
+            frameProbe.running = false;
+            var t = frameProbe.times.slice().sort(function(a, b) { return a - b; });
+            if (!t.length) return "no frames";
+            var sum = 0; for (var i = 0; i < t.length; i++) sum += t[i];
+            var over = t.filter(function(x) { return x > 25; }).length;
+            // where the long frames fell (ms from the start), the first one is the render loop waking up
+            var at = [], el = 0;
+            for (var j = 0; j < frameProbe.times.length; j++) { el += frameProbe.times[j]; if (frameProbe.times[j] > 25) at.push(Math.round(el) + ":" + Math.round(frameProbe.times[j])); }
+            return "frames " + t.length + " avg " + (sum / t.length).toFixed(1) + "ms p95 " + t[Math.floor(t.length * 0.95)].toFixed(1)
+                 + "ms max " + t[t.length - 1].toFixed(1) + "ms over25ms " + over + " [" + at.join(" ") + "]";
+        }
         function submitSearch(q: string) { frostifyIpc.submitSearch(q); }
         function switchSearchTab(tab: string) { frostifyIpc.switchSearchTab(tab); }
         function toggleSleepTimer() { frostifyIpc.toggleSleepTimer(); }
