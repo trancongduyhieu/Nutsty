@@ -36,13 +36,4 @@ Item {
         borderWidth: 1
         borderColor: host.accentColor
     }
-    // online, on a song's face once it is out
-    Rectangle {
-        visible: !!(ff.peek && ff.peek.kind === "song")
-        width: 8; height: 8; radius: 4
-        x: parent.width - 7; y: -1
-        color: "#3ddc84"
-        border.color: Qt.rgba(0.03, 0.03, 0.05, 1); border.width: 2
-        opacity: ff.travel
-    }
 }
