@@ -77,6 +77,7 @@ Rectangle {
     property string taskbarLyricsAlign: "center"
     property bool lyricsRomanizationEnabled: true
     property bool notchLyricsEnabled: false
+    property bool notchFriendPeeksEnabled: true
     property var kineticOptions: ({})
     property int lyricsPreset: 2 // id from LyricsPresets.qml (1-8)
     property int customX: -1
@@ -593,6 +594,7 @@ Rectangle {
     signal changeTaskbarLyricsAlignRequested(string align)
     signal toggleLyricsRomanizationRequested(bool enabled)
     signal toggleNotchLyricsRequested(bool enabled)
+    signal toggleNotchFriendPeeksRequested(bool enabled)
     signal changeKineticOptionRequested(string key, var value)
     signal selectLyricsPresetRequested(int preset)
     signal resetLyricsPositionRequested()
@@ -5338,6 +5340,65 @@ Rectangle {
                             preventStealing: false
                             cursorShape: Qt.PointingHandCursor
                             onClicked: root.toggleNotchLyricsRequested(!root.notchLyricsEnabled)
+                        }
+                    }
+                }
+
+                // A friend's new song or note in the center notch (friend_peek.js)
+                Item {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 46
+
+                    Column {
+                        anchors.left: parent.left
+                        anchors.right: toggleNotchFriendPeeks.left
+                        anchors.rightMargin: 16
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 2
+
+                        Text {
+                            text: I18n.tr("Báo bạn bè trên tai thỏ", "Friends in the notch")
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 14
+                            font.bold: true
+                            color: Theme.textPrimary
+                        }
+
+                        Text {
+                            text: I18n.tr("Tai thỏ khẽ báo khi bạn bè bật bài mới hay đăng ghi chú, mỗi người tối đa 10 phút một lần", "The notch briefly shows when a friend starts a song or posts a note, at most once every 10 minutes each")
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 11
+                            color: Theme.textSecondary
+                            width: parent.width
+                            wrapMode: Text.WordWrap
+                        }
+                    }
+
+                    Rectangle {
+                        id: toggleNotchFriendPeeks
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 44
+                        height: 24
+                        radius: 12
+                        color: root.notchFriendPeeksEnabled ? root.accentColor : Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.16)
+                        Behavior on color { ColorAnimation { duration: 150 } }
+
+                        Rectangle {
+                            width: 18
+                            height: 18
+                            radius: 9
+                            color: "#ffffff"
+                            anchors.verticalCenter: parent.verticalCenter
+                            x: root.notchFriendPeeksEnabled ? parent.width - width - 3 : 3
+                            Behavior on x { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                        }
+
+                        MouseArea {
+                            anchors.fill: parent
+                            preventStealing: false
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: root.toggleNotchFriendPeeksRequested(!root.notchFriendPeeksEnabled)
                         }
                     }
                 }

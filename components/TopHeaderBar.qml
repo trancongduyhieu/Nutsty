@@ -53,6 +53,7 @@ Rectangle {
         if (activity) shownActivity = activity;
         actTimer.stop();
         if (activity && !actHold) { actTimer.interval = activity.durationMs; actTimer.start(); }
+        headerRoot.fpSync();
     }
     property bool actHold: false
     onActHoldChanged: {
@@ -93,6 +94,13 @@ Rectangle {
     }
     function dismissActivity() {
         if (activity) setAct(Act.finish(actState, activity.token, Date.now(), actBlocked));
+    }
+    // A friend's new song or note (friend_peek.js): news only, shown like the track peek
+    signal friendPeekAction(var peek, string actionId)
+    function pushFriendPeek(peek) {
+        if (!peek || !peek.key) return;
+        var p = Object.assign({}, peek, { durationMs: 5200 });
+        setAct(Act.request(actState, "friend", "friend|" + peek.key, p, Date.now(), actBlocked));
     }
     // Cards with buttons (friend suggestion, listen invite, resume). The owner hears the answer
     // through notchAction, and notchActionEnded when a card left unanswered (timed out, too old).
@@ -200,7 +208,7 @@ Rectangle {
     // the activity row's size drives the notch while it is up (activityRow measures its content)
     readonly property real actRowH: activityRow.implicitHeight
     // how open the center notch is, whoever opened it: glass, smoke and corner radius follow this
-    readonly property real islandMorph: Math.max(moodMorph, actMorph, resMorph, lyrMorph, chatMorph)
+    readonly property real islandMorph: Math.max(moodMorph, actMorph, resMorph, menuMorph, lyrMorph, chatMorph)
     // Now Playing in notch mode: the center notch swaps the nav icons for the view's mode switcher
     // (artwork / lyrics / up next / sleep), as liner keeps its lyric controls in its notch. Same
     // spring as the mood island so the notch width morphs between the two rows.
@@ -261,7 +269,8 @@ Rectangle {
     property real resMorph: 0
     property real resMorphVel: 0
     FrameAnimation {
-        readonly property real target: headerRoot.searchOpen && notchSearch.hasQuery ? 1 : 0
+        // the source list takes the notch's chin while it is open; the results come back after a pick
+        readonly property real target: headerRoot.searchOpen && notchSearch.hasQuery && !headerRoot.sourceMenuOpen ? 1 : 0
         running: Math.abs(headerRoot.resMorph - target) > 0.0005 || Math.abs(headerRoot.resMorphVel) > 0.002
         onTriggered: {
             var open = target > 0.5;
@@ -270,6 +279,22 @@ Rectangle {
             var done = Math.abs(s[0] - target) <= 0.0005 && Math.abs(s[1]) <= 0.002;
             headerRoot.resMorphVel = done ? 0 : s[1];
             headerRoot.resMorph = done ? target : s[0];
+        }
+    }
+    // The source list grows the notch down under the search row, the same way the results do
+    readonly property real menuH: sourceMenu.implicitHeight
+    property real menuMorph: 0
+    property real menuMorphVel: 0
+    FrameAnimation {
+        readonly property real target: headerRoot.searchOpen && headerRoot.sourceMenuOpen ? 1 : 0
+        running: Math.abs(headerRoot.menuMorph - target) > 0.0005 || Math.abs(headerRoot.menuMorphVel) > 0.002
+        onTriggered: {
+            var open = target > 0.5;
+            var s = Frame.springStep(headerRoot.menuMorph, headerRoot.menuMorphVel, target,
+                                     open ? 0.42 : 0.45, open ? 0.8 : 1.0, frameTime);
+            var done = Math.abs(s[0] - target) <= 0.0005 && Math.abs(s[1]) <= 0.002;
+            headerRoot.menuMorphVel = done ? 0 : s[1];
+            headerRoot.menuMorph = done ? target : s[0];
         }
     }
     // the switcher row's width, eased when it grows or shrinks in place (lyrics controls come and go)
@@ -426,7 +451,7 @@ Rectangle {
         visible: active
         opacity: Math.min(1, Math.max(0, headerRoot.islandMorph * 1.5))
         width: headerRoot.width
-        height: notchFrame.band + Frame.H + Math.max(headerRoot.moodRowH, headerRoot.actRowH, headerRoot.resultsH, headerRoot.lyrStripH) + 6 + 4
+        height: notchFrame.band + Frame.H + Math.max(headerRoot.moodRowH, headerRoot.actRowH, headerRoot.resultsH, headerRoot.menuH, headerRoot.lyrStripH) + 6 + 4
 
         readonly property point cropPos: {
             var _dep = headerRoot.x + headerRoot.y + headerRoot.width + headerRoot.height;
@@ -526,6 +551,7 @@ Rectangle {
         centerExtraHeight: Math.round(Math.max((headerRoot.moodRowH + 6) * Math.max(0, headerRoot.moodMorph),
                                                (headerRoot.actRowH + 4) * Math.max(0, headerRoot.actMorph),
                                                (headerRoot.resultsH + 2) * Math.max(0, headerRoot.resMorph),
+                                               (headerRoot.menuH + 2) * Math.max(0, headerRoot.menuMorph),
                                                (headerRoot.lyrStripH + 4) * Math.max(0, headerRoot.lyrMorph)))
         // with the glass the smoke lives in the glass layer (glass + 0.5 smoke + fill 0.35 ~ 0.68 dark);
         // without a backdrop source it falls back to a near solid black island
@@ -605,6 +631,98 @@ Rectangle {
         MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: headerRoot.collapseRequested() }
     }
 
+    // --- Friend peek: the friend's face flies ------------------------------------------------
+    // The face leaves from behind your avatar (where friends sit when they listen along), arcs down
+    // onto the cover's corner (a note: into the slot) and lands with a small squash; when the peek
+    // ends it flies back. A friend replacing a friend: the old face goes home at once and the new
+    // one sets off a beat later, so two faces never share the cover. Lite mode: no flight or
+    // squash, the face fades in place and is gone before the notch closes.
+    property string fpPhase: "idle"     // "idle" | "in" | "out"
+    property var fpCur: null
+    property var fpPrev: null
+    property int fpToken: 0
+    property real fpNow: 0
+    property real fpFlyAt: 0
+    property real fpOutAt: 0
+    property real fpSwapAt: -1e9
+    property real fpLandAt: 1e12
+    property bool fpWasLanded: false
+    property real fpSquash: 0
+    property real fpSquashVel: 0
+    property point fpPerch: Qt.point(0, 0)
+    property point fpLand: Qt.point(0, 0)
+    property real fpLandSize: 22
+    function fpSync() {
+        var a = activity;
+        if (a && a.type === "friend") {
+            if (a.token === fpToken && fpPhase === "in") return;
+            if (fpPhase === "in" && fpNow - fpFlyAt > 200) {
+                fpPrev = fpCur; fpSwapAt = fpNow;
+            } else {
+                fpPrev = null; fpSwapAt = -1e9; fpPhase = "in";
+            }
+            fpCur = a.payload; fpToken = a.token; fpFlyAt = fpNow;
+            fpLandAt = 1e12; fpWasLanded = false; fpSquash = 0; fpSquashVel = 0;
+            fpTrack();
+        } else if (fpPhase === "in") {
+            fpPhase = "out"; fpOutAt = fpNow; fpPrev = null;
+        }
+    }
+    function fpTrack() {
+        fpPerch = profileAvatarBump.mapToItem(headerRoot, profileAvatarBump.width / 2 - 7, profileAvatarBump.height / 2);
+        var t = activityRow.friendFaceTarget;
+        if (t) { fpLand = t.mapToItem(headerRoot, t.width / 2, t.height / 2); fpLandSize = t.width; }
+    }
+    function fpClamp(x) { return Math.max(0, Math.min(1, x)); }
+    function fpOutCubic(x) { x = fpClamp(x); return 1 - Math.pow(1 - x, 3); }
+    function fpInOutCubic(x) { x = fpClamp(x); return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; }
+    // leaves 120 ms in and flies 380 ms; outCubic so the visible touchdown and the end coincide
+    readonly property real fpFlight: fpPhase === "in" ? fpOutCubic((fpNow - fpFlyAt - 120) / 380) : (fpPhase === "out" ? 1 : 0)
+    readonly property real fpSinceOut: fpNow - fpOutAt
+    readonly property real fpHome: fpPhase === "out" ? fpInOutCubic(fpSinceOut / 260) : 0
+    readonly property real fpSwapT: fpClamp((fpNow - fpSwapAt) / 300)
+    readonly property bool fpArmed: fpPhase === "in" && fpNow - fpLandAt > 120 && fpNow - fpSwapAt > 420
+    FrameAnimation {
+        running: headerRoot.fpPhase !== "idle" || Math.abs(headerRoot.fpSquash) > 0.001
+        onTriggered: {
+            var dt = Math.min(frameTime, 0.1);
+            headerRoot.fpNow += dt * 1000;
+            headerRoot.fpTrack();
+            if (headerRoot.fpPhase === "in" && headerRoot.fpFlight >= 0.97 && !headerRoot.fpWasLanded) {
+                headerRoot.fpWasLanded = true;
+                headerRoot.fpLandAt = headerRoot.fpNow;
+                if (!headerRoot.liteMode) { headerRoot.fpSquash = 1; headerRoot.fpSquashVel = 0; }
+            }
+            var q = Frame.springStep(headerRoot.fpSquash, headerRoot.fpSquashVel, 0, 0.32, 0.55, dt);
+            headerRoot.fpSquash = Math.abs(q[0]) < 0.001 && Math.abs(q[1]) < 0.01 ? 0 : q[0];
+            headerRoot.fpSquashVel = headerRoot.fpSquash === 0 ? 0 : q[1];
+            if (headerRoot.fpPhase === "out" && headerRoot.fpSinceOut > 260) {
+                headerRoot.fpPhase = "idle"; headerRoot.fpCur = null; headerRoot.fpToken = 0;
+            }
+        }
+    }
+    function fpArc(t, a, b) {
+        var c = Qt.point(Math.min(a.x, b.x) - 34, (a.y + b.y) / 2 - 6);
+        var u = 1 - t;
+        return Qt.point(u * u * a.x + 2 * u * t * c.x + t * t * b.x, u * u * a.y + 2 * u * t * c.y + t * t * b.y);
+    }
+    // the face of a friend being replaced goes home in 220 ms, clearing the cover first
+    NotchFriendFace {
+        host: headerRoot
+        shown: headerRoot.notchMode && notchFrame.centerVisible
+        peek: headerRoot.fpPrev
+        travel: headerRoot.fpPrev !== null && headerRoot.fpSwapT < 1 ? 1 - headerRoot.fpOutCubic(headerRoot.fpSwapT / 0.73) : 0
+    }
+    NotchFriendFace {
+        host: headerRoot
+        shown: headerRoot.notchMode && notchFrame.centerVisible
+        peek: headerRoot.fpCur
+        travel: headerRoot.fpPhase === "out" ? 1 - headerRoot.fpHome : headerRoot.fpFlight
+        fade: headerRoot.fpPhase !== "out" ? 1
+            : headerRoot.liteMode ? 1 - headerRoot.fpOutCubic(headerRoot.fpSinceOut / 110) : 1 - headerRoot.fpHome * 0.6
+        landed: headerRoot.fpPhase === "in" && headerRoot.fpNow >= headerRoot.fpLandAt
+    }
+
     // Center notch activity (toast / track peek): a window onto the notch as it grows, like the
     // mood chips, so nothing sits outside the notch mid-animation
     Item {
@@ -641,6 +759,13 @@ Rectangle {
             onHoldChanged: hold => headerRoot.actHold = hold
             onActivated: headerRoot.dismissActivity()
             onActionTriggered: actionId => headerRoot.answerAction(actionId)
+            friendArmed: headerRoot.fpArmed
+            onFriendAction: actionId => {
+                var a = headerRoot.activity;
+                if (!a || a.type !== "friend") return;
+                headerRoot.dismissActivity();
+                headerRoot.friendPeekAction(a.payload, actionId);
+            }
             // new content while the notch is up (a new track, the next toast): a small push on
             // the notch's own spring, so it swells a few percent and settles back with its width
             onContentSwapped: headerRoot.actMorphVel += 1.6
@@ -738,7 +863,8 @@ Rectangle {
         y: notchFrame.band + notchFrame.contentHeight + 1
         z: 12
         clip: true
-        opacity: headerRoot.searchOpen
+        // the results step aside at once when the source list takes the chin
+        opacity: headerRoot.searchOpen && !headerRoot.sourceMenuOpen
             ? Math.min(1, Math.max(0, (headerRoot.resMorph - 0.25) / 0.6))
             : Math.min(1, Math.max(0, (headerRoot.resMorph - 0.6) / 0.4))
         NotchSearchResults {
@@ -756,19 +882,28 @@ Rectangle {
             onSeeAllRequested: (q, local) => { headerRoot.closeNotchSearch(); headerRoot.searchSeeAllRequested(q, local); }
         }
     }
-    NotchSourceMenu {
-        id: sourceMenu
-        z: 30
-        ctl: notchSearch
-        accentColor: headerRoot.accentColor
-        open: headerRoot.sourceMenuOpen && headerRoot.searchOpen
-        readonly property point at: {
-            var _dep = notchFrame.centerContentWidth + headerRoot.srchMorph;
-            return notchSearchBar.sourcePill.mapToItem(headerRoot, 0, notchSearchBar.sourcePill.height + 8);
+    // the source list, inside the notch's chin (clipped to it as it grows, like the results)
+    Item {
+        visible: headerRoot.notchMode && notchFrame.centerVisible && headerRoot.menuMorph > 0.01 && height > 0.5
+        enabled: headerRoot.searchOpen && headerRoot.sourceMenuOpen
+        width: Math.max(0, notchFrame.centerContentWidth)
+        height: Math.max(0, Math.min(headerRoot.menuH, notchFrame.centerExtraHeight - 1))
+        x: Math.round(notchFrame.centerMid - width / 2)
+        y: notchFrame.band + notchFrame.contentHeight + 1
+        z: 13
+        clip: true
+        opacity: headerRoot.sourceMenuOpen
+            ? Math.min(1, Math.max(0, (headerRoot.menuMorph - 0.2) / 0.5))
+            : Math.min(1, Math.max(0, (headerRoot.menuMorph - 0.55) / 0.35))
+        NotchSourceMenu {
+            id: sourceMenu
+            width: headerRoot.searchRowW
+            height: implicitHeight
+            anchors.horizontalCenter: parent.horizontalCenter
+            ctl: notchSearch
+            accentColor: headerRoot.accentColor
+            onPicked: id => { notchSearch.source = id; headerRoot.sourceMenuOpen = false; notchSearchBar.focusInput(); }
         }
-        x: Math.round(at.x)
-        y: Math.round(at.y)
-        onPicked: id => { notchSearch.source = id; headerRoot.sourceMenuOpen = false; notchSearchBar.focusInput(); }
     }
 
     // A picked song: its cover lifts out of the results to the middle of the window, then drops

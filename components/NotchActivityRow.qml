@@ -17,6 +17,10 @@ Item {
     signal activated()
     signal actionTriggered(string actionId)
     signal idleImpact(real force)
+    // a friend's peek: its button, and where the friend's face lands (TopHeaderBar flies it there)
+    signal friendAction(string actionId)
+    property bool friendArmed: true
+    readonly property Item friendFaceTarget: type === "friend" ? friendRow.faceTarget : null
     // the idle gag's letters may leave the notch for a moment (the owner lifts its clip)
     readonly property bool overflowing: type === "idle" && idleGag.overflowing
 
@@ -25,16 +29,17 @@ Item {
     readonly property bool isError: type === "toast" && Kinds.isError(payload.kind)
     readonly property color tone: isError ? Qt.rgba(244 / 255, 63 / 255, 94 / 255, 1) : accentColor
 
-    implicitWidth: type === "action" ? Math.min(maxWidth, 400)
+    implicitWidth: type === "action" || type === "friend" ? Math.min(maxWidth, 400)
         : type === "idle" ? Math.min(maxWidth, idleGag.implicitWidth)
         : Math.min(maxWidth, (type === "peek" ? peekRow.implicitWidth : toastRow.implicitWidth) + 24)
     implicitHeight: type === "action" ? actionCol.implicitHeight + 18
         : type === "idle" ? idleGag.implicitHeight
+        : type === "friend" ? friendRow.implicitHeight
         : (type === "peek" ? 46 : Math.max(40, toastRow.label.implicitHeight + 18))
     readonly property real accentLuma: 0.299 * accentColor.r + 0.587 * accentColor.g + 0.114 * accentColor.b
 
     Accessible.role: Accessible.AlertMessage
-    Accessible.name: type === "idle" ? "Nutsty" : type === "peek" ? I18n.tr("Đang phát: ", "Now playing: ") + (payload.title || "")
+    Accessible.name: type === "idle" ? "Nutsty" : type === "friend" ? (payload.who || "") + " " + (payload.kind === "note" ? (payload.note || "") : (payload.title || "")) : type === "peek" ? I18n.tr("Đang phát: ", "Now playing: ") + (payload.title || "")
         : (type === "action" ? (payload.eyebrow || "") + " " + (payload.title || "") : (payload.message || ""))
 
     // the whole row: a click dismisses a toast or peek (cards answer through their buttons only)
@@ -59,7 +64,7 @@ Item {
     property real swapT: 1
     property var lastActivity: null
     NumberAnimation on swapT { id: swapAnim; running: false; from: 0; to: 1; duration: 360 }
-    function swaps(t) { return t === "toast" || t === "peek"; }
+    function swaps(t) { return t === "toast" || t === "peek" || t === "friend"; }
     onActivityChanged: {
         var prev = root.lastActivity;
         root.lastActivity = root.activity;
@@ -148,6 +153,33 @@ Item {
         coverShow: root.inAmount(root.swapT)
         textShow: root.textInAmount(root.swapT)
         textShift: 8 * (1 - root.textInAmount(root.swapT))
+    }
+
+    // outgoing friend peek (only while a swap runs): its words leave, its cover stays solid
+    // under the incoming one so the swap never dips through to the notch's black
+    NotchFriendPeekLayer {
+        visible: root.swapping && root.outType === "friend" && opacity > 0.001
+        anchors.fill: parent
+        info: root.outPayload
+        accentColor: root.accentColor
+        armed: false
+        show: root.outStart * (1 - root.outGone)
+        coverShow: root.type === "friend" && !!root.payload.cover && root.payload.kind !== "note" ? root.outStart : show
+        textShift: -9 * root.outGone
+    }
+
+    // current friend peek
+    NotchFriendPeekLayer {
+        id: friendRow
+        visible: root.type === "friend"
+        anchors.fill: parent
+        info: root.type === "friend" ? root.payload : ({})
+        accentColor: root.accentColor
+        armed: root.friendArmed
+        show: root.outType === "friend" && root.swapping ? root.textInAmount(root.swapT) : 1
+        coverShow: root.outType === "friend" && root.swapping ? root.inAmount(root.swapT) : 1
+        textShift: root.outType === "friend" && root.swapping ? 9 * (1 - root.textInAmount(root.swapT)) : 0
+        onAction: actionId => root.friendAction(actionId)
     }
 
     // Idle easter egg (notch_idle.js): laid out across the whole notch width

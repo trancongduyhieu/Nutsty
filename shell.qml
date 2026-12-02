@@ -13,6 +13,7 @@ import "components/lyrics_offset_logic.js" as LyricsOffset
 import "components/equalizer_engine.js" as EqEngine
 import "components/speed_pitch_engine.js" as SpeedPitch
 import "components/notch_idle.js" as IdleGag
+import "components/friend_peek.js" as FriendPeek
 import "components/shortcuts.js" as ShortcutKeys
 
 Scope {
@@ -232,6 +233,24 @@ Scope {
     property bool lyricsRomanizationEnabled: true
     // lyrics under the center notch (Settings > Lyrics)
     property bool notchLyricsEnabled: false
+    // a friend's new song or note shows briefly in the notch (friend_peek.js)
+    property bool notchFriendPeeksEnabled: true
+    property var friendPeekState: FriendPeek.empty()
+    onFriendsNotesChanged: {
+        var r = FriendPeek.update(win.friendPeekState, win.friendsNotes, Date.now());
+        win.friendPeekState = r.state;
+        // only news: not while listening along (the faces are already in the notch), nor when off
+        if (r.peek && win.notchFriendPeeksEnabled && !win.isCoListeningActive && win.visible)
+            topHeader.pushFriendPeek(r.peek);
+    }
+    function openFriendPeek(peek, actionId) {
+        if (!peek || !peek.friend) return;
+        if (actionId === "listen") { win.startListeningAlong(peek.friend); return; }
+        var list = win.mergedFriendsList || [];
+        for (var i = 0; i < list.length; i++) {
+            if (FriendPeek.keyOf(list[i]) === peek.key) { win.refreshFriendsFeedNow(); friendStoryModalLoader.ensure().openWithIndex(i); return; }
+        }
+    }
     property var kineticOptions: ({ set: "auto", peaks: "natural", doodles: "normal", film: true })   // preset 8 settings
     property bool animatedCoverEnabled: true
     // Crossfade & AutoMix (player_daemon.py crossfade_play / automix_plan)
@@ -3083,6 +3102,7 @@ Scope {
                 id: topHeader
                 Layout.fillWidth: true
                 // cards answered in (or timed out of) the notch go back to their owners
+                onFriendPeekAction: (peek, actionId) => win.openFriendPeek(peek, actionId)
                 onNotchAction: (key, actionId) => {
                     if (key === "suggest") suggestTrackToast.notchAnswered(actionId);
                     else if (key === "invite") listenInviteToast.notchAnswered(actionId);
@@ -4298,6 +4318,7 @@ Scope {
             taskbarLyricsAlign: win.taskbarLyricsAlign
             lyricsRomanizationEnabled: win.lyricsRomanizationEnabled
             notchLyricsEnabled: win.notchLyricsEnabled
+            notchFriendPeeksEnabled: win.notchFriendPeeksEnabled
             kineticOptions: win.kineticOptions
             animatedCoverEnabled: win.animatedCoverEnabled
             canvasPreference: win.canvasPreference
@@ -4460,6 +4481,10 @@ Scope {
             }
             onToggleNotchLyricsRequested: enabled => {
                 win.notchLyricsEnabled = enabled;
+                win.saveSettings();
+            }
+            onToggleNotchFriendPeeksRequested: enabled => {
+                win.notchFriendPeeksEnabled = enabled;
                 win.saveSettings();
             }
             onChangeKineticOptionRequested: (key, value) => {
@@ -5154,6 +5179,7 @@ Scope {
             if (obj.taskbarLyricsAlign !== undefined && typeof obj.taskbarLyricsAlign === "string") win.taskbarLyricsAlign = obj.taskbarLyricsAlign;
             if (obj.lyricsRomanizationEnabled !== undefined) win.lyricsRomanizationEnabled = !!obj.lyricsRomanizationEnabled;
             if (obj.notchLyricsEnabled !== undefined) win.notchLyricsEnabled = !!obj.notchLyricsEnabled;
+            if (obj.notchFriendPeeksEnabled !== undefined) win.notchFriendPeeksEnabled = !!obj.notchFriendPeeksEnabled;
             if (obj.kineticOptions && typeof obj.kineticOptions === "object")
                 win.kineticOptions = Object.assign({}, win.kineticOptions, obj.kineticOptions);
             else if (obj.kineticAlwaysPeak === true)
@@ -5271,6 +5297,7 @@ Scope {
             taskbarLyricsAlign: win.taskbarLyricsAlign,
             lyricsRomanizationEnabled: win.lyricsRomanizationEnabled,
             notchLyricsEnabled: win.notchLyricsEnabled,
+            notchFriendPeeksEnabled: win.notchFriendPeeksEnabled,
             kineticOptions: win.kineticOptions,
             animatedCoverEnabled: win.animatedCoverEnabled,
             canvasPreference: win.canvasPreference,
@@ -6393,6 +6420,18 @@ Scope {
             if (q) topHeader.notchSearchCtl.query = q;
         }
         function closeNotchSearch() { topHeader.closeNotchSearch(); }
+        function notchSourceMenu(open: bool) { topHeader.sourceMenuOpen = open; }
+        // dev: show a friend's peek (kind "song" or "note") from the first friend in the feed
+        function friendPeek(kind: string, index: int) {
+            var list = win.friendsNotes || [];
+            var f = list[Math.max(0, Math.min(list.length - 1, index))];
+            if (!f) return;
+            var p = { kind: kind, key: FriendPeek.keyOf(f), who: f.user_name || f.name || "", face: f.avatar || "",
+                      note: kind === "note" ? (f.note_text || "một bài nữa thôi rồi ngủ, hứa đó") : "",
+                      title: (f.now_playing && f.now_playing.title) || "Dù Cho Mai Về Sau", artist: (f.now_playing && f.now_playing.artist) || "buitruonglinh",
+                      cover: (f.now_playing && (f.now_playing.cover || f.now_playing.image)) || (win.currentTrack ? win.getTrackCoverUrl(win.currentTrack) : ""), friend: f };
+            topHeader.pushFriendPeek(p);
+        }
         // dev: frame pacing while something animates. startFrameProbe, do it, then frameProbeResult
         // (measure with the window on screen: niri hands a hidden window about one frame a second)
         function startFrameProbe() { frameProbe.times = []; frameProbe.running = true; }

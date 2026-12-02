@@ -8,6 +8,8 @@
 // Activity: { type: "toast"|"peek"|"action", priority, token, key, payload, durationMs, staleMs, at }
 // "action" is a card with buttons (friend suggestion, listen invite, resume): it outranks the
 // rest, lasts payload.durationMs, and is never dropped for age before that time is up.
+// "friend" is a friend's new song or note (friend_peek.js): ranks with the track peek, lasts
+// payload.durationMs, and is dropped rather than shown late or brought back.
 // "idle" is the easter egg when the user has been away (NotchIdleGag): lowest priority, shown only
 // when the notch is free, never queued, and dropped (not resumed) when anything else arrives.
 
@@ -18,7 +20,7 @@ var STALE_MS = 6000;   // a queued activity older than this is dropped instead o
 function priorityOf(type, payload) {
     if (type === "action") return 4;
     if (type === "toast") return payload && payload.kind === "error" ? 3 : 2;
-    if (type === "peek") return 1;
+    if (type === "peek" || type === "friend") return 1;
     return 0;   // idle
 }
 
@@ -31,7 +33,7 @@ function make(state, type, key, payload, now) {
         token: state.nextToken,
         key: key || "",
         payload: payload || {},
-        durationMs: (type === "action" || type === "idle") ? Math.max(1000, Number(payload && payload.durationMs) || 8000) : (type === "peek" ? PEEK_MS : TOAST_MS),
+        durationMs: (type === "action" || type === "idle" || type === "friend") ? Math.max(1000, Number(payload && payload.durationMs) || 8000) : (type === "peek" ? PEEK_MS : TOAST_MS),
         staleMs: type === "action" ? Math.max(STALE_MS, Number(payload && payload.durationMs) || 8000) : STALE_MS,
         at: now
     };
@@ -80,7 +82,7 @@ function request(state, type, key, payload, now, blocked) {
 function supersedes(act, cur) { return act.type === "toast" && cur.type === "toast" && act.priority === cur.priority; }
 
 // a peek or the idle gag that loses the notch is dropped, not brought back later
-function transient(a) { return a.type === "peek" || a.type === "idle"; }
+function transient(a) { return a.type === "peek" || a.type === "idle" || a.type === "friend"; }
 
 // The current activity ended (its timer, or a click). Ignores stale tokens.
 function finish(state, token, now, blocked) {

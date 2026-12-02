@@ -39,13 +39,10 @@ Item {
             Layout.preferredHeight: 26
             Layout.preferredWidth: pillRow.implicitWidth + 18
             radius: 13
-            color: pillHover.hovered || root.menuOpen
-                   ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.22)
-                   : Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.12)
-            border.width: 1
-            border.color: pillHover.hovered || root.menuOpen
-                          ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.45)
-                          : Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.25)
+            // no capsule of its own: it sits on the notch's black like the nav icons, and only
+            // tints while hovered or while its list is open
+            color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b,
+                           root.menuOpen ? 0.18 : pillHover.hovered ? 0.10 : 0)
             Behavior on color { ColorAnimation { duration: 140 } }
             Behavior on Layout.preferredWidth { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
             HoverHandler { id: pillHover; cursorShape: Qt.PointingHandCursor }
@@ -72,6 +69,14 @@ Item {
                     Behavior on rotation { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
                 }
             }
+        }
+
+        Rectangle {
+            Layout.preferredWidth: 1
+            Layout.preferredHeight: 14
+            Layout.leftMargin: -2
+            color: "#ffffff"
+            opacity: 0.16
         }
 
         Item {
