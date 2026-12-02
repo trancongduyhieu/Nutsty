@@ -11,6 +11,9 @@ levels two channels are stored, one byte (0..255) per slot each:
   verse hit as hard as the drop).
 - body: the bass that stays, the quietest slot within 150 ms either side against the track's loud hits.
   Spaced kicks leave gaps and score near 0; a held bass or a thick bass line fills it.
+- treble: the ticks of the highs (hats, shakers), one slot per tick, for the notch's glints. Measured by
+  `nutsty-bridge onsets` (nutsty-rs/crates/nutsty-bridge/src/onsets.rs), which also hands back the bass
+  levels; without the binary the bass is measured here at 1 kHz and treble stays empty.
 """
 import array
 import math
@@ -173,6 +176,8 @@ def analyze(samples, rate):
 # The bass sits below 150 Hz, so 1 kHz keeps all of it (mpv's resampler drops what is above 500 Hz)
 # while the sample loop below does an eighth of the work it would at 8 kHz
 ANALYSIS_RATE = 1000
+# The highs need up to ~10 kHz; the per-sample loop then runs in Rust
+TREBLE_RATE = 22050
 MAX_SECONDS = 15 * 60
 DECODE_TIMEOUT = 120
 CACHE_KEEP = 500
@@ -181,7 +186,34 @@ _CHUNK = 1 << 16   # ~33 s of audio per read; the GIL is let go between reads (W
 
 def _cache_path(cache_dir, key):
     import hashlib
-    return os.path.join(cache_dir, hashlib.sha1(key.encode("utf-8", "replace")).hexdigest() + ".bp")
+    return os.path.join(cache_dir, hashlib.sha1(key.encode("utf-8", "replace")).hexdigest() + ".bpt")
+
+
+def _bridge_path():
+    import platform_compat as pc
+    path = os.path.join(pc.APP_ROOT, "bin", "nutsty-bridge.exe" if pc.IS_WINDOWS else "nutsty-bridge")
+    return path if os.path.isfile(path) else ""
+
+
+def _native_features(raw_path, rate):
+    """(bass levels, treble bytes, samples) from `nutsty-bridge onsets`, or None (no binary, failed)."""
+    bridge = _bridge_path()
+    if not bridge:
+        return None
+    try:
+        import json
+        import platform_compat as pc
+        kwargs = pc.get_daemon_popen_kwargs()
+        kwargs.pop("start_new_session", None)
+        done = subprocess.run([bridge, "onsets", raw_path, str(rate)], stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL, timeout=60, **kwargs)
+        if done.returncode != 0:
+            return None
+        r = json.loads(done.stdout)
+        return r["bass"], bytes(r["treble"]), int(r["samples"])
+    except Exception as e:
+        sys.stderr.write(f"[bass] onsets failed: {e}\n")
+        return None
 
 
 def _default_cache_dir():
@@ -196,9 +228,9 @@ def _prune(cache_dir):
             f = os.path.join(cache_dir, n)
             if n.endswith((".raw", ".tmp")) and now - os.path.getmtime(f) > 3600:
                 os.remove(f)   # left behind by a killed measurement
-            elif n.endswith(".bass"):
-                os.remove(f)   # one-channel pulses from before hit/body: measured again when played
-        names = [os.path.join(cache_dir, n) for n in os.listdir(cache_dir) if n.endswith(".bp")]
+            elif n.endswith((".bass", ".bp")):
+                os.remove(f)   # pulses from before treble: measured again when played
+        names = [os.path.join(cache_dir, n) for n in os.listdir(cache_dir) if n.endswith(".bpt")]
         if len(names) <= CACHE_KEEP:
             return
         names.sort(key=lambda f: os.path.getmtime(f))
@@ -209,18 +241,18 @@ def _prune(cache_dir):
 
 
 def cached(key, cache_dir=None):
-    """(hit, body) stored for key ((b"", b"") = measured, nothing usable), or None when not measured yet."""
+    """(hit, body, treble) stored for key (all b"" = measured, nothing usable), or None when not measured yet."""
     path = _cache_path(cache_dir or _default_cache_dir(), key)
     try:
         with open(path, "rb") as f:
             data = f.read()
     except OSError:
         return None
-    return data[0::2], data[1::2]   # stored interleaved: hit, body per slot
+    return data[0::3], data[1::3], data[2::3]   # stored interleaved: hit, body, treble per slot
 
 
 def measure(url, stream_args, key, cache_dir=None, expect_s=0.0):
-    """(hit, body) bytes for the track at url (decoding it once through mpv), or None when decoding failed.
+    """(hit, body, treble) bytes for the track at url (decoding it once through mpv), or None when decoding failed.
     expect_s: the track's known length; a decode that stops well short of it (a dropped stream) is not cached."""
     cache_dir = cache_dir or _default_cache_dir()
     hit = cached(key, cache_dir)
@@ -231,11 +263,12 @@ def measure(url, stream_args, key, cache_dir=None, expect_s=0.0):
     import platform_compat as pc
     os.makedirs(cache_dir, exist_ok=True)
     raw_path = os.path.join(cache_dir, f"decode_{os.getpid()}.raw")
+    rate = TREBLE_RATE if _bridge_path() else ANALYSIS_RATE
     cmd = [
         pc.get_binary_path("mpv"),
         "--no-config", "--no-video", "--really-quiet", "--untimed",
         "--ao=pcm", f"--ao-pcm-file={raw_path}", "--ao-pcm-waveheader=no",
-        "--audio-format=s16", f"--audio-samplerate={ANALYSIS_RATE}", "--audio-channels=mono",
+        "--audio-format=s16", f"--audio-samplerate={rate}", "--audio-channels=mono",
         f"--length={MAX_SECONDS}", "--network-timeout=10",
     ] + list(stream_args) + [url]
     try:
@@ -245,7 +278,17 @@ def measure(url, stream_args, key, cache_dir=None, expect_s=0.0):
                               timeout=DECODE_TIMEOUT, **kwargs)
         if done.returncode != 0 or not os.path.exists(raw_path):
             return None
-        env = BassEnvelope(ANALYSIS_RATE)
+        native = _native_features(raw_path, rate) if rate == TREBLE_RATE else None
+        if native is not None:
+            levels, treble, samples = native
+            if expect_s > 0 and samples / rate < 0.9 * min(expect_s, MAX_SECONDS):
+                sys.stderr.write(f"[bass] decode stopped at {samples / rate:.0f}s of {expect_s:.0f}s\n")
+                return None
+            hit, body = channels_from_levels(levels)
+            treble = treble[:len(hit)].ljust(len(hit), b"\0")
+            return _store_measured(cache_dir, key, hit, body, treble)
+        # no binary (or it failed): the bass here, at whatever rate mpv decoded, and no treble
+        env = BassEnvelope(rate)
         with open(raw_path, "rb") as f:
             rest = b""
             while True:
@@ -261,8 +304,8 @@ def measure(url, stream_args, key, cache_dir=None, expect_s=0.0):
                     samples.byteswap()
                 env.add([x / 32768.0 for x in samples])
                 time.sleep(0)
-        if expect_s > 0 and env.n / ANALYSIS_RATE < 0.9 * min(expect_s, MAX_SECONDS):
-            sys.stderr.write(f"[bass] decode stopped at {env.n / ANALYSIS_RATE:.0f}s of {expect_s:.0f}s\n")
+        if expect_s > 0 and env.n / rate < 0.9 * min(expect_s, MAX_SECONDS):
+            sys.stderr.write(f"[bass] decode stopped at {env.n / rate:.0f}s of {expect_s:.0f}s\n")
             return None
         hit, body = env.channels()
     except Exception as e:
@@ -273,15 +316,19 @@ def measure(url, stream_args, key, cache_dir=None, expect_s=0.0):
             os.remove(raw_path)
         except OSError:
             pass
-    if not any(hit) and not any(body):
-        hit = body = b""
+    return _store_measured(cache_dir, key, hit, body, bytes(len(hit)))
+
+
+def _store_measured(cache_dir, key, hit, body, treble):
+    if not any(hit) and not any(body) and not any(treble):
+        hit = body = treble = b""
     path = _cache_path(cache_dir, key)
     tmp = path + ".tmp"
     try:
         with open(tmp, "wb") as f:
-            f.write(bytes(b for pair in zip(hit, body) for b in pair))
+            f.write(bytes(b for trio in zip(hit, body, treble) for b in trio))
         os.replace(tmp, path)
         _prune(cache_dir)
     except OSError:
         pass
-    return hit, body
+    return hit, body, treble

@@ -89,18 +89,45 @@ function centerNotchPath(W, leftW, centerW, rightW, centerExtra, cbr) {
         + " V " + (T + R) + a(R, 0, x1, T) + " Z";
 }
 
-// The center notch's outline alone, open at the top (flare to flare): stroked in the accent when
-// the beat comes back after a pause ("" if the notch is dropped)
-function centerRimPath(W, leftW, centerW, rightW, centerExtra, cbr) {
+// The center notch's outline lit from the middle of its lower edge outward, both ways at once:
+// `progress` 0..1 of the way from there to each flare's tip (the bass coming back after a pause).
+// Two open subpaths, "" if the notch is dropped or nothing is lit yet.
+function centerRimSweep(W, leftW, centerW, rightW, centerExtra, cbr, progress) {
     var x1 = centerNotchX(W, leftW, centerW, rightW);
-    if (x1 < 0) return "";
+    var p = Math.min(1, Math.max(0, progress));
+    if (x1 < 0 || p <= 0) return "";
     var wc = notchOuterWidth("center", centerW), T = B, CB = cbr > 0 ? cbr : BR;
-    var hc = H + (centerExtra > 0 ? centerExtra : 0);
-    var a = function (r, sweep, x, y) { return " A " + r + " " + r + " 0 0 " + sweep + " " + x + " " + y; };
-    return "M " + x1 + " " + T + a(R, 1, x1 + R, T + R)
-        + " V " + (T + hc - CB) + a(CB, 0, x1 + R + CB, T + hc)
-        + " H " + (x1 + wc - R - CB) + a(CB, 0, x1 + wc - R, T + hc - CB)
-        + " V " + (T + R) + a(R, 1, x1 + wc, T);
+    var yb = T + H + (centerExtra > 0 ? centerExtra : 0);
+    var xm = x1 + wc / 2;
+    var xs = x1 + wc - R - CB;               // where the straight bottom ends (right half)
+    var q = Math.PI / 2;
+    // the right half as runs of [length, point at fraction f]; the left half is its mirror
+    var runs = [
+        [Math.max(0, xs - xm), function (f) { return [xm + (xs - xm) * f, yb]; }, 0],
+        [q * CB, function (f) { var t = q * (1 - f); return [xs + CB * Math.cos(t), yb - CB + CB * Math.sin(t)]; }, CB],
+        [Math.max(0, yb - CB - T - R), function (f) { return [x1 + wc - R, yb - CB - (yb - CB - T - R) * f]; }, 0],
+        [q * R, function (f) { var t = Math.PI + q * f; return [x1 + wc + R * Math.cos(t), T + R + R * Math.sin(t)]; }, -R]
+    ];
+    var total = 0;
+    for (var i = 0; i < runs.length; i++) total += runs[i][0];
+    var left = p * total;
+    var right = "M " + xm + " " + yb, mirror = "M " + xm + " " + yb;
+    for (var k = 0; k < runs.length && left > 0; k++) {
+        var len = runs[k][0], f = len > 0 ? Math.min(1, left / len) : 1;
+        var pt = runs[k][1](f), r = runs[k][2];
+        var mx = 2 * xm - pt[0];
+        if (r === 0) {
+            right += " L " + pt[0] + " " + pt[1];
+            mirror += " L " + mx + " " + pt[1];
+        } else {
+            // the bottom corner turns one way, the flare the other; the left half turns opposite
+            var sw = r > 0 ? 0 : 1;
+            right += " A " + Math.abs(r) + " " + Math.abs(r) + " 0 0 " + sw + " " + pt[0] + " " + pt[1];
+            mirror += " A " + Math.abs(r) + " " + Math.abs(r) + " 0 0 " + (1 - sw) + " " + mx + " " + pt[1];
+        }
+        left -= len;
+    }
+    return right + " " + mirror;
 }
 
 // One frame of a damped spring toward `target` (mass 1), parameterised like SwiftUI's

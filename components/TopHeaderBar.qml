@@ -183,9 +183,11 @@ Rectangle {
     // the center notch breathing with the bass (Settings, on by default)
     property bool notchBassEnabled: true
     property var bassSlots: null        // the "hit" channel of the playing song
+    property var trebleSlots: null      // its "treble" channel: the hat ticks
     property real bassPlayhead: 0
     property real bassPlayheadStampMs: 0
     property bool bassPlaying: false    // playing, loaded, window on screen
+    function testNotchDrop() { notchBass.testDrop(); }
     NotchBassPulse {
         id: notchBass
         slots: headerRoot.bassSlots
@@ -194,6 +196,21 @@ Rectangle {
         // rests while the notch is open or Lite mode is on (no per-frame effects there)
         active: headerRoot.notchBassEnabled && headerRoot.bassPlaying && headerRoot.notchMode && notchFrame.centerVisible
                 && !headerRoot.liteMode && headerRoot.islandMorph < 0.01
+    }
+    // ...and the hats glint along its lower edge (drawn over the frame, under the buttons)
+    NotchTrebleGlint {
+        z: -1
+        active: notchBass.active
+        slots: headerRoot.trebleSlots
+        playhead: headerRoot.bassPlayhead
+        playheadStampMs: headerRoot.bassPlayheadStampMs
+        accentColor: headerRoot.accentColor
+        // quiet while the notch bursts out: that moment is the bass's alone
+        dim: Math.min(1, Math.max(0, notchBass.swell))
+        readonly property real cb: notchFrame.centerBottomRadius > 0 ? notchFrame.centerBottomRadius : Frame.BR
+        edgeLeft: notchFrame.centerNotchX + Frame.R + cb
+        edgeRight: notchFrame.centerNotchX + Frame.notchOuterWidth("center", notchFrame.centerContentWidth) - Frame.R - cb
+        edgeY: Frame.B + Frame.H + notchFrame.centerExtraHeight
     }
     readonly property bool perchShown: notchMode && notchFrame.centerVisible
     // friends' faces are up in the notch: the player bar's Listen Along pill drops its own copy
@@ -560,7 +577,8 @@ Rectangle {
         readonly property real openW: Math.max(navCluster.implicitWidth, dynamicMoodIsland.expandedTargetWidth) + 8
         // an activity only ever widens the notch (a short toast keeps the row's width)
         readonly property real actW: Math.max(closedW, activityRow.implicitWidth + 8)
-        centerContentWidth: closedW + Math.max((openW - closedW) * headerRoot.moodMorph, (actW - closedW) * headerRoot.actMorph,
+        // the bass coming back bursts the notch out sideways (NotchBassPulse.swell), 12 px each side
+        centerContentWidth: 24 * notchBass.swell + closedW + Math.max((openW - closedW) * headerRoot.moodMorph, (actW - closedW) * headerRoot.actMorph,
                                                (Math.max(closedW, headerRoot.resultsW + 8) - closedW) * headerRoot.resMorph)
         // whole pixels: a bottom edge between pixel rows smears into a soft bright line while it moves
         centerExtraHeight: Math.round(Math.max((headerRoot.moodRowH + 6) * Math.max(0, headerRoot.moodMorph),
@@ -575,6 +593,7 @@ Rectangle {
         // bottom corners round out as it opens (boring.notch: 14 -> 24)
         centerBottomRadius: Frame.BR + 7 * Math.min(1, Math.max(0, headerRoot.islandMorph))
         rimGlow: notchBass.rimGlow
+        rimProgress: notchBass.rimProgress
         glowColor: headerRoot.accentColor
         rightContentWidth: headerRoot.navBox * 2 + 2 + 8
         // windowed: concentric with the 24px window corner; maximized: liner's 12px

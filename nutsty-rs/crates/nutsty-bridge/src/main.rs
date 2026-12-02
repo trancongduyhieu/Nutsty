@@ -371,6 +371,20 @@ fn main() {
                 None => std::process::exit(1),
             }
         }
+        "onsets" => {
+            // `onsets <raw s16le mono> <rate>`: the notch's per-25 ms bass level and treble ticks.
+            // Exit 1 when the file cannot be read: the caller measures the bass in Python instead
+            let src = args.get(2).map(|s| s.as_str()).unwrap_or("");
+            let rate = args.get(3).and_then(|s| s.parse::<u32>().ok()).unwrap_or(22050);
+            let measured = File::open(src).and_then(|f| nutsty_bridge::onsets::measure(std::io::BufReader::new(f), rate));
+            match measured {
+                Ok(f) => {
+                    let bass: Vec<f64> = f.bass.iter().map(|v| (*v as f64 * 1e6).round() / 1e6).collect();
+                    println!("{}", json!({ "samples": f.samples, "bass": bass, "treble": f.treble }));
+                }
+                Err(_) => std::process::exit(1),
+            }
+        }
         _ => {
             handle_status();
         }

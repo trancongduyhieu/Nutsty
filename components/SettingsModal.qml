@@ -3722,6 +3722,184 @@ Rectangle {
                     }
                 }
 
+                // Lyrics under the center notch (NotchLyricStrip)
+                Item {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 46
+
+                    Column {
+                        anchors.left: parent.left
+                        anchors.right: toggleNotchLyrics.left
+                        anchors.rightMargin: 16
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 2
+
+                        Text {
+                            text: I18n.tr("Lời bài hát dưới tai thỏ", "Lyrics under the notch")
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 13
+                            font.bold: true
+                            color: Theme.textPrimary
+                        }
+
+                        Text {
+                            text: I18n.tr("Tai thỏ hát theo từng câu, tự ẩn khi đang mở thẻ Lời bài hát", "The notch sings along line by line, hidden while the Lyrics tab is open")
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 11
+                            color: Theme.textSecondary
+                            width: parent.width
+                            wrapMode: Text.WordWrap
+                        }
+                    }
+
+                    Rectangle {
+                        id: toggleNotchLyrics
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 44
+                        height: 24
+                        radius: 12
+                        color: root.notchLyricsEnabled ? root.accentColor : Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.16)
+                        Behavior on color { ColorAnimation { duration: 150 } }
+
+                        Rectangle {
+                            width: 18
+                            height: 18
+                            radius: 9
+                            color: "#ffffff"
+                            anchors.verticalCenter: parent.verticalCenter
+                            x: root.notchLyricsEnabled ? parent.width - width - 3 : 3
+                            Behavior on x { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                        }
+
+                        MouseArea {
+                            anchors.fill: parent
+                            preventStealing: false
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: root.toggleNotchLyricsRequested(!root.notchLyricsEnabled)
+                        }
+                    }
+                }
+
+                // A friend's new song or note in the center notch (friend_peek.js)
+                Item {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 46
+
+                    Column {
+                        anchors.left: parent.left
+                        anchors.right: toggleNotchFriendPeeks.left
+                        anchors.rightMargin: 16
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 2
+
+                        Text {
+                            text: I18n.tr("Báo bạn bè trên tai thỏ", "Friends in the notch")
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 13
+                            font.bold: true
+                            color: Theme.textPrimary
+                        }
+
+                        Text {
+                            text: I18n.tr("Tai thỏ khẽ báo khi bạn bè bật bài mới hay đăng ghi chú, mỗi người tối đa 10 phút một lần", "The notch briefly shows when a friend starts a song or posts a note, at most once every 10 minutes each")
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 11
+                            color: Theme.textSecondary
+                            width: parent.width
+                            wrapMode: Text.WordWrap
+                        }
+                    }
+
+                    Rectangle {
+                        id: toggleNotchFriendPeeks
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 44
+                        height: 24
+                        radius: 12
+                        color: root.notchFriendPeeksEnabled ? root.accentColor : Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.16)
+                        Behavior on color { ColorAnimation { duration: 150 } }
+
+                        Rectangle {
+                            width: 18
+                            height: 18
+                            radius: 9
+                            color: "#ffffff"
+                            anchors.verticalCenter: parent.verticalCenter
+                            x: root.notchFriendPeeksEnabled ? parent.width - width - 3 : 3
+                            Behavior on x { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                        }
+
+                        MouseArea {
+                            anchors.fill: parent
+                            preventStealing: false
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: root.toggleNotchFriendPeeksRequested(!root.notchFriendPeeksEnabled)
+                        }
+                    }
+                }
+
+                // The center notch breathing with the bass (NotchBassPulse)
+                Item {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 46
+
+                    Column {
+                        anchors.left: parent.left
+                        anchors.right: toggleNotchBass.left
+                        anchors.rightMargin: 16
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 2
+
+                        Text {
+                            text: I18n.tr("Tai thỏ theo nhịp nhạc", "Notch moves with the music")
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 13
+                            font.bold: true
+                            color: Theme.textPrimary
+                        }
+
+                        Text {
+                            text: I18n.tr("Tai thỏ khẽ nhún theo nhịp trống, bung ra và sáng viền khi nhịp trở lại, mép dưới lấp lánh theo tiếng chũm chọe. Tắt ở chế độ nhẹ", "The notch dips with the kick, bursts out with a lit rim when the beat comes back, and glints with the hi-hats. Off in Lite mode")
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 11
+                            color: Theme.textSecondary
+                            width: parent.width
+                            wrapMode: Text.WordWrap
+                        }
+                    }
+
+                    Rectangle {
+                        id: toggleNotchBass
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 44
+                        height: 24
+                        radius: 12
+                        color: root.notchBassEnabled ? root.accentColor : Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.16)
+                        Behavior on color { ColorAnimation { duration: 150 } }
+
+                        Rectangle {
+                            width: 18
+                            height: 18
+                            radius: 9
+                            color: "#ffffff"
+                            anchors.verticalCenter: parent.verticalCenter
+                            x: root.notchBassEnabled ? parent.width - width - 3 : 3
+                            Behavior on x { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                        }
+
+                        MouseArea {
+                            anchors.fill: parent
+                            preventStealing: false
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: root.toggleNotchBassRequested(!root.notchBassEnabled)
+                        }
+                    }
+                }
+
+
                 // =============================================================
                 // Lite mode (Auto / On / Off): drops the effects that repaint the whole window
                 // =============================================================
@@ -5283,183 +5461,6 @@ Rectangle {
                             preventStealing: false
                             cursorShape: Qt.PointingHandCursor
                             onClicked: root.toggleLyricsRomanizationRequested(!root.lyricsRomanizationEnabled)
-                        }
-                    }
-                }
-
-                // Lyrics under the center notch (NotchLyricStrip)
-                Item {
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 46
-
-                    Column {
-                        anchors.left: parent.left
-                        anchors.right: toggleNotchLyrics.left
-                        anchors.rightMargin: 16
-                        anchors.verticalCenter: parent.verticalCenter
-                        spacing: 2
-
-                        Text {
-                            text: I18n.tr("Lời bài hát dưới tai thỏ", "Lyrics under the notch")
-                            font.family: Theme.fontFamily
-                            font.pixelSize: 14
-                            font.bold: true
-                            color: Theme.textPrimary
-                        }
-
-                        Text {
-                            text: I18n.tr("Tai thỏ hát theo từng câu, tự ẩn khi đang mở thẻ Lời bài hát", "The notch sings along line by line, hidden while the Lyrics tab is open")
-                            font.family: Theme.fontFamily
-                            font.pixelSize: 11
-                            color: Theme.textSecondary
-                            width: parent.width
-                            wrapMode: Text.WordWrap
-                        }
-                    }
-
-                    Rectangle {
-                        id: toggleNotchLyrics
-                        anchors.right: parent.right
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: 44
-                        height: 24
-                        radius: 12
-                        color: root.notchLyricsEnabled ? root.accentColor : Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.16)
-                        Behavior on color { ColorAnimation { duration: 150 } }
-
-                        Rectangle {
-                            width: 18
-                            height: 18
-                            radius: 9
-                            color: "#ffffff"
-                            anchors.verticalCenter: parent.verticalCenter
-                            x: root.notchLyricsEnabled ? parent.width - width - 3 : 3
-                            Behavior on x { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
-                        }
-
-                        MouseArea {
-                            anchors.fill: parent
-                            preventStealing: false
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: root.toggleNotchLyricsRequested(!root.notchLyricsEnabled)
-                        }
-                    }
-                }
-
-                // A friend's new song or note in the center notch (friend_peek.js)
-                Item {
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 46
-
-                    Column {
-                        anchors.left: parent.left
-                        anchors.right: toggleNotchFriendPeeks.left
-                        anchors.rightMargin: 16
-                        anchors.verticalCenter: parent.verticalCenter
-                        spacing: 2
-
-                        Text {
-                            text: I18n.tr("Báo bạn bè trên tai thỏ", "Friends in the notch")
-                            font.family: Theme.fontFamily
-                            font.pixelSize: 14
-                            font.bold: true
-                            color: Theme.textPrimary
-                        }
-
-                        Text {
-                            text: I18n.tr("Tai thỏ khẽ báo khi bạn bè bật bài mới hay đăng ghi chú, mỗi người tối đa 10 phút một lần", "The notch briefly shows when a friend starts a song or posts a note, at most once every 10 minutes each")
-                            font.family: Theme.fontFamily
-                            font.pixelSize: 11
-                            color: Theme.textSecondary
-                            width: parent.width
-                            wrapMode: Text.WordWrap
-                        }
-                    }
-
-                    Rectangle {
-                        id: toggleNotchFriendPeeks
-                        anchors.right: parent.right
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: 44
-                        height: 24
-                        radius: 12
-                        color: root.notchFriendPeeksEnabled ? root.accentColor : Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.16)
-                        Behavior on color { ColorAnimation { duration: 150 } }
-
-                        Rectangle {
-                            width: 18
-                            height: 18
-                            radius: 9
-                            color: "#ffffff"
-                            anchors.verticalCenter: parent.verticalCenter
-                            x: root.notchFriendPeeksEnabled ? parent.width - width - 3 : 3
-                            Behavior on x { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
-                        }
-
-                        MouseArea {
-                            anchors.fill: parent
-                            preventStealing: false
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: root.toggleNotchFriendPeeksRequested(!root.notchFriendPeeksEnabled)
-                        }
-                    }
-                }
-
-                // The center notch breathing with the bass (NotchBassPulse)
-                Item {
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 46
-
-                    Column {
-                        anchors.left: parent.left
-                        anchors.right: toggleNotchBass.left
-                        anchors.rightMargin: 16
-                        anchors.verticalCenter: parent.verticalCenter
-                        spacing: 2
-
-                        Text {
-                            text: I18n.tr("Tai thỏ nhún theo bass", "Notch moves with the bass")
-                            font.family: Theme.fontFamily
-                            font.pixelSize: 14
-                            font.bold: true
-                            color: Theme.textPrimary
-                        }
-
-                        Text {
-                            text: I18n.tr("Tai thỏ khẽ nhún xuống theo nhịp trống và sáng viền khi nhạc dồn trở lại. Tắt ở chế độ nhẹ", "The notch dips gently with the kick and its edge lights up when the beat comes back. Off in Lite mode")
-                            font.family: Theme.fontFamily
-                            font.pixelSize: 11
-                            color: Theme.textSecondary
-                            width: parent.width
-                            wrapMode: Text.WordWrap
-                        }
-                    }
-
-                    Rectangle {
-                        id: toggleNotchBass
-                        anchors.right: parent.right
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: 44
-                        height: 24
-                        radius: 12
-                        color: root.notchBassEnabled ? root.accentColor : Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.16)
-                        Behavior on color { ColorAnimation { duration: 150 } }
-
-                        Rectangle {
-                            width: 18
-                            height: 18
-                            radius: 9
-                            color: "#ffffff"
-                            anchors.verticalCenter: parent.verticalCenter
-                            x: root.notchBassEnabled ? parent.width - width - 3 : 3
-                            Behavior on x { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
-                        }
-
-                        MouseArea {
-                            anchors.fill: parent
-                            preventStealing: false
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: root.toggleNotchBassRequested(!root.notchBassEnabled)
                         }
                     }
                 }

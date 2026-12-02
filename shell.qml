@@ -3134,6 +3134,7 @@ Scope {
                 liteMode: win.liteMode
                 notchBassEnabled: win.notchBassEnabled
                 bassSlots: win.currentBassSlots ? win.currentBassSlots.hit : null
+                trebleSlots: win.currentBassSlots ? win.currentBassSlots.treble : null
                 bassPlayhead: win.currentTime
                 bassPlayheadStampMs: win.currentTimeStampMs
                 bassPlaying: win.isPlaying && !win.isLoadingAudio && win.isWindowEffectivelyActive
@@ -6250,7 +6251,7 @@ Scope {
                             if (keep.indexOf(old[i]) < 0) m[old[i]] = win.bassSlotsByKey[old[i]];
                         for (var j = 0; j < keep.length; j++)
                             if (keep[j] && win.bassSlotsByKey[keep[j]]) m[keep[j]] = win.bassSlotsByKey[keep[j]];
-                        m[key] = { hit: r.slots, body: r.body || [] };
+                        m[key] = { hit: r.slots, body: r.body || [], treble: r.treble || [] };
                         win.bassSlotsByKey = m;
                     } else if (r) {
                         // failed, or plays from Tidal (not measured): not asked again this session
@@ -6438,6 +6439,8 @@ Scope {
         function closeNotchSearch() { topHeader.closeNotchSearch(); }
         function notchSourceMenu(open: bool) { topHeader.sourceMenuOpen = open; }
         function setNotchBass(on: bool) { win.notchBassEnabled = on; }
+        // dev: the notch's "beat comes back" moment now (it needs a song playing with its bass measured)
+        function testNotchDrop() { topHeader.testNotchDrop(); }
         // dev: show a friend's peek (kind "song" or "note") from the first friend in the feed
         function friendPeek(kind: string, index: int) {
             var list = win.friendsNotes || [];

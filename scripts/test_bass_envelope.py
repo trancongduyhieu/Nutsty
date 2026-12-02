@@ -119,7 +119,8 @@ def local_wav_end_to_end():
             w.writeframes(b"".join(frames))
         cache = os.path.join(tmp, "cache")
         p = be.measure(wav, [], wav, cache_dir=cache)
-        assert p is not None and abs(len(p[0]) - 240) <= 4 and len(p[1]) == len(p[0]), p and len(p[0])
+        assert p is not None and abs(len(p[0]) - 240) <= 4 and len(p[1]) == len(p[0]) == len(p[2]), p and len(p[0])
+        assert not any(p[2]), "kicks alone tick the treble"
         assert max(p[0]) >= 200 and peak(p[0], 250, 450) < 0.05, (max(p[0]), peak(p[0], 250, 450))
         assert len(os.listdir(cache)) == 1
         real_run = subprocess.run
@@ -140,6 +141,45 @@ def local_wav_end_to_end():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def treble_ticks_on_hats():
+    """With nutsty-bridge in bin/ the highs are measured too: one tick per hat, between the kicks.
+    Without it the bass still comes through and treble stays empty."""
+    tmp = tempfile.mkdtemp()
+    try:
+        rate = 44100
+        wav = os.path.join(tmp, "groove.wav")
+        rnd = __import__("random").Random(5)
+        with wave.open(wav, "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(rate)
+            frames = []
+            for n in range(rate * 6):
+                ms = n * 1000 // rate
+                v = 0.6 * math.sin(2 * math.pi * 60 * n / rate) if ms % 500 < 100 else 0.0
+                if (ms - 250) % 500 < 30:   # a hat on every off-beat
+                    v += 0.3 * rnd.uniform(-1, 1) * math.exp(-((ms - 250) % 500) / 12)
+                frames.append(struct.pack("<h", int(max(-1, min(1, v)) * 32767)))
+            w.writeframes(b"".join(frames))
+        if be._bridge_path():
+            hit, body, treble = be.measure(wav, [], wav, cache_dir=os.path.join(tmp, "native"))
+            ticks = [i for i, v in enumerate(treble) if v > 64]
+            assert 10 <= len(ticks) <= 12, ticks
+            assert all(abs((i * 25 - 250) % 500) < 60 or abs((i * 25 - 250) % 500) > 440 for i in ticks), ticks
+            assert max(hit) >= 200
+        else:
+            print("  (no bin/nutsty-bridge: the native treble path is not tested)")
+        real = be._bridge_path
+        be._bridge_path = lambda: ""
+        try:
+            hit, body, treble = be.measure(wav, [], wav, cache_dir=os.path.join(tmp, "python"))
+        finally:
+            be._bridge_path = real
+        assert max(hit) >= 200 and not any(treble) and len(treble) == len(hit)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def missing_file():
     tmp = tempfile.mkdtemp()
     try:
@@ -155,7 +195,7 @@ def main():
                  drop_hits_harder_but_verse_still_pulses, held_bass_breathes_instead_of_holding_the_pulse,
                  dense_long_kicks_each_hit, kicks_over_a_bass_line_each_hit,
                  silence_and_short,
-                 local_wav_end_to_end, missing_file):
+                 local_wav_end_to_end, treble_ticks_on_hats, missing_file):
         case()
     print("test_bass_envelope: OK")
 

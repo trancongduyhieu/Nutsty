@@ -132,4 +132,23 @@ assert.ok(run(0, 0, 1, 0.42, 0.8, 12).x > 0.6);
 const big = L.springStep(0, 0, 1, 0.42, 0.8, 5)[0];
 assert.ok(big > 0.2 && big < 1.05, 'long frame ' + big);
 
+// The rim sweep: from the middle of the bottom outward, ending at both flare tips when complete
+{
+    const full = L.centerRimSweep(1600, 0, 228, 60, 0, 0, 1);
+    const subs = full.split(/(?=M )/).map(points);
+    assert.strictEqual(subs.length, 2, full);
+    // x1 = 678, wc = 244: middle 800, bottom y 36; right ends at the right flare tip, left at the left
+    assert.deepStrictEqual([subs[0][0].x, subs[0][0].y], [800, 36]);
+    assert.deepStrictEqual([subs[0].at(-1).x, subs[0].at(-1).y], [922, 6]);
+    assert.deepStrictEqual([subs[1].at(-1).x, subs[1].at(-1).y], [678, 6]);
+    // the right half's arcs turn like innerPath's (corner 0, flare 1), the left half's mirrored
+    assert.ok(full.includes('A 15 15 0 0 0 914 21') && full.includes('A 8 8 0 0 1 922 6'), full);
+    assert.ok(full.includes('A 15 15 0 0 1 686 21') && full.includes('A 8 8 0 0 0 678 6'), full);
+    // partway: still on the straight bottom, symmetric about the middle
+    const part = L.centerRimSweep(1600, 0, 228, 60, 0, 0, 0.2).split(/(?=M )/).map(points);
+    assert.strictEqual(part[0].at(-1).y, 36);
+    assert.ok(Math.abs((part[0].at(-1).x - 800) + (part[1].at(-1).x - 800)) < 1e-9);
+    assert.strictEqual(L.centerRimSweep(1600, 0, 228, 60, 0, 0, 0), "");
+}
+
 console.log('window_frame_logic: OK');

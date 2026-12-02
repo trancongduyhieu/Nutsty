@@ -15,6 +15,7 @@ use std::os::unix::net::UnixStream;
 pub mod audio_specs;
 pub mod eq;
 pub mod fx;
+pub mod onsets;
 pub mod palette;
 
 #[derive(Debug, Serialize, Deserialize)]
