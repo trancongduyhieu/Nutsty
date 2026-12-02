@@ -273,16 +273,20 @@ Scope {
     property bool autoMixEnabled: false
     // Bass pulse (backend/bass_envelope.py): the artwork backdrop swells with the bass. Off by default
     property bool bassPulseEnabled: true
+    // the center notch breathing with the bass (Settings); reads the same measured "hit" channel
+    property bool notchBassEnabled: true
+    // the bass is measured while either effect wants it
+    readonly property bool bassWanted: bassPulseEnabled || notchBassEnabled
     property var bassSlotsByKey: ({})        // track key -> {hit, body}, 0..255 per 25 ms, the last few tracks only
     property var bassFailedKeys: ({})        // measured and failed this session: not retried
     property string bassPrefetchKey: ""
     property real currentTimeStampMs: 0      // when currentTime was last read, for the backdrop's playhead
     onCurrentTimeChanged: currentTimeStampMs = Date.now()
     // {hit, body} of the playing track, or null
-    readonly property var currentBassSlots: (bassPulseEnabled && currentTrack) ? (bassSlotsByKey[PlaybackEngine.trackKeyOf(currentTrack)] || null) : null
-    function bassPulseWake() { if (bassPulseEnabled && isPlaying && isWindowEffectivelyActive) requestBassPulse(currentTrack, true); }
+    readonly property var currentBassSlots: (bassWanted && currentTrack) ? (bassSlotsByKey[PlaybackEngine.trackKeyOf(currentTrack)] || null) : null
+    function bassPulseWake() { if (bassWanted && isPlaying && isWindowEffectivelyActive) requestBassPulse(currentTrack, true); }
     onLiteModeChanged: bassPulseWake()
-    onBassPulseEnabledChanged: bassPulseWake()
+    onBassWantedChanged: bassPulseWake()
     property var autoMixPlan: null
     property string mixNextDurationKey: ""
     property real mixNextDuration: 0
@@ -2966,8 +2970,8 @@ Scope {
                     zoom: 1.6
                     darkScrim: 0.0
                     pulseOn: win.isPlaying && !win.isLoadingAudio
-                    pulseSlots: win.currentBassSlots ? win.currentBassSlots.hit : null
-                    bodySlots: win.currentBassSlots ? win.currentBassSlots.body : null
+                    pulseSlots: win.bassPulseEnabled && win.currentBassSlots ? win.currentBassSlots.hit : null
+                    bodySlots: win.bassPulseEnabled && win.currentBassSlots ? win.currentBassSlots.body : null
                     playhead: win.currentTime
                     playheadStampMs: win.currentTimeStampMs
                     opacity: (win.currentTrack && win.isPlaying) ? 0.88 : 0.0
@@ -3128,6 +3132,11 @@ Scope {
                 // the Lyrics tab already shows them
                 lyricStripEnabled: win.notchLyricsEnabled && !(win.isMochySidePanelOpen && win.mochyActiveTab === "lyrics")
                 liteMode: win.liteMode
+                notchBassEnabled: win.notchBassEnabled
+                bassSlots: win.currentBassSlots ? win.currentBassSlots.hit : null
+                bassPlayhead: win.currentTime
+                bassPlayheadStampMs: win.currentTimeStampMs
+                bassPlaying: win.isPlaying && !win.isLoadingAudio && win.isWindowEffectivelyActive
                 // everyone in the session but me: the host when I joined, the guests when I host
                 perchPeers: {
                     if (!win.isCoListeningActive) return win.testPerchPeers;
@@ -4319,6 +4328,7 @@ Scope {
             lyricsRomanizationEnabled: win.lyricsRomanizationEnabled
             notchLyricsEnabled: win.notchLyricsEnabled
             notchFriendPeeksEnabled: win.notchFriendPeeksEnabled
+            notchBassEnabled: win.notchBassEnabled
             kineticOptions: win.kineticOptions
             animatedCoverEnabled: win.animatedCoverEnabled
             canvasPreference: win.canvasPreference
@@ -4481,6 +4491,10 @@ Scope {
             }
             onToggleNotchLyricsRequested: enabled => {
                 win.notchLyricsEnabled = enabled;
+                win.saveSettings();
+            }
+            onToggleNotchBassRequested: enabled => {
+                win.notchBassEnabled = enabled;
                 win.saveSettings();
             }
             onToggleNotchFriendPeeksRequested: enabled => {
@@ -5179,6 +5193,7 @@ Scope {
             if (obj.taskbarLyricsAlign !== undefined && typeof obj.taskbarLyricsAlign === "string") win.taskbarLyricsAlign = obj.taskbarLyricsAlign;
             if (obj.lyricsRomanizationEnabled !== undefined) win.lyricsRomanizationEnabled = !!obj.lyricsRomanizationEnabled;
             if (obj.notchLyricsEnabled !== undefined) win.notchLyricsEnabled = !!obj.notchLyricsEnabled;
+            if (obj.notchBassEnabled !== undefined) win.notchBassEnabled = !!obj.notchBassEnabled;
             if (obj.notchFriendPeeksEnabled !== undefined) win.notchFriendPeeksEnabled = !!obj.notchFriendPeeksEnabled;
             if (obj.kineticOptions && typeof obj.kineticOptions === "object")
                 win.kineticOptions = Object.assign({}, win.kineticOptions, obj.kineticOptions);
@@ -5298,6 +5313,7 @@ Scope {
             lyricsRomanizationEnabled: win.lyricsRomanizationEnabled,
             notchLyricsEnabled: win.notchLyricsEnabled,
             notchFriendPeeksEnabled: win.notchFriendPeeksEnabled,
+            notchBassEnabled: win.notchBassEnabled,
             kineticOptions: win.kineticOptions,
             animatedCoverEnabled: win.animatedCoverEnabled,
             canvasPreference: win.canvasPreference,
@@ -6246,7 +6262,7 @@ Scope {
         onExited: {
             var next = bassProc.pending;
             bassProc.pending = null;
-            if (next && win.bassPulseEnabled) win.startBassProc(next);
+            if (next && win.bassWanted) win.startBassProc(next);
             else if (next) win.bassPrefetchKey = "";   // dropped: the next-track check asks again
         }
     }
@@ -6256,7 +6272,7 @@ Scope {
         bassProc.running = true;
     }
     function requestBassPulse(trk, isCurrent) {
-        if (!bassPulseEnabled || liteMode || !trk) return;
+        if (!bassWanted || liteMode || !trk) return;
         var key = PlaybackEngine.trackKeyOf(trk);
         var path = PlaybackEngine.playablePathOf(win, trk);
         if (!key || !path || bassSlotsByKey[key] || bassFailedKeys[key]) return;
@@ -6421,6 +6437,7 @@ Scope {
         }
         function closeNotchSearch() { topHeader.closeNotchSearch(); }
         function notchSourceMenu(open: bool) { topHeader.sourceMenuOpen = open; }
+        function setNotchBass(on: bool) { win.notchBassEnabled = on; }
         // dev: show a friend's peek (kind "song" or "note") from the first friend in the feed
         function friendPeek(kind: string, index: int) {
             var list = win.friendsNotes || [];

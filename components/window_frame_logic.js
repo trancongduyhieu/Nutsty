@@ -89,6 +89,20 @@ function centerNotchPath(W, leftW, centerW, rightW, centerExtra, cbr) {
         + " V " + (T + R) + a(R, 0, x1, T) + " Z";
 }
 
+// The center notch's outline alone, open at the top (flare to flare): stroked in the accent when
+// the beat comes back after a pause ("" if the notch is dropped)
+function centerRimPath(W, leftW, centerW, rightW, centerExtra, cbr) {
+    var x1 = centerNotchX(W, leftW, centerW, rightW);
+    if (x1 < 0) return "";
+    var wc = notchOuterWidth("center", centerW), T = B, CB = cbr > 0 ? cbr : BR;
+    var hc = H + (centerExtra > 0 ? centerExtra : 0);
+    var a = function (r, sweep, x, y) { return " A " + r + " " + r + " 0 0 " + sweep + " " + x + " " + y; };
+    return "M " + x1 + " " + T + a(R, 1, x1 + R, T + R)
+        + " V " + (T + hc - CB) + a(CB, 0, x1 + R + CB, T + hc)
+        + " H " + (x1 + wc - R - CB) + a(CB, 0, x1 + wc - R, T + hc - CB)
+        + " V " + (T + R) + a(R, 1, x1 + wc, T);
+}
+
 // One frame of a damped spring toward `target` (mass 1), parameterised like SwiftUI's
 // .spring(response:dampingFraction:) that boring.notch uses: open (0.42, 0.8) settles with a
 // ~1.5% overshoot, close (0.45, 1.0) with none. Semi-implicit Euler in <= 4 ms substeps keeps it

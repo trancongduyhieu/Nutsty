@@ -160,3 +160,4 @@ SourceMark 1.0 SourceMark.qml
 KeyboardShortcutsPanel 1.0 KeyboardShortcutsPanel.qml
 ShortcutList 1.0 ShortcutList.qml
 NotchToastLayer 1.0 NotchToastLayer.qml
+NotchBassPulse 1.0 NotchBassPulse.qml

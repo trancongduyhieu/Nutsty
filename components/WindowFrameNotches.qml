@@ -21,6 +21,9 @@ Item {
     property real centerBottomRadius: 0
     // extra depth of the left notch (the logo there is taller than a button)
     property real leftExtraHeight: 0
+    // the center notch's outline lit in `glowColor` at `rimGlow` (0..1): the bass coming back (NotchBassPulse)
+    property real rimGlow: 0
+    property color glowColor: "white"
     property color fillColor: Qt.rgba(0, 0, 0, 0.35)
     property color hairlineColor: Qt.rgba(1, 1, 1, 0.10)
 
@@ -40,6 +43,8 @@ Item {
         ? Frame.innerPath(Math.round(width), Math.round(height), leftContentWidth, centerContentWidth, rightContentWidth, cornerRadius, centerExtraHeight, centerBottomRadius, leftExtraHeight) : ""
     readonly property string bandPath: sized
         ? Frame.framePath(Math.round(width), Math.round(height), leftContentWidth, centerContentWidth, rightContentWidth, cornerRadius, centerExtraHeight, centerBottomRadius, leftExtraHeight) : ""
+    readonly property string rimPath: sized && rimGlow > 0.005
+        ? Frame.centerRimPath(Math.round(width), leftContentWidth, centerContentWidth, rightContentWidth, centerExtraHeight, centerBottomRadius) : ""
 
     Shape {
         anchors.fill: parent
@@ -62,6 +67,23 @@ Item {
             strokeColor: root.hairlineColor
             strokeWidth: 1
             PathSvg { path: root.holePath }
+        }
+        // the lit rim: a soft wide stroke under a crisp 2px one
+        ShapePath {
+            fillColor: "transparent"
+            strokeColor: Qt.rgba(root.glowColor.r, root.glowColor.g, root.glowColor.b, 0.28 * root.rimGlow)
+            strokeWidth: 7
+            capStyle: ShapePath.RoundCap
+            joinStyle: ShapePath.RoundJoin
+            PathSvg { path: root.rimPath }
+        }
+        ShapePath {
+            fillColor: "transparent"
+            strokeColor: { var c = Qt.lighter(root.glowColor, 1.25); return Qt.rgba(c.r, c.g, c.b, root.rimGlow); }
+            strokeWidth: 2
+            capStyle: ShapePath.RoundCap
+            joinStyle: ShapePath.RoundJoin
+            PathSvg { path: root.rimPath }
         }
     }
 }

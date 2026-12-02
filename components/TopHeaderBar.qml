@@ -180,6 +180,21 @@ Rectangle {
     // them drips out of the notch, which opens its glass for it (chatMorph) without growing
     property var perchPeers: []
     property bool liteMode: false
+    // the center notch breathing with the bass (Settings, on by default)
+    property bool notchBassEnabled: true
+    property var bassSlots: null        // the "hit" channel of the playing song
+    property real bassPlayhead: 0
+    property real bassPlayheadStampMs: 0
+    property bool bassPlaying: false    // playing, loaded, window on screen
+    NotchBassPulse {
+        id: notchBass
+        slots: headerRoot.bassSlots
+        playhead: headerRoot.bassPlayhead
+        playheadStampMs: headerRoot.bassPlayheadStampMs
+        // rests while the notch is open or Lite mode is on (no per-frame effects there)
+        active: headerRoot.notchBassEnabled && headerRoot.bassPlaying && headerRoot.notchMode && notchFrame.centerVisible
+                && !headerRoot.liteMode && headerRoot.islandMorph < 0.01
+    }
     readonly property bool perchShown: notchMode && notchFrame.centerVisible
     // friends' faces are up in the notch: the player bar's Listen Along pill drops its own copy
     readonly property bool facesShown: perchShown && friendsPerch.stayingCount > 0
@@ -553,11 +568,14 @@ Rectangle {
                                                (headerRoot.resultsH + 2) * Math.max(0, headerRoot.resMorph),
                                                (headerRoot.menuH + 2) * Math.max(0, headerRoot.menuMorph),
                                                (headerRoot.lyrStripH + 4) * Math.max(0, headerRoot.lyrMorph)))
+            + notchBass.depth
         // with the glass the smoke lives in the glass layer (glass + 0.5 smoke + fill 0.35 ~ 0.68 dark);
         // without a backdrop source it falls back to a near solid black island
         centerTint: notchGlass.active ? 0 : 0.92 * Math.min(1, Math.max(0, headerRoot.islandMorph))
         // bottom corners round out as it opens (boring.notch: 14 -> 24)
         centerBottomRadius: Frame.BR + 7 * Math.min(1, Math.max(0, headerRoot.islandMorph))
+        rimGlow: notchBass.rimGlow
+        glowColor: headerRoot.accentColor
         rightContentWidth: headerRoot.navBox * 2 + 2 + 8
         // windowed: concentric with the 24px window corner; maximized: liner's 12px
         cornerRadius: headerRoot.isMaximized ? 12 : 24 - band

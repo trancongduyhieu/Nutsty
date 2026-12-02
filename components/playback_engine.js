@@ -288,7 +288,7 @@ function maybePrefetchNextCover(win) {
 // From 50% of a track, measure the next track's bass in the background so its backdrop pulses
 // from the first beat (decoding a whole song takes a few seconds)
 function maybePrefetchNextBass(win) {
-    if (!win.bassPulseEnabled || win.liteMode || !win.isPlaying) return;
+    if (!win.bassWanted || win.liteMode || !win.isPlaying) return;
     var dur = win.totalDuration;
     if (!(dur > 0) || win.currentTime < dur * 0.5) return;
     var key = trackKeyOf(win.currentTrack);
