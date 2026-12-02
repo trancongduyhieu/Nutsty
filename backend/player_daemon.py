@@ -1119,10 +1119,17 @@ def _prev_track_ident(new_path=""):
         return {}
 
 
+# How long a "loading" state may sit on the previous song's file before it is given up
+# (same value as nutsty_bridge::STALE_FILE_LOADING_LIMIT_SEC)
+STALE_FILE_LOADING_LIMIT_SEC = 25.0
+
+
 def get_status_dict():
     is_loading = False
     target_vid = ""
     target_path = ""
+    prev_mpv_path = ""
+    loading_state = False
     loading_ts = 0.0
     if os.path.exists(PLAYBACK_STATE_FILE):
         try:
@@ -1131,7 +1138,9 @@ def get_status_dict():
                 loading_ts = st.get("timestamp", 0)
                 target_vid = st.get("target_vid", "")
                 target_path = st.get("path", "")
-                if st.get("state") == "loading" and (time.time() - loading_ts) < 8.0:
+                prev_mpv_path = st.get("prev_mpv_path", "") or ""
+                loading_state = st.get("state") == "loading"
+                if loading_state and (time.time() - loading_ts) < 8.0:
                     is_loading = True
         except Exception:
             pass
@@ -1146,6 +1155,26 @@ def get_status_dict():
     path = batch.get("path") or ""
     vol = batch.get("volume") if batch.get("volume") is not None else 100
     idle = batch.get("idle-active")
+
+    # mpv still holds the previous song (paused by `play`) while the new stream resolves: that file
+    # is not the new song. Stay "loading" (up to STALE_FILE_LOADING_LIMIT_SEC) and never un-pause or
+    # mark it playing, or the old song plays again under the new title (Windows serves status from
+    # here; nutsty_bridge::loading_verdict is the same rule on Linux)
+    if loading_state and prev_mpv_path and path == prev_mpv_path:
+        if (time.time() - loading_ts) <= STALE_FILE_LOADING_LIMIT_SEC:
+            has_old = bool(path and not idle)
+            return {
+                "is_playing": False,
+                "is_paused": has_old and pause is True,
+                "time_pos": round(time_pos, 1) if has_old else 0.0,
+                "duration": round(duration, 1) if has_old else 0.0,
+                "filename": (filename or path) if has_old else "",
+                "path": path if has_old else "",
+                "target_vid": target_vid,
+                "volume": vol,
+                "is_loading": True,
+            }
+        is_loading = False
 
     # Detect failed playback / 403 / demux error: MPV is idle and loading was requested > 6.0s ago
     if is_loading and idle and (time.time() - loading_ts) > 6.0:

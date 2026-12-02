@@ -81,10 +81,21 @@ nutsty-bridge`, sau đó build thêm với `--target x86_64-pc-windows-gnu`. Ch�
 bài trước. Gán sau thì bài trước chính là bài mới, `isSameTrack` trả true và guard không bao giờ
 bật. Xem `assign-dependents-before-trigger-property`.
 
+**Windows không đi qua bridge Rust: luật này có bản sao Python.** Trên Windows,
+`/api/player/status` do `auth_server` trong `launcher_win.py` trả về bằng
+`player_daemon.get_status_dict()`, không qua `nutsty-daemon`. Bản Python cũ thấy state
+`"loading"` mà mpv có `time_pos > 0.5` thì gửi `set_property pause false` và ghi `"playing"`:
+đó chính là bài cũ (đang pause) kêu lại trong lúc yt-dlp resolve bài mới, và cũng xoá luôn
+`prev_mpv_path`. Người dùng Windows nghe thấy: "đổi bài bị lag, vài giây sau phát lại bài cũ". Bây
+giờ `get_status_dict` trả `is_loading` và không đụng mpv khi `path == prev_mpv_path`, tối đa
+`STALE_FILE_LOADING_LIMIT_SEC = 25`. Sửa luật ở một bên thì phải sửa cả bên kia, và chạy cả
+`loading_tests` lẫn `scripts/test_player_status_stale.py`.
+
 ## Verifying it
 
 ```bash
 node scripts/test_playback_race.cjs
+python3 scripts/test_player_status_stale.py
 (cd nutsty-rs && cargo test -p nutsty-bridge loading_tests)
 grep -n "armStaleStatusGuard(win" components/playback_engine.js
 grep -n "staleStatusPath" components/playback_engine.js shell.qml
