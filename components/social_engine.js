@@ -931,7 +931,13 @@ function handleSocialEvents(win, events) {
                     win.syncNowPlaying(true);
                     win.isSyncingFromFriend = false;
                     var tcName = ev.from_name || I18n.tr("Bạn bè", "Friend");
-                    win.showToast(I18n.tr(tcName + " đã chuyển bài hát", tcName + " changed track"));
+                    if (ev.data.auto === true) {
+                        // the song ended and the queue moved on: nobody pressed Next
+                        var tcTitle = newTrk.title || newTrk.name || "";
+                        win.showToast(I18n.tr("Bài tiếp theo: " + tcTitle, "Up next: " + tcTitle));
+                    } else {
+                        win.showToast(I18n.tr(tcName + " đã chuyển bài hát", tcName + " changed track"));
+                    }
                 }
             }
         } else if (ev.event === "track_suggest") {

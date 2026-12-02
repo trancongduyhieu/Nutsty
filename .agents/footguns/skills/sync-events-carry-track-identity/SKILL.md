@@ -51,6 +51,15 @@ chéo được nên hai bản nằm ở hai file, cùng một hình dạng `{vid
 title, artist, cover). Event play/pause/seek chỉ là chỉ thị transport. Để event tự đổi bài sẽ tạo
 hai nguồn sự thật đua nhau.
 
+**Khách không được tự chuyển bài khi bài hết.** Bài trên máy khách thường hết sớm hơn host
+khoảng 0–2 giây. Nếu khách tự `playNext(true)` thì nó phát bài trong hàng đợi radio của chính nó
+rồi gửi `track_change` sang host (mặc định có quyền điều khiển), và host bị đổi sang bài lạ.
+Vì vậy `isListenAlongGuest` chặn cả auto-advance lẫn repeat-one (repeat-one gửi seek sang host).
+Bài kế đến từ `track_change` của host, hoặc từ presence qua `syncWithHostPeer`. Host tự chuyển
+bài khi hết bài thì gửi `auto: true` (`trackChangePayload`), để khách hiện "Bài tiếp theo: ..."
+thay vì "<host> đã chuyển bài hát". Test: "a Listen Along guest does not move on by itself" trong
+`test_playback_race.cjs`.
+
 ## Verifying it
 
 ```bash

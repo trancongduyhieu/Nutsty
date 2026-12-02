@@ -135,6 +135,47 @@ console.log("Listen Along events name their song...");
     assert.strictEqual(SE._eventIsForOtherTrack(guest, { data: { position: 5 } }), false); // older builds
 }
 
+console.log("a Listen Along guest does not move on by itself when its copy of the song ends...");
+{
+    const sent = [];
+    const w = makeWin(10);
+    w.listeningAlongFriend = { user_email: "host@x", user_id: "host-id" };
+    w.guestCanControlHost = true;
+    w.sendSocialEventFast = (t, to, d) => sent.push({ t, to, d });
+    NOW += 1000; PE.handlePlayerStatus(w, status(PATH_A, 259.5, true, 260), null, null);
+    assert.strictEqual(w.currentTrack, A, "guest must wait for the host's next song");
+    assert.ok(!sent.some(e => e.t === "track_change"), "guest must not send its own next song to the host");
+    // a skip the guest presses itself still goes to the host
+    PE.playNext(w, false);
+    NOW += 170; w.rapidNavDebounceTimer.running = false;
+    PE.playOnlineTrack(w, w.currentTrack, false, null, null, null);
+    assert.strictEqual(w.currentTrack, B);
+    const tc = sent.find(e => e.t === "track_change");
+    assert.ok(tc && tc.to === "host-id", "manual skip reaches the host");
+    assert.ok(!tc.d.auto, "a pressed skip is not marked automatic");
+}
+
+console.log("the host's song ending is not shown to guests as a track change...");
+{
+    const sent = [];
+    const w = makeWin(10); w.activeCoListeners = ["guest@x"];
+    w.sendSocialEventFast = (t, to, d) => sent.push({ t, d });
+    NOW += 1000; PE.handlePlayerStatus(w, status(PATH_A, 259.5, true, 260), null, null);
+    NOW += 170; w.rapidNavDebounceTimer.running = false;
+    PE.playOnlineTrack(w, w.currentTrack, false, null, null, null);
+    const tc = sent.find(e => e.t === "track_change");
+    assert.ok(tc && tc.d.track === B && tc.d.auto === true, "auto-advance is marked: " + JSON.stringify(tc && tc.d));
+    const toasts = [];
+    const g = makeWin(255);
+    g.listeningAlongFriend = { user_email: "host@x", user_id: "host-id" };
+    g.lastTrackSwitchTimestamp = 0;
+    g.showToast = (m) => toasts.push(m);
+    g.isSyncingFromFriend = false;
+    SE.handleSocialEvents(g, [{ event: "track_change", from_id: "host-id", from_name: "Host", data: JSON.parse(JSON.stringify(tc.d)) }]);
+    assert.strictEqual(g.currentTrack.videoId, B.videoId);
+    assert.ok(toasts.length === 1 && toasts[0].indexOf("đã chuyển bài") === -1, "toast: " + toasts);
+}
+
 console.log("host clock offset is removed from the position estimate...");
 {
     const skewMs = 7000;               // host clock 7 s ahead of the guest

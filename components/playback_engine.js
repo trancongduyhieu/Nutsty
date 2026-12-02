@@ -152,6 +152,21 @@ function dispatchPlay(win, path, title, artist, image, epoch, durationSec) {
     }
 }
 
+// A Listen Along guest: it follows the host and never picks the next song on its own
+function isListenAlongGuest(win) {
+    return Boolean(win.listeningAlongFriend) && (!win.activeCoListeners || win.activeCoListeners.length === 0);
+}
+
+// track_change for co-listeners; `auto` when the song ended and the queue moved on, so guests do
+// not read it as the host pressing Next (playNext stores the key of the song it advanced to)
+function trackChangePayload(win, trk) {
+    var autoKey = win.autoAdvanceTrackKey || "";
+    win.autoAdvanceTrackKey = "";
+    var payload = { track: trk };
+    if (autoKey && autoKey === trackKeyOf(trk)) payload.auto = true;
+    return payload;
+}
+
 // Until mpv opens the new song it still reports the previous file (paused by the switch, while
 // yt-dlp resolves the new stream). Those reports describe the old song: taking them as the new
 // one shows its position under the new title, sends it to co-listeners, un-pauses the old song
@@ -485,16 +500,17 @@ function playOnlineTrack(win, trk, startRadio, radioProc, prewarmTimer, pollTime
     var tImage = trk.image || trk.cover || (localMatch ? (localMatch.image || "") : "");
     dispatchPlay(win, streamPath, tTitle, tArtist, tImage, currentEpoch, extractTrackDuration(trk));
     win.syncNowPlaying(true);
+    var tcPayload = trackChangePayload(win, trk);
     if (!win.isSyncingFromFriend) {
         if (win.activeCoListeners && win.activeCoListeners.length > 0) {
             for (var cli = 0; cli < win.activeCoListeners.length; cli++) {
-                win.sendSocialEventFast("track_change", win.activeCoListeners[cli], { track: trk });
+                win.sendSocialEventFast("track_change", win.activeCoListeners[cli], tcPayload);
             }
         }
         if (win.listeningAlongFriend && win.guestCanControlHost) {
             var hostTarget = win.listeningAlongFriend.tag || win.listeningAlongFriend.user_id || win.listeningAlongFriend.user_email || "";
             if (hostTarget) {
-                win.sendSocialEventFast("track_change", hostTarget, { track: trk });
+                win.sendSocialEventFast("track_change", hostTarget, tcPayload);
             }
         }
     }
@@ -581,16 +597,17 @@ function playTrack(win, trk, pollTimer) {
     var tImage = trk.image || "";
     dispatchPlay(win, trk.path, tTitle, tArtist, tImage, currentEpoch, extractTrackDuration(trk));
     win.syncNowPlaying(true);
+    var tcPayload2 = trackChangePayload(win, trk);
     if (!win.isSyncingFromFriend) {
         if (win.activeCoListeners && win.activeCoListeners.length > 0) {
             for (var cli2 = 0; cli2 < win.activeCoListeners.length; cli2++) {
-                win.sendSocialEventFast("track_change", win.activeCoListeners[cli2], { track: trk });
+                win.sendSocialEventFast("track_change", win.activeCoListeners[cli2], tcPayload2);
             }
         }
         if (win.listeningAlongFriend && win.guestCanControlHost) {
             var hostTarget2 = win.listeningAlongFriend.tag || win.listeningAlongFriend.user_id || win.listeningAlongFriend.user_email || "";
             if (hostTarget2) {
-                win.sendSocialEventFast("track_change", hostTarget2, { track: trk });
+                win.sendSocialEventFast("track_change", hostTarget2, tcPayload2);
             }
         }
     }
@@ -708,6 +725,8 @@ function playNext(win, autoAdvance) {
         Quickshell.execDetached([win.appDir + "/bin/nutsty-bridge", "pause"]);
         return;
     }
+    // The host's track_change (or its presence) brings the guest's next song
+    if (autoAdvance && isListenAlongGuest(win) && !win.isSyncingFromFriend) return;
     if (!win.currentTrack || !win.currentTracks || win.currentTracks.length === 0) return;
     var userSkip = !autoAdvance;
     var curIdx = win.currentTracks.findIndex(t => win.isSameTrack(t, win.currentTrack));
@@ -735,6 +754,7 @@ function playNext(win, autoAdvance) {
     }
     var nextTrk = win.currentTracks[nextIdx];
     if (nextTrk) {
+        win.autoAdvanceTrackKey = autoAdvance ? trackKeyOf(nextTrk) : "";
         triggerRapidTrackSwitch(win, nextTrk);
     }
 }
@@ -1346,6 +1366,8 @@ function handlePlayerStatus(win, data, listenAlongSeekSafetyTimer, sessionFileVi
                 win.sleepTimerRemainingSeconds = 0;
                 win.isPlaying = false;
                 Quickshell.execDetached([win.appDir + "/bin/nutsty-bridge", "pause"]);
+            } else if (isListenAlongGuest(win)) {
+                // the host picks what comes next; a seek or skip from here would move the host too
             } else if (win.repeatMode === "one") {
                 win.seekAudio(0.0);
             } else {

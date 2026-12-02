@@ -9,7 +9,7 @@ Mỗi dòng: `tên` — bẫy là gì — bằng chứng — triệu chứng ng�
 
 1. `stale-player-status-after-switch` — mpv giữ file cũ trong lúc yt-dlp resolve bài mới; daemon
    ghi `prev_mpv_path`, bridge giữ "loading" tới khi path đổi, JS bỏ status mang path cũ —
-   `loading_verdict` (bridge), `armStaleStatusGuard`, `test_playback_race.cjs`, `loading_tests` — thời gian sai sau skip, bài cũ tự phát lại,
+   `loading_verdict` (bridge) + `get_status_dict` (Windows), `armStaleStatusGuard`, `test_playback_race.cjs`, `loading_tests` — thời gian sai sau skip, bài cũ tự phát lại,
    một lần Next nhảy hai bài.
 2. `assign-dependents-before-trigger-property` — handler `onXChanged` chạy đồng bộ, nên state phụ
    phải gán trước `currentTrack` — `playOnlineTrack`, `playTrack`, `triggerRapidTrackSwitch` — lyric
@@ -21,8 +21,8 @@ Mỗi dòng: `tên` — bẫy là gì — bằng chứng — triệu chứng ng�
 ## B · Nghe Cùng (Listen Along) (3)
 
 4. `sync-events-carry-track-identity` — play/pause/seek mang videoId, event khác bài thì bỏ, event
-   của bản cũ không có id vẫn nhận — `listenSyncData`, `_eventIsForOtherTrack` — khách bị seek hoặc
-   pause sai ngay sau khi host đổi bài.
+   của bản cũ không có id vẫn nhận; khách không tự chuyển bài khi hết bài — `listenSyncData`, `_eventIsForOtherTrack`, `isListenAlongGuest` — khách bị seek hoặc
+   pause sai ngay sau khi host đổi bài; host bị đổi sang bài lạ dù không ai bấm.
 5. `position-on-every-transport-command` — mọi lệnh mang vị trí, pause chốt vị trí, một hằng số
    `DRIFT_TOLERANCE_SEC` — receiver trong `social_engine.js` — phòng lệch dần sau mỗi lần pause/play,
    khách giật vì seek liên tục.
