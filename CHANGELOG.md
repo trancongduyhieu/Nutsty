@@ -7,6 +7,12 @@ Số phiên bản có dạng `A.B.C`, ví dụ `1.2.0`:
 - **B (số thứ 2)** tăng khi có tính năng mới mà mọi thứ cũ vẫn dùng bình thường. Số thứ 3 về 0, ví dụ `2.1.3` lên `2.2.0`.
 - **A (số đầu tiên)** tăng khi có thay đổi lớn buộc bạn làm lại gì đó hoặc dữ liệu, cài đặt của bản cũ không dùng được nữa. Hai số sau về 0, ví dụ `2.4.1` lên `3.0.0`.
 
+## [Unreleased]
+
+### Fixed
+- **Đổi bài trên Windows không còn phát lại bài cũ**: Trước đây khi chuyển sang bài khác trên Windows, trong lúc bài mới còn đang tải thì bài vừa nghe tự kêu lại vài giây, nghe như bị lag. Giờ bài cũ im hẳn cho tới khi bài mới bắt đầu phát.
+- **Nghe cùng không còn tự đổi bài**: Khi đang nghe theo một người bạn, hết bài thì máy bạn đôi khi tự chọn một bài khác trong danh sách gợi ý của mình, rồi đổi luôn bài của người kia dù không ai bấm gì. Giờ máy bạn chờ người đang phát chọn bài tiếp theo. Khi bài của họ hết và tự sang bài kế, bạn thấy thông báo "Bài tiếp theo: ..." thay vì "đã chuyển bài hát", để không ai tưởng là người kia vừa đổi bài.
+
 ## [3.0.1] - 2026-12-01
 
 ### Added
