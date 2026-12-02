@@ -120,7 +120,9 @@ Item {
         }
         MouseArea {
             id: btnMouse
+            // a little past the tint on every side, so a near miss still lands on the action
             anchors.fill: parent
+            anchors.margins: -6
             hoverEnabled: true
             cursorShape: root.armed ? Qt.PointingHandCursor : Qt.ArrowCursor
             onClicked: if (root.armed) root.action(root.isNote ? "view" : "listen")

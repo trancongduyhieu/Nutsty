@@ -1541,7 +1541,10 @@ Rectangle {
         radius: 19
         z: 12
         clip: true
-        visible: opacity > 0.01 && height > 0.5
+        // notch mode: only while the mood row itself is open or closing. The notch also grows for
+        // activities (a friend peek, a toast), and the island sitting on top of those took their
+        // clicks and opened the mood row.
+        visible: opacity > 0.01 && height > 0.5 && (!headerRoot.notchMode || headerRoot.moodMorph > 0.01)
         // notch mode: only the open chip row shows here (the closed mood is the label in the icon row).
         // The island is a window onto the notch as it grows: as wide and deep as the notch is at that
         // moment, clipping the chip row like the notch shape clips boring.notch's content, so no chip
@@ -1643,7 +1646,8 @@ Rectangle {
             id: compactMouse
             anchors.fill: parent
             z: dynamicMoodIsland.isExpanded ? -1 : 10
-            enabled: !dynamicMoodIsland.isExpanded
+            // notch mode opens the row from the label in the icon row, never from here
+            enabled: !dynamicMoodIsland.isExpanded && !headerRoot.notchMode
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
             onClicked: {
