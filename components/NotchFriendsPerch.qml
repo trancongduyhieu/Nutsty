@@ -147,7 +147,10 @@ Item {
             seq.start();
         }
     }
-    readonly property real pillW: msgRow.implicitWidth + 26
+    // From the Text, not msgRow: a Row lays out (and sets its implicitWidth) only at the next
+    // polish, after seq.start() has already frozen `to: root.pillW`, so a new message got the
+    // previous message's width and its words ran out of the bubble.
+    readonly property real pillW: 20 + msgRow.spacing + msgText.width + 30
     readonly property real pillH: 34
 
     SequentialAnimation {
