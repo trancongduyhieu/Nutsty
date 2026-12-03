@@ -3121,6 +3121,13 @@ Scope {
                 }
                 // Sắp phát (#13)
                 upNextEntries: win.upNext
+                sleepActive: win.isSleepTimerActive
+                sleepRemaining: win.sleepTimerRemainingSeconds
+                sleepTotal: win.sleepTimerTotalSeconds
+                sleepMode: win.sleepTimerMode
+                onSleepTimerClicked: frostifyIpc.toggleSleepTimer()
+                audioSpecs: win.audioSpecs
+                isPlaying: win.isPlaying
                 coverOf: t => win.getTrackCoverUrl(t)
                 onUpNextUndo: PlaybackEngine.removeUpNext(win, win.lastUpNextKeys, true)
                 onUpNextRemove: key => PlaybackEngine.removeUpNext(win, [key], false)
@@ -6957,6 +6964,10 @@ Scope {
         }
         function cancelSleepTimer() {
             win.cancelSleepTimer();
+        }
+        // shows the notch's Hi-Res readout on every song (look only; playback is unchanged)
+        function testHiRes(on: bool) {
+            topHeader.hiResPreview = on;
         }
         function playNext() { win.playNext(); }
         function playPrev() { win.playPrev(); }

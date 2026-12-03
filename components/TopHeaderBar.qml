@@ -5,6 +5,7 @@ import QtQuick.Layouts
 import QtQuick.Controls.Basic
 import "."
 import "window_frame_logic.js" as Frame
+import "notch_status_logic.js" as Status
 import "notch_activity.js" as Act
 import "notch_search.js" as NS
 import "notch_lyrics.js" as NL
@@ -241,6 +242,21 @@ Rectangle {
     readonly property real actRowH: activityRow.implicitHeight
     // how open the center notch is, whoever opened it: glass, smoke and corner radius follow this
     readonly property real islandMorph: Math.max(moodMorph, actMorph, resMorph, menuMorph, lyrMorph, chatMorph, dropOpen, upMorph)
+
+    // --- Sleep timer (#15) and Hi-Res badge (#16) in the notch row --------------------------
+    property bool sleepActive: false
+    property int sleepRemaining: 0
+    property int sleepTotal: 0          // 0 for "end of track": the song's length counts then
+    property string sleepMode: ""
+    signal sleepTimerClicked()
+    property var audioSpecs: null
+    property bool isPlaying: false
+    // test hook (IPC testHiRes): shows the Hi-Res readout on every song to look at it
+    property bool hiResPreview: false
+    readonly property real sleepSpan: sleepMode === "end_of_track" ? songLength : sleepTotal
+    // the timer's last minute: the notch dims and narrows a little, dozing off
+    property real sleepDrowsy: sleepActive && notchMode ? Status.drowsy(sleepRemaining, sleepSpan) : 0
+    Behavior on sleepDrowsy { enabled: !headerRoot.liteMode; NumberAnimation { duration: 1000 } }
 
     // --- Drop to queue (issue #13) ----------------------------------------------------------
     // A card dragged up here (NotchDrop) parts the notch: the nearer it comes the wider it opens, and
@@ -767,6 +783,7 @@ Rectangle {
         readonly property real actW: Math.max(closedW, activityRow.implicitWidth + 8)
         // the bass coming back bursts the notch out sideways (NotchBassPulse.swell), 12 px each side
         centerContentWidth: 24 * notchBass.swell + 22 * headerRoot.dropPinch
+            - navCluster.implicitWidth * 0.05 * headerRoot.sleepDrowsy * Math.max(0, 1 - headerRoot.islandMorph)
             + closedW + Math.max((openW - closedW) * headerRoot.moodMorph, (actW - closedW) * headerRoot.actMorph,
                                  (Math.max(closedW, headerRoot.resultsW + 8) - closedW) * headerRoot.resMorph,
                                  (Math.max(closedW, upPane.hintW + 8) - closedW + 40) * Math.max(0, headerRoot.dropOpen),
@@ -1197,6 +1214,24 @@ Rectangle {
         onClicked: headerRoot.downloadPopoverRequested()
     }
 
+    // The sleep timer: its own island, budded off the center notch's left side (#15)
+    NotchSleepBubble {
+        id: sleepBubble
+        z: 3
+        readonly property real notchLeft: notchFrame.centerNotchX + Frame.R
+        readonly property real roomLeft: notchFrame.band + notchFrame.leftContentWidth + 2 * Frame.R
+        readonly property bool fits: notchFrame.centerVisible && notchLeft - gap - width - 10 > roomLeft
+        shown: headerRoot.notchMode && headerRoot.sleepActive && fits
+        anchorX: notchLeft
+        centerY: notchFrame.band + Frame.H / 2 - 1
+        remaining: headerRoot.sleepRemaining
+        total: headerRoot.sleepSpan
+        endOfTrack: headerRoot.sleepMode === "end_of_track"
+        accentColor: headerRoot.accentColor
+        liteMode: headerRoot.liteMode
+        onClicked: headerRoot.sleepTimerClicked()
+    }
+
     // Drop to queue: the held song's colours inside the mouth (under the icon row)
     Item {
         id: dropTaste
@@ -1339,11 +1374,12 @@ Rectangle {
             // slot can shrink all the way to 0 without a 6 px jump at the end
             spacing: headerRoot.notchMode ? 0 : 14
             // gives the center notch over to the Now Playing mode switcher
-            opacity: Math.min(1, Math.max(0, 1 - Math.max(headerRoot.npMorph, headerRoot.srchMorph) / 0.5))
+            readonly property real shown: Math.min(1, Math.max(0, 1 - Math.max(headerRoot.npMorph, headerRoot.srchMorph) / 0.5))
+            opacity: shown * (1 - 0.35 * headerRoot.sleepDrowsy)
             enabled: headerRoot.npMorph < 0.5 && headerRoot.srchMorph < 0.5
             transform: Scale {
                 origin.x: navCluster.width / 2; origin.y: navCluster.height / 2
-                xScale: 0.92 + 0.08 * navCluster.opacity; yScale: xScale
+                xScale: (0.92 + 0.08 * navCluster.shown) * (1 - 0.05 * headerRoot.sleepDrowsy); yScale: xScale
             }
 
             // Profile: the user's own avatar opens the listener card page
@@ -1787,6 +1823,33 @@ Rectangle {
                 ToolTip.visible: upChipHover.hovered && !headerRoot.upListOpen
                 ToolTip.text: I18n.tr("Sắp phát", "Up next")
                 ToolTip.delay: 500
+            }
+
+            // 4d. Hi-Res (#16): a sparkle while the song plays lossless from Tidal
+            Item {
+                id: hiResSlot
+                readonly property bool on: headerRoot.notchMode && hiResBadge.tier !== ""
+                visible: Layout.preferredWidth > 0.5
+                Layout.leftMargin: on ? headerRoot.navGap : 0
+                Layout.preferredWidth: on ? hiResBadge.implicitWidth : 0
+                Layout.preferredHeight: headerRoot.navBox
+                Behavior on Layout.preferredWidth { enabled: !headerRoot.liteMode; NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
+                clip: true
+                readonly property bool underMood: headerRoot.moodCovers(hiResSlot)
+                opacity: underMood ? 0 : 1
+                Behavior on opacity { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+                NotchHiResBadge {
+                    id: hiResBadge
+                    anchors.verticalCenter: parent.verticalCenter
+                    specs: headerRoot.hiResPreview
+                        ? ({ source: "tidal", lossless: true, codec: "FLAC", bit_depth: 24, sample_rate: 96000 })
+                        : headerRoot.audioSpecs
+                    accentColor: headerRoot.accentColor
+                    liteMode: headerRoot.liteMode
+                    playing: headerRoot.isPlaying
+                    opacity: hiResSlot.on ? 1 : 0
+                    Behavior on opacity { NumberAnimation { duration: 200 } }
+                }
             }
 
             // 5. Settings & Account Button

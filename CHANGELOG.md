@@ -15,6 +15,8 @@ Số phiên bản có dạng `A.B.C`, ví dụ `1.2.0`:
 - **Danh sách Sắp phát trong tai thỏ**: Bấm vào tai thỏ để xem các bài đang chờ phát. Rê lên một bài để phát ngay hoặc bỏ nó khỏi danh sách, nút "Xóa hết" để bỏ tất cả. Giữ chuột kéo một bài lên xuống để đổi thứ tự: các bài khác dạt ra nhường chỗ, kéo sát mép trên hay dưới thì danh sách tự cuộn theo, kéo hẳn ra ngoài rồi thả là bỏ bài đó.
 - **Trộn danh sách Sắp phát**: Nút "Trộn" ở đầu danh sách xáo lại thứ tự các bài đang chờ, mỗi bài trượt từ chỗ cũ sang chỗ mới. Trong vài giây sau đó nút đổi thành "Hoàn tác" để trả lại thứ tự cũ. Chế độ phát ngẫu nhiên không đụng tới các bài bạn đã tự xếp, giống Spotify, nên nút này là cách để trộn chúng.
 - **Sắp phát được giữ khi đổi bài**: Bấm sang bài khác giữa chừng, các bài bạn đã xếp vẫn đợi sau bài mới, và tai thỏ nhắc bạn rằng chúng vẫn còn đó.
+- **Hẹn giờ ngủ tách ra cạnh tai thỏ**: Khi đặt hẹn giờ ngủ, một viên nhỏ nảy ra từ bên trái tai thỏ, hiện biểu tượng mặt trăng và thời gian còn lại theo màu ảnh bìa. Ở phút cuối, viên thở chậm như sắp ngủ, tai thỏ tối và hẹp lại một chút. Bấm vào để mở phần hẹn giờ. Hết giờ thì viên thu lại vào tai thỏ.
+- **Nhãn Hi-Res trên tai thỏ**: Khi bài đang phát lossless từ Tidal, tai thỏ hiện chữ HI-RES (hoặc LOSSLESS với chất lượng CD), hiện dần lên lúc bài bắt đầu. Rê chuột lên để xem đầy đủ chất lượng.
 - **Bài tiếp theo hiện lên êm hơn**: Khi chuẩn bị sang bài kế, ảnh bìa rơi nhẹ xuống và chữ trượt vào chậm rãi hơn. Biểu tượng sóng âm cạnh tên bài giờ nhảy theo như đồng hồ đo âm lượng (đứng yên khi bật Chế độ nhẹ).
 
 ### Fixed

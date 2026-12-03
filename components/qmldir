@@ -166,3 +166,6 @@ singleton NotchDrop 1.0 NotchDrop.qml
 NotchDragArea 1.0 NotchDragArea.qml
 NotchDragGhost 1.0 NotchDragGhost.qml
 NotchUpNext 1.0 NotchUpNext.qml
+NotchSleepChip 1.0 NotchSleepChip.qml
+NotchSleepBubble 1.0 NotchSleepBubble.qml
+NotchHiResBadge 1.0 NotchHiResBadge.qml
