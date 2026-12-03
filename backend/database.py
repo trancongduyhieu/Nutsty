@@ -467,11 +467,150 @@ def get_artist_minutes(year: int, month: int = 0) -> List[Dict[str, Any]]:
         conn.close()
 
 
-def get_period_stats(year: int, month: int = 0) -> Dict[str, Any]:
+# Plays closer than this (on top of the longer of the two songs) count as one sitting, as in Mochy
+SESSION_GAP_MS = 10 * 60_000
+# Under this much listening last period, a percentage against it says nothing
+COMPARE_MIN_MS = 10 * 60_000
+REPEAT_MIN_PLAYS = 3
+
+
+def _period_bounds(year: int, month: int) -> Tuple[date, date]:
+    """First day and the day after the last of a month (1..12) or a whole year (0)."""
+    if month:
+        start = date(year, month, 1)
+        return start, date(year + (month == 12), month % 12 + 1, 1)
+    return date(year, 1, 1), date(year + 1, 1, 1)
+
+
+def _previous_period(year: int, month: int) -> Tuple[int, int]:
+    if not month:
+        return year - 1, 0
+    return (year - 1, 12) if month == 1 else (year, month - 1)
+
+
+def _period_extras(conn, year: int, month: int, today: date) -> Dict[str, Any]:
+    """What Mochy's Stats added past the basics: the period before, the song on repeat, new finds
+    and listening habits. All in local time, all from the same plays."""
+    start, end = _period_bounds(year, month)
+    local = "datetime(timestamp, 'localtime')"
+    song_key = "lower(title) || '|' || lower(COALESCE(artist, ''))"
+    rows = conn.execute(f"""
+        SELECT {local} AS at, {song_key} AS k, title, artist, cover_url, track_id,
+               MAX(COALESCE(listened_ms, 0), 0) AS ms, MAX(COALESCE(duration_ms, 0), 0) AS dur
+        FROM playback_events WHERE {local} >= ? AND {local} < ? ORDER BY timestamp, id;
+    """, (start.isoformat(), end.isoformat())).fetchall()
+    out: Dict[str, Any] = {"comparison": None, "repeat": None, "new_finds": None, "habits": None}
+
+    # ---- against the period before; one still running is held to the same stretch of the last
+    prev_year, prev_month = _previous_period(year, month)
+    prev_start, _ = _period_bounds(prev_year, prev_month)
+    running = start <= today < end
+    prev_end = min(prev_start + timedelta(days=(today - start).days + 1), start) if running else start
+    prev_ms = conn.execute(f"""
+        SELECT COALESCE(SUM(listened_ms), 0) AS ms FROM playback_events WHERE {local} >= ? AND {local} < ?;
+    """, (prev_start.isoformat(), prev_end.isoformat())).fetchone()["ms"] or 0
+    total_ms = sum(r["ms"] for r in rows)
+    if prev_ms >= COMPARE_MIN_MS and rows:
+        out["comparison"] = {
+            "percent": int((total_ms - prev_ms) * 100 / prev_ms),
+            "partial": running and prev_end < start,
+            "previous_year": prev_year, "previous_month": prev_month,
+            "previous_minutes": int(prev_ms) // 60000,
+        }
+    if not rows:
+        return out
+
+    # ---- per song and per day
+    songs: Dict[str, Dict[str, Any]] = {}
+    day_ms: Dict[date, int] = {}
+    day_plays: Dict[Tuple[date, str], int] = {}
+    for r in rows:
+        at = datetime.strptime(r["at"], "%Y-%m-%d %H:%M:%S")
+        s = songs.setdefault(r["k"], {"title": r["title"], "artist": r["artist"] or "", "cover_url": "",
+                                      "track_id": r["track_id"] or "", "plays": 0, "ms": 0})
+        s["plays"] += 1
+        s["ms"] += r["ms"]
+        if r["cover_url"]:
+            s["cover_url"] = r["cover_url"]          # the latest picture wins
+        if r["track_id"] and not s["track_id"]:
+            s["track_id"] = r["track_id"]
+        day_ms[at.date()] = day_ms.get(at.date(), 0) + r["ms"]
+        day_plays[(at.date(), r["k"])] = day_plays.get((at.date(), r["k"]), 0) + 1
+
+    def public(s: Dict[str, Any]) -> Dict[str, Any]:
+        return {"title": s["title"], "artist": s["artist"], "cover_url": s["cover_url"],
+                "track_id": s["track_id"], "plays": s["plays"], "minutes": s["ms"] // 60000}
+
+    # ---- the song played most in a single day, at least three times; the earlier day on a tie
+    best_repeat = None
+    for (d, k), n in day_plays.items():
+        if n < REPEAT_MIN_PLAYS:
+            continue
+        if best_repeat is None or n > best_repeat[2] or (n == best_repeat[2] and d < best_repeat[0]):
+            best_repeat = (d, k, n)
+    if best_repeat:
+        out["repeat"] = dict(public(songs[best_repeat[1]]), date=best_repeat[0].isoformat(), day_plays=best_repeat[2])
+
+    # ---- songs whose very first play falls in this period
+    before = {r["k"] for r in conn.execute(f"""
+        SELECT DISTINCT {song_key} AS k FROM playback_events WHERE {local} < ?;
+    """, (start.isoformat(),)).fetchall()}
+    fresh = sorted((s for k, s in songs.items() if k not in before), key=lambda s: (-s["plays"], -s["ms"]))
+    # when everything is new (the very first month) there is nothing to tell apart
+    if 0 < len(fresh) < len(songs):
+        new_ms = sum(s["ms"] for s in fresh)
+        out["new_finds"] = {
+            "count": len(fresh),
+            "share_percent": int(new_ms * 100 / total_ms) if total_ms else 0,
+            "minutes": new_ms // 60000,
+            "songs": [public(s) for s in fresh[:10]],
+        }
+
+    # ---- habits
+    listened_days = sorted(d for d, ms in day_ms.items() if ms > 0)
+    last_day = min(end - timedelta(days=1), max(today, start))
+    streak = best_streak = 0
+    prev_day = None
+    for d in listened_days:
+        streak = streak + 1 if prev_day is not None and d == prev_day + timedelta(days=1) else 1
+        best_streak = max(best_streak, streak)
+        prev_day = d
+    # the stored time may be the start or the end of a play, so the gap allows for the longer song
+    session_ms = longest_ms = 0
+    session_start = longest_start = rows[0]["at"]
+    prev_at = None
+    for i, r in enumerate(rows):
+        at = datetime.strptime(r["at"], "%Y-%m-%d %H:%M:%S")
+        if prev_at is not None:
+            p = rows[i - 1]
+            allow = max(p["dur"], p["ms"], r["dur"], r["ms"]) + SESSION_GAP_MS
+            if (at - prev_at).total_seconds() * 1000 > allow:
+                session_ms, session_start = 0, r["at"]
+        session_ms += r["ms"]
+        if session_ms > longest_ms:
+            longest_ms, longest_start = session_ms, session_start
+        prev_at = at
+    biggest = max(day_ms.items(), key=lambda kv: (kv[1], -kv[0].toordinal())) if day_ms else None
+    active = len(listened_days)
+    out["habits"] = {
+        "active_days": active,
+        "elapsed_days": max(1, (last_day - start).days + 1),
+        "minutes_per_day": (total_ms // max(1, active)) // 60000,
+        "longest_streak": best_streak,
+        "longest_session_minutes": longest_ms // 60000,
+        "longest_session_start": longest_start[:16],
+        "biggest_day": biggest[0].isoformat() if biggest else "",
+        "biggest_day_minutes": (biggest[1] if biggest else 0) // 60000,
+    }
+    return out
+
+
+def get_period_stats(year: int, month: int = 0, today: Optional[date] = None) -> Dict[str, Any]:
     """The Stats page for one month or year, plus every month that has any listening (for the ruler)."""
     conn = get_connection()
     try:
         stats = _period_stats(conn, year, month)
+        stats.update(_period_extras(conn, year, month, today or date.today()))
         first = conn.execute(
             "SELECT strftime('%Y-%m-%d', MIN(timestamp), 'localtime') AS d FROM playback_events;").fetchone()["d"]
         # minutes per local day, all time: the ruler draws each day's tick as tall as its listening

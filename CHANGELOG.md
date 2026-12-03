@@ -9,6 +9,15 @@ Số phiên bản có dạng `A.B.C`, ví dụ `1.2.0`:
 
 ## [Unreleased]
 
+### Added
+- **Trang Thống kê so với kỳ trước**: Dưới tổng thời gian nghe có thêm một dòng như "65% so với tháng 11", kèm mũi tên lên hoặc xuống, hay "Gần bằng tháng 11" khi chênh nhau chưa tới 3%. Tháng hoặc năm đang diễn ra được so với kỳ trước tính đến cùng ngày đó ("tính đến thời điểm này"), nên đầu tháng không bị trông như nghe ít hẳn đi. Nếu kỳ trước bạn nghe chưa tới 10 phút thì dòng này không hiện.
+- **Thẻ "Bài bạn nghe mãi không chán"**: Bài bạn bật nhiều lần nhất trong cùng một ngày (từ 3 lần trở lên), kèm ngày đó và số lần. Bấm vào để phát lại.
+- **Thẻ "Nhạc mới bạn tìm thấy"**: Có bao nhiêu bài bạn nghe lần đầu trong tháng hoặc năm này, chúng chiếm bao nhiêu phần trăm thời gian nghe và bài mới nào bạn nghe nhiều nhất. Mở thẻ ra để xem 10 bài mới hàng đầu. Thẻ ẩn đi ở tháng đầu tiên bạn dùng Nutsty, vì lúc đó bài nào cũng mới.
+- **Thẻ "Thói quen nghe"**: Số ngày có nghe trên số ngày đã qua, trung bình mỗi ngày nghe bao lâu, chuỗi ngày liên tiếp dài nhất, lần nghe liền mạch dài nhất kèm lúc bắt đầu, và ngày bạn nghe nhiều nhất.
+
+### Changed
+- **Tên dài trên trang Thống kê không bị cắt nữa**: Tên bài, tên nghệ sĩ và thể loại dài giờ xuống dòng cho đủ thay vì bị cắt bằng dấu "...".
+
 ### Fixed
 - **Kéo bài lên tai thỏ bay vào mượt hơn**: Khi thả bài hát, danh sách phát hay album lên tai thỏ, ảnh bìa bay tiếp theo đà tay kéo vào tai thỏ liền một mạch, không còn khựng lại một nhịp rồi mới bay vào. Dòng chữ trên tai thỏ cũng giữ nguyên lúc bạn thả thay vì nháy về "Kéo lên đây". Thả ra ngoài thì ảnh bìa cũng lướt về chỗ cũ theo đà như vậy.
 - **Danh sách Sắp phát không tự đóng khi đang giữ một bài**: Giữ chuột vào một bài trong tai thỏ để kéo lên kéo xuống đổi thứ tự, danh sách không còn tự thu lại sau khoảng một giây. Danh sách chỉ tự đóng khi bạn đã thả chuột và rời khỏi nó.

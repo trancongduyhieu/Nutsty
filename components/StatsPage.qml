@@ -27,8 +27,9 @@ Item {
     property var genres: null                      // null = loading, [] = none could be named
     property int genreTries: 0
     property var expanded: ({})
-    readonly property var cardKeys: ["total", "genre", "artist", "song", "weekday", "hour"]
-    readonly property bool allOpen: cardKeys.every(k => root.expanded[k] === true)
+    readonly property var cardKeys: ["total", "genre", "artist", "song", "new", "weekday", "hour"]
+    readonly property bool allOpen: cardKeys.filter(k => k !== "new" || !!(root.stats && root.stats.new_finds))
+                                             .every(k => root.expanded[k] === true)
     // bumped on every new period, so figures roll and charts grow in again
     property int generation: 0
 
@@ -89,6 +90,21 @@ Item {
     function periodLabel() {
         return root.kind === "month" ? I18n.tr("Tháng này", "This month") : I18n.tr("Năm nay", "This year");
     }
+    // "Thứ Tư, 19/11" / "Wed, Nov 19" from "2026-11-19"
+    function shortDate(iso) {
+        if (!iso) return "";
+        var d = new Date(iso.slice(0, 10) + "T00:00:00");
+        var wd = (d.getDay() + 6) % 7;
+        return I18n.tr(root.weekdayNames[wd] + ", " + d.getDate() + "/" + (d.getMonth() + 1),
+                       root.weekdayNames[wd].slice(0, 3) + ", " + root.monthShort(d.getMonth() + 1) + " " + d.getDate());
+    }
+    // the period a comparison is held against, named the way the ruler names it
+    function previousName(c) {
+        if (!c) return "";
+        return c.previous_month ? I18n.tr(root.monthName(c.previous_month).toLowerCase(), root.monthName(c.previous_month))
+                                : I18n.tr("năm " + c.previous_year, String(c.previous_year));
+    }
+    function plural(n, one, many) { return n === 1 ? one : many; }
 
     // ---- loading ------------------------------------------------------------------------------
     function load() {
@@ -240,8 +256,29 @@ Item {
         font.pixelSize: size
         font.weight: strong ? Font.Bold : Font.DemiBold
         font.letterSpacing: -0.02 * size
-        wrapMode: Text.WordWrap
+        wrapMode: Text.Wrap
         Layout.fillWidth: true
+    }
+
+    // One figure of the habits card: what, how much, and a quiet line under it
+    component HabitTile: Rectangle {
+        id: tile
+        property string label: ""
+        property string value: ""
+        property string hint: ""
+        Layout.fillWidth: true
+        Layout.preferredWidth: 1
+        implicitHeight: tileCol.implicitHeight + 20
+        radius: 14
+        color: Qt.rgba(root.accentColor.r * 0.18, root.accentColor.g * 0.18, root.accentColor.b * 0.18, 0.45)
+        ColumnLayout {
+            id: tileCol
+            anchors { left: parent.left; right: parent.right; top: parent.top; margins: 12; topMargin: 10 }
+            spacing: 2
+            Label { text: tile.label; size: 12; strong: false; color: root.inkMuted }
+            Label { text: tile.value; size: 22 }
+            Label { visible: text !== ""; text: tile.hint; size: 11; strong: false; color: root.inkSecondary }
+        }
     }
 
     // Listening over time: a line with a soft area under it, the peak marked; hover reads any point
@@ -469,6 +506,8 @@ Item {
                     Text {
                         Layout.fillWidth: true
                         text: row.modelData.title || ""
+                        wrapMode: Text.Wrap
+                        maximumLineCount: 2
                         elide: Text.ElideRight
                         color: root.ink
                         font.family: Theme.fontFamily
@@ -478,6 +517,8 @@ Item {
                     Text {
                         Layout.fillWidth: true
                         text: row.modelData.detail || ""
+                        wrapMode: Text.Wrap
+                        maximumLineCount: 2
                         elide: Text.ElideRight
                         color: root.inkMuted
                         font.family: Theme.fontFamily
@@ -641,6 +682,35 @@ Item {
                         Odometer { text: String(parent.minutes % 60).padStart(2, "0"); gen: root.generation; color: root.ink; liteMode: root.liteMode }
                         Label { anchors.bottom: parent.bottom; anchors.bottomMargin: 10; text: I18n.tr("p", "m"); size: 22; Layout.fillWidth: false }
                     }
+                    // against the period before; left out when there is nothing fair to compare with
+                    RowLayout {
+                        id: compare
+                        readonly property var c: (root.stats && root.stats.comparison) || null
+                        readonly property int pct: c ? c.percent : 0
+                        readonly property int amount: Math.abs(pct)
+                        readonly property bool partial: !!(c && c.partial)
+                        readonly property string prev: root.previousName(c)
+                        visible: !!c
+                        Layout.fillWidth: true
+                        Layout.topMargin: 2
+                        spacing: 4
+                        AppIcon {
+                            visible: compare.amount >= 3
+                            source: Qt.resolvedUrl("../assets/icons/arrow-up-symbolic.svg")
+                            iconSize: 14
+                            rotation: compare.pct < 0 ? 180 : 0
+                            color: compare.pct >= 3 ? root.mark : root.inkSecondary
+                        }
+                        Label {
+                            size: 13
+                            color: compare.pct >= 3 ? root.mark : root.inkSecondary
+                            text: compare.amount >= 3
+                                ? (compare.partial ? I18n.tr(compare.amount + "% so với " + compare.prev + " tính đến thời điểm này", compare.amount + "% vs " + compare.prev + " so far")
+                                                   : I18n.tr(compare.amount + "% so với " + compare.prev, compare.amount + "% vs " + compare.prev))
+                                : (compare.partial ? I18n.tr("Gần bằng " + compare.prev + " tính đến thời điểm này", "About the same as " + compare.prev + " so far")
+                                                   : I18n.tr("Gần bằng " + compare.prev, "About the same as " + compare.prev))
+                        }
+                    }
                     Rectangle { Layout.fillWidth: true; Layout.topMargin: 10; Layout.preferredHeight: 1; color: root.grid }
                     Flow {
                         Layout.fillWidth: true
@@ -702,7 +772,7 @@ Item {
                     Label {
                         visible: genreCard.shares.length > 0
                         text: genreCard.shares.length ? genreCard.shares[0].name : ""
-                        size: 24; elide: Text.ElideRight; wrapMode: Text.NoWrap
+                        size: 24
                     }
                     RowLayout {
                         visible: genreCard.shares.length > 0
@@ -767,7 +837,7 @@ Item {
                             Layout.fillWidth: true
                             spacing: 2
                             readonly property var a: artistCard.lead || {}
-                            Label { text: parent.a.artist || ""; size: 24; maximumLineCount: 2; elide: Text.ElideRight }
+                            Label { text: parent.a.artist || ""; size: 24 }
                             Label {
                                 text: I18n.tr(root.shortDuration(parent.a.minutes) + " thời gian nghe và " + root.fmt(parent.a.plays) + " lượt phát từ " + (parent.a.artist || ""),
                                               root.shortDuration(parent.a.minutes) + " playtime and " + root.fmt(parent.a.plays) + " plays from " + (parent.a.artist || ""))
@@ -812,12 +882,98 @@ Item {
                             spacing: 2
                             Label {
                                 text: I18n.tr((songCard.t.title || "") + " của " + (songCard.t.artist || ""), (songCard.t.title || "") + " from " + (songCard.t.artist || ""))
-                                size: 20; maximumLineCount: 2; elide: Text.ElideRight
+                                size: 20
                             }
                             Label {
                                 text: I18n.tr(root.shortDuration(songCard.t.minutes) + " thời gian nghe và " + root.fmt(songCard.t.plays) + " lượt phát",
                                               root.shortDuration(songCard.t.minutes) + " playtime and " + root.fmt(songCard.t.plays) + " plays")
                                 size: 12; strong: false; color: root.inkMuted
+                            }
+                        }
+                    }
+                }
+
+                // ---- the song on repeat: most plays in one day ----
+                StatsCard {
+                    id: repeatCard
+                    order: 4
+                    readonly property var r: (root.stats && root.stats.repeat) || null
+                    readonly property var t: r || {}
+                    visible: !!r
+                    Label { text: I18n.tr("Bài bạn nghe mãi không chán", "The song you couldn't stop playing") }
+                    RowLayout {
+                        Layout.topMargin: 12
+                        spacing: 14
+                        RoundedImage {
+                            Layout.preferredWidth: 64; Layout.preferredHeight: 64; radius: 10
+                            sourceSize: Qt.size(160, 160)
+                            source: repeatCard.t.cover_url || ""
+                            initialsText: repeatCard.t.title || ""
+                            fallbackIconColor: root.accentColor
+                        }
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 1
+                            Label { text: repeatCard.t.title || ""; size: 18 }
+                            Label { text: repeatCard.t.artist || ""; size: 12; strong: false; color: root.inkMuted }
+                            Label {
+                                Layout.topMargin: 4
+                                size: 13; strong: false; color: root.mark
+                                text: I18n.tr(root.fmt(repeatCard.t.day_plays) + " lần vào " + root.shortDate(repeatCard.t.date),
+                                              root.fmt(repeatCard.t.day_plays) + " times on " + root.shortDate(repeatCard.t.date))
+                            }
+                        }
+                    }
+                    HoverHandler { cursorShape: Qt.PointingHandCursor }
+                    TapHandler { onTapped: if (repeatCard.r) root.trackRequested(repeatCard.r) }
+                }
+
+                // ---- new finds: songs first heard in this period ----
+                StatsCard {
+                    id: newCard
+                    key: "new"; order: 5
+                    readonly property var n: (root.stats && root.stats.new_finds) || null
+                    readonly property var best: n && n.songs.length ? n.songs[0] : null
+                    visible: !!n
+                    detail: Component {
+                        RankList {
+                            rows: ((root.stats && root.stats.new_finds && root.stats.new_finds.songs) || []).map(t => ({
+                                title: t.title,
+                                detail: I18n.tr((t.artist || "") + " · " + root.fmt(t.plays) + " lượt phát · " + root.shortDuration(t.minutes),
+                                                (t.artist || "") + " · " + root.fmt(t.plays) + root.plural(t.plays, " play · ", " plays · ") + root.shortDuration(t.minutes)),
+                                value: t.plays, image: t.cover_url, circle: false,
+                                onTap: () => root.trackRequested(t)
+                            }))
+                        }
+                    }
+                    Label { text: I18n.tr("Nhạc mới bạn tìm thấy", "New music you found") }
+                    Label {
+                        Layout.topMargin: 2; Layout.bottomMargin: 2
+                        size: 32
+                        text: newCard.n ? I18n.tr(root.fmt(newCard.n.count) + " bài mới", root.fmt(newCard.n.count) + root.plural(newCard.n.count, " new song", " new songs")) : ""
+                    }
+                    Label {
+                        size: 12; strong: false; color: root.inkSecondary
+                        text: newCard.n ? I18n.tr(newCard.n.share_percent + "% thời gian nghe là nhạc mới", newCard.n.share_percent + "% of your listening was new music") : ""
+                    }
+                    RowLayout {
+                        visible: !!newCard.best
+                        Layout.topMargin: 14
+                        spacing: 12
+                        RoundedImage {
+                            Layout.preferredWidth: 44; Layout.preferredHeight: 44; radius: 8
+                            sourceSize: Qt.size(120, 120)
+                            source: newCard.best ? (newCard.best.cover_url || "") : ""
+                            initialsText: newCard.best ? newCard.best.title : ""
+                            fallbackIconColor: root.accentColor
+                        }
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 0
+                            Label { text: I18n.tr("Bài mới hay nhất", "Best new find"); size: 11; strong: false; color: root.inkMuted }
+                            Label {
+                                size: 14
+                                text: newCard.best ? I18n.tr(newCard.best.title + " của " + (newCard.best.artist || ""), newCard.best.title + " from " + (newCard.best.artist || "")) : ""
                             }
                         }
                     }
@@ -829,13 +985,13 @@ Item {
                     Layout.leftMargin: 4
                     text: I18n.tr("Xem bạn thường nghe nhạc lúc nào nhé", "Let's see when you like to listen to music")
                     size: 16
-                    opacity: root.rowProgress(8)
+                    opacity: root.rowProgress(10)
                 }
 
                 // ---- weekday ----
                 StatsCard {
                     id: weekCard
-                    key: "weekday"; order: 4
+                    key: "weekday"; order: 6
                     readonly property var w: (root.stats && root.stats.weekday_minutes) || [0, 0, 0, 0, 0, 0, 0]
                     readonly property int best: root.argmax(w)
                     detail: Component { WeekBars { values: (root.stats && root.stats.weekday_minutes) || [] } }
@@ -851,7 +1007,7 @@ Item {
                 // ---- hour ----
                 StatsCard {
                     id: hourCard
-                    key: "hour"; order: 5
+                    key: "hour"; order: 7
                     readonly property var h: (root.stats && root.stats.hour_minutes) || []
                     readonly property int best: root.argmax(h)
                     detail: Component {
@@ -874,6 +1030,49 @@ Item {
                     }
                 }
 
+                // ---- listening habits ----
+                StatsCard {
+                    id: habitsCard
+                    order: 8
+                    readonly property var h: (root.stats && root.stats.habits) || null
+                    readonly property var v: h || {}
+                    visible: !!h
+                    Label { text: I18n.tr("Thói quen nghe", "Listening habits") }
+                    GridLayout {
+                        Layout.fillWidth: true
+                        Layout.topMargin: 12
+                        Layout.bottomMargin: 4
+                        columns: 2
+                        rowSpacing: 10
+                        columnSpacing: 10
+                        HabitTile {
+                            label: I18n.tr("Ngày có nghe", "Days listened")
+                            value: root.fmt(habitsCard.v.active_days) + " / " + root.fmt(habitsCard.v.elapsed_days)
+                            hint: I18n.tr("trung bình " + root.shortDuration(habitsCard.v.minutes_per_day) + " mỗi ngày",
+                                          root.shortDuration(habitsCard.v.minutes_per_day) + " a day on average")
+                        }
+                        HabitTile {
+                            label: I18n.tr("Chuỗi dài nhất", "Longest streak")
+                            value: I18n.tr(root.fmt(habitsCard.v.longest_streak) + " ngày",
+                                           root.fmt(habitsCard.v.longest_streak) + root.plural(habitsCard.v.longest_streak, " day", " days"))
+                            hint: I18n.tr("ngày liên tiếp có nghe", "days in a row")
+                        }
+                        HabitTile {
+                            label: I18n.tr("Lần nghe liền mạch dài nhất", "Longest session")
+                            value: root.shortDuration(habitsCard.v.longest_session_minutes)
+                            hint: habitsCard.v.longest_session_start
+                                ? I18n.tr(root.shortDate(habitsCard.v.longest_session_start) + " lúc " + habitsCard.v.longest_session_start.slice(11, 16),
+                                          root.shortDate(habitsCard.v.longest_session_start) + " at " + habitsCard.v.longest_session_start.slice(11, 16))
+                                : ""
+                        }
+                        HabitTile {
+                            label: I18n.tr("Ngày nghe nhiều nhất", "Biggest day")
+                            value: root.shortDuration(habitsCard.v.biggest_day_minutes)
+                            hint: root.shortDate(habitsCard.v.biggest_day)
+                        }
+                    }
+                }
+
                 Label {
                     Layout.topMargin: 10
                     Layout.leftMargin: 4
@@ -881,7 +1080,7 @@ Item {
                     text: I18n.tr("Mọi dữ liệu ở đây được ghi lại từ việc bạn dùng Nutsty trên máy này và KHÔNG BAO GIỜ được gửi tới máy chủ nào! (Thể loại chỉ được tra theo tên nghệ sĩ.)",
                                   "Everything here comes from how you use Nutsty on this computer and is NEVER sent to any server! (Genres are looked up by artist name only.)")
                     size: 11; strong: false; color: root.inkMuted
-                    opacity: root.rowProgress(10)
+                    opacity: root.rowProgress(13)
                 }
             }
         }
