@@ -6,7 +6,7 @@
 
 *A desktop music player for Linux Wayland and Windows*
 
-![Phiên bản](https://img.shields.io/badge/version-3.0.1-gold?style=flat-square)
+![Phiên bản](https://img.shields.io/badge/version-3.1.0-gold?style=flat-square)
 ![Nền tảng](https://img.shields.io/badge/platform-Linux%20Wayland%20%7C%20Windows-blue?style=flat-square)
 ![Giao diện](https://img.shields.io/badge/UI-Qt%206%20%2F%20Quickshell-41CD52?style=flat-square)
 
@@ -85,6 +85,8 @@ Cần có:
 - `mpv`
 - `ffmpeg` (nên có, dùng khi tải nhạc về)
 - `cargo` chỉ cần khi thư mục `bin/` thiếu các chương trình Rust dựng sẵn; `run.sh` sẽ tự dựng chúng
+
+Cách nhanh nhất: tải `Nutsty_Linux.zip` ở mục [Releases](https://github.com/trancongduyhieu/Nutsty/releases/latest), giải nén vào một thư mục rồi chạy `./run.sh` trong đó. Bản này có sẵn các chương trình Rust và tự cập nhật trong app. Hoặc lấy mã nguồn bằng git (cập nhật bằng `git pull`):
 
 ```bash
 git clone https://github.com/trancongduyhieu/Nutsty.git

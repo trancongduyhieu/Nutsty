@@ -9,6 +9,8 @@ Số phiên bản có dạng `A.B.C`, ví dụ `1.2.0`:
 
 ## [Unreleased]
 
+## [3.1.0] - 2026-12-03
+
 ### Added
 - **Kéo bài lên tai thỏ để phát tiếp theo**: Kéo một bài hát, danh sách phát, album hay lối tắt trong Thư viện lên tai thỏ giữa rồi thả ra, các bài đó xếp ngay sau bài đang phát. Lúc kéo, tai thỏ nở ra đón và viền tai thỏ lóe một vệt sáng chạy từ giữa ra hai bên khi bạn thả. Thả cả danh sách phát hay album thì ảnh bìa của nó rơi vào ô Sắp phát rồi bìa ba bài trong đó trượt ra từ dưới ảnh bìa như chia bài, không còn lấp đầy đột ngột; mỗi lần thả thêm được hết các bài, không giới hạn 100 bài nữa. Ảnh bìa đang kéo có sức nặng: nó lắc lư theo tay kéo, dừng lại thì đong đưa vài nhịp rồi đứng yên, thay vì nghiêng cố định một bên.
 - **Thẻ xác nhận có nút Hoàn tác**: Sau khi thả, tai thỏ hiện ảnh bìa, tên bài hoặc tên danh sách vừa thêm, kèm nút Hoàn tác. Nút có một vệt màu cạn dần cho biết còn bao lâu để hoàn tác; rê chuột lên thì vệt dừng lại chờ bạn.
@@ -21,6 +23,8 @@ Số phiên bản có dạng `A.B.C`, ví dụ `1.2.0`:
 - **Nhãn Hi-Res trên tai thỏ**: Khi bài đang phát lossless từ Tidal, tai thỏ hiện chữ HI-RES (hoặc LOSSLESS với chất lượng CD), hiện dần lên lúc bài bắt đầu. Rê chuột lên để xem đầy đủ chất lượng.
 - **Thông báo từ bạn bè khi bạn đang làm việc khác**: Khi cửa sổ Nutsty đang ẩn hay bạn đang dùng ứng dụng khác, tin nhắn lúc nghe cùng, lời mời kết bạn, lời mời nghe cùng và bài được bạn bè gợi ý sẽ hiện thành thông báo của máy, kèm ảnh đại diện của người gửi. Bấm vào thông báo là Nutsty mở lên ngay. Khi bạn đang ở trong Nutsty thì không có thông báo nào làm phiền. Có cả trên Linux và Windows.
 - **Bài tiếp theo hiện lên êm hơn**: Khi chuẩn bị sang bài kế, ảnh bìa rơi nhẹ xuống và chữ trượt vào chậm rãi hơn. Biểu tượng sóng âm cạnh tên bài giờ nhảy theo như đồng hồ đo âm lượng (đứng yên khi bật Chế độ nhẹ).
+
+- **Bản tải sẵn cho Linux**: Mỗi bản phát hành giờ có thêm file `Nutsty_Linux.zip` bên cạnh bản Windows. Giải nén rồi chạy `run.sh` là dùng được, không cần tự dựng gì thêm, và app tự cập nhật lên bản mới.
 
 ### Fixed
 - **Đổi bài trên Windows không còn phát lại bài cũ**: Trước đây khi chuyển sang bài khác trên Windows, trong lúc bài mới còn đang tải thì bài vừa nghe tự kêu lại vài giây, nghe như bị lag. Giờ bài cũ im hẳn cho tới khi bài mới bắt đầu phát.
