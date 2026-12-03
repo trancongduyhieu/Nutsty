@@ -7,6 +7,7 @@ import "window_frame_logic.js" as Frame
 // left edge, the line rises in letter by letter, then an ending flourish (stacked question
 // marks growing each time, one big mark, or bobbing dots). "nutsty": the six letters drop in,
 // bounce out of the notch, one big jump, a wave; every landing dents the notch (impact).
+// "gacha": the invite to roll a song (gacha_logic.js) ends with a button instead of a flourish.
 // The owner sizes the notch from implicitWidth and lays this item out at the notch width.
 Item {
     id: root
@@ -15,6 +16,11 @@ Item {
     property int token: 0                 // a new token restarts the timeline
     property color accentColor: Theme.accent
     readonly property bool isNutsty: gagId === "nutsty"
+    readonly property bool isGacha: gagId === "gacha"
+    property string gachaLine: ""          // the invite's line, picked by the owner
+    property var gachaCovers: []            // a few of the reel's covers, for the button's window
+    property bool liteMode: false
+    signal gachaRequested()
     // letters may be outside the notch: the owner lifts its clip while the notch is fully open
     readonly property bool overflowing: isNutsty && t > 0.15 && t < 4.9
     signal impact(real force)
@@ -23,7 +29,8 @@ Item {
         hey:  { call: I18n.tr("Này", "Hey"),      line: I18n.tr("làm gì mà afk vậy hả", "where did you go"),  fx: "qmarks" },
         e:    { call: I18n.tr("Ê", "Psst"),       line: I18n.tr("không có gì hết", "nothing going on"),        fx: "none" },
         alo:  { call: I18n.tr("Alo alo", "Hello"), line: I18n.tr("còn ở đó không", "anyone there"),            fx: "dots" },
-        o:    { call: I18n.tr("Ơ", "Huh"),        line: I18n.tr("nhạc đâu rồi", "where's the music"),          fx: "qmark" }
+        o:    { call: I18n.tr("Ơ", "Huh"),        line: I18n.tr("nhạc đâu rồi", "where's the music"),          fx: "qmark" },
+        gacha: { call: I18n.tr("Ê", "Psst"),      line: root.gachaLine,                                         fx: "gacha" }
     })
     readonly property var cur: spec[gagId] || { call: "", line: "", fx: "none" }
     readonly property int nMarks: cur.fx === "qmarks" || cur.fx === "dots" ? 3 : (cur.fx === "qmark" ? 1 : 0)
@@ -44,19 +51,22 @@ Item {
     // the finished line (call, text, every mark) is centered in the notch, so a notch wider than
     // the line (the nav row sets its width) leaves even room on both sides; the call slides to its start
     readonly property real allMarksW: nMarks > 0 ? markOffset(nMarks - 1) + markStep(nMarks - 1) : 0
-    readonly property real lineFullW: callText.implicitWidth + gap + lineRow.implicitWidth + (nMarks > 0 ? 2 + allMarksW : 0)
+    readonly property real btnW: isGacha ? gachaBtn.implicitWidth + 12 : 0
+    readonly property bool btnShown: isGacha && t >= marksAt
+    readonly property real lineFullW: callText.implicitWidth + gap + lineRow.implicitWidth + (nMarks > 0 ? 2 + allMarksW : 0) + btnW
     readonly property real groupLeft: Math.max(pad, Math.round((width - lineFullW) / 2))
     readonly property real lineLeft: groupLeft + callText.implicitWidth + gap
     readonly property real wantW: isNutsty ? 6 * 19 + 2 * pad + 24
         : (t < 1.2 ? callText.implicitWidth + 2 * pad + 20
-                   : 2 * pad + callText.implicitWidth + gap + lineRow.implicitWidth + (nMarks > 0 ? 4 : 0) + marksW)
+                   : 2 * pad + callText.implicitWidth + gap + lineRow.implicitWidth + (nMarks > 0 ? 4 : 0) + marksW
+                     + (btnShown ? btnW : 0))
 
     // springs: notch width, call pop (es), call slide (ex: 0 center -> 1 left)
     property real w: 120; property real wv: 0
     property real es: 0; property real esv: 0
     property real ex: 0; property real exv: 0
     implicitWidth: Math.round(w)
-    implicitHeight: isNutsty ? 46 : 40
+    implicitHeight: isNutsty ? 46 : isGacha ? 44 : 40
 
     function restart() {
         t = 0; es = 0; esv = 0; ex = 0; exv = 0; w = wantW; wv = 0; kicked = ({});
@@ -73,7 +83,7 @@ Item {
     readonly property real gravity: 2000
 
     FrameAnimation {
-        running: root.visible && root.gagId !== "" && root.t < 9
+        running: root.visible && root.gagId !== "" && (root.t < 9 || root.isGacha)
         onTriggered: {
             var dt = Math.min(0.033, frameTime);
             root.t += dt;
@@ -204,6 +214,238 @@ Item {
             readonly property bool popped: index < root.marksShown
             onPoppedChanged: if (popped && !dots) root.wv += 40 + index * 25
         }
+    }
+
+    // ---- gacha: the button that rolls a song ----
+    Item {
+        id: gachaBtn
+        visible: root.isGacha
+        property real s: 0
+        property real sv: 0
+        readonly property bool hovered: btnTap.containsMouse
+        implicitWidth: fanW + 22
+        implicitHeight: 32
+        width: implicitWidth; height: implicitHeight
+        x: root.lineLeft + lineRow.implicitWidth + 12
+        anchors.verticalCenter: parent.verticalCenter
+        opacity: Math.min(1, Math.max(0, s * 1.6))
+        scale: Math.max(0, s)
+        FrameAnimation {
+            readonly property real target: root.btnShown ? 1 : 0
+            running: root.isGacha && (Math.abs(gachaBtn.s - target) > 0.001 || Math.abs(gachaBtn.sv) > 0.002)
+            onTriggered: {
+                var st = Frame.springStep(gachaBtn.s, gachaBtn.sv, target, 0.36, 0.45, Math.min(0.033, frameTime));
+                gachaBtn.s = st[0]; gachaBtn.sv = st[1];
+            }
+        }
+        onVisibleChanged: if (!visible) { s = 0; sv = 0; fly = 0; riffle = 0; flyAnim.stop(); riffleAnim.stop(); }
+        // the notch makes room for it with a small bounce
+        readonly property bool popped: root.btnShown
+        onPoppedChanged: if (popped) root.wv += 70
+
+        // No frame, no capsule: three of the user's own covers in a loose stack beside a lever.
+        // Every couple of seconds the stack riffles and a new cover comes to the top; under the
+        // pointer it fans open like a hand of cards and keeps dealing new covers; a press squeezes it shut and the covers fly
+        // into the middle of the notch, where the reel takes over.
+        readonly property var covers: root.gachaCovers || []
+        readonly property int coverCount: covers.length
+        readonly property real card: 22
+        property int deal: 0                        // which cover is on top
+        property real riffle: 0                     // 0..1, the periodic shuffle
+        property real fly: 0                        // 0..1, the covers leaving for the reel
+        // spread and tilt of the fan: at rest, fanned under the pointer, squeezed by a press
+        readonly property real fanTarget: btnTap.pressed ? -0.5 : hovered ? 1 : 0
+        property real fan: 0
+        Behavior on fan { enabled: !root.liteMode; SpringAnimation { spring: 4; damping: 0.28; epsilon: 0.005 } }
+        onFanTargetChanged: fan = fanTarget
+        readonly property real spread: 8 + 6 * fan + 4 * riffle
+        readonly property real tilt: 13 + 9 * fan + 6 * riffle
+        readonly property real fanW: card + 2 * (8 + 6) + 2
+
+        Item {
+            id: fanBox
+            width: gachaBtn.fanW
+            height: parent.height
+            visible: gachaBtn.coverCount > 0
+            Repeater {
+                // back to front: left card, right card, then the one on top
+                model: gachaBtn.coverCount > 0 ? [-1, 1, 0] : []
+                delegate: Item {
+                    id: cardItem
+                    required property var modelData
+                    readonly property int side: modelData
+                    readonly property real cx: fanBox.width / 2 + side * gachaBtn.spread
+                    // flying to the middle of the notch
+                    readonly property real flyDx: (root.width / 2 - (gachaBtn.x + fanBox.width / 2)) * gachaBtn.fly
+                    width: gachaBtn.card; height: gachaBtn.card
+                    x: cx - width / 2 + flyDx * (1 + 0.15 * side)
+                    y: (fanBox.height - height) / 2 + (side === 0 ? -1.5 * gachaBtn.fan : 1 + Math.abs(side) * 1.5 * gachaBtn.fan)
+                    rotation: side * gachaBtn.tilt * (1 - gachaBtn.fly)
+                    scale: (side === 0 ? 1.08 : 0.94) * (1 + 0.25 * gachaBtn.fly)
+                    opacity: 1 - gachaBtn.fly * gachaBtn.fly
+                    // a soft drop shadow, offset downward
+                    Rectangle {
+                        x: 0; y: 1.5
+                        width: parent.width; height: parent.height
+                        radius: 5
+                        color: Qt.rgba(0, 0, 0, 0.45)
+                    }
+                    RoundedImage {
+                        anchors.fill: parent
+                        radius: 5
+                        source: gachaBtn.covers[((gachaBtn.deal + (cardItem.side === 0 ? 0 : cardItem.side === 1 ? 1 : 2)) % gachaBtn.coverCount)] || ""
+                        sourceSize: Qt.size(48, 48)
+                        useInitialsFallback: false
+                        borderWidth: cardItem.side === 0 ? 1 : 0
+                        borderColor: Qt.rgba(1, 1, 1, 0.55)
+                    }
+                    // the cards underneath sit in the shade of the top one
+                    Rectangle {
+                        visible: cardItem.side !== 0
+                        anchors.fill: parent
+                        radius: 5
+                        color: Qt.rgba(0, 0, 0, 0.28 * (1 - gachaBtn.fan * 0.6))
+                    }
+                }
+            }
+        }
+        AppIcon {
+            visible: gachaBtn.coverCount === 0
+            anchors.verticalCenter: parent.verticalCenter
+            x: (gachaBtn.fanW - width) / 2
+            source: "../assets/icons/material/ms-casino.svg"
+            iconSize: 17
+            color: root.accentColor
+        }
+        // The lever: a slot machine's arm beside the stack, standing up with a slight lean. It
+        // twitches now and then while it waits, leans in under the pointer, and a press pulls it
+        // down toward you: the arm swings through the hub and comes out short below it (seen
+        // end-on), the knob growing as it nears, so the whole pull stays inside the notch.
+        Item {
+            id: lever
+            readonly property real hubX: gachaBtn.fanW + 9
+            readonly property real hubY: gachaBtn.height / 2 + 6
+            readonly property real armLen: 17
+            property real twitch: 0
+            readonly property real leanTarget: (gachaBtn.hovered ? 20 : 10) + twitch
+            readonly property real pullTarget: gachaBtn.fly > 0 || btnTap.pressed ? 1 : 0
+            property real lean: leanTarget
+            property real pull: 0
+            Behavior on lean { enabled: !root.liteMode; SpringAnimation { spring: 5; damping: 0.24; epsilon: 0.2 } }
+            Behavior on pull { enabled: !root.liteMode; SpringAnimation { spring: 6; damping: 0.3; epsilon: 0.005 } }
+            onLeanTargetChanged: lean = leanTarget
+            onPullTargetChanged: pull = pullTarget
+            // where the knob is along the arm: +1 straight up, about -0.45 pulled down below the hub
+            readonly property real reach: 1 - 1.45 * pull
+            readonly property real tipY: -armLen * reach
+            // the slot it swings in
+            Rectangle {
+                x: lever.hubX - 3; y: lever.hubY - 3
+                width: 6; height: 10
+                radius: 3
+                color: Qt.rgba(root.accentColor.r * 0.35, root.accentColor.g * 0.35, root.accentColor.b * 0.35, 1)
+                border.width: 1
+                border.color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.55)
+            }
+            Item {
+                x: lever.hubX; y: lever.hubY
+                width: 0; height: 0
+                rotation: lever.lean * (1 - lever.pull)
+                // the arm, light on one side like polished metal
+                Rectangle {
+                    x: -1.5
+                    y: Math.min(0, lever.tipY)
+                    width: 3
+                    height: Math.abs(lever.tipY)
+                    radius: 1.5
+                    gradient: Gradient {
+                        orientation: Gradient.Horizontal
+                        GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, 0.95) }
+                        GradientStop { position: 1.0; color: Qt.rgba(1, 1, 1, 0.5) }
+                    }
+                }
+                // the knob
+                Rectangle {
+                    readonly property real d: 12 * (1 + 0.22 * lever.pull)
+                    x: -d / 2; y: lever.tipY - d / 2
+                    width: d; height: d
+                    radius: d / 2
+                    gradient: Gradient {
+                        GradientStop { position: 0.0; color: Qt.lighter(root.accentColor, 1.6) }
+                        GradientStop { position: 1.0; color: Qt.darker(root.accentColor, 1.15) }
+                    }
+                    Rectangle {
+                        x: parent.width * 0.22; y: parent.height * 0.17
+                        width: parent.width * 0.34; height: parent.height * 0.25
+                        radius: height / 2
+                        color: Qt.rgba(1, 1, 1, 0.75)
+                    }
+                }
+            }
+            // the hub, over the arm's foot
+            Rectangle {
+                x: lever.hubX - 4; y: lever.hubY - 4
+                width: 8; height: 8; radius: 4
+                color: Qt.lighter(root.accentColor, 1.1)
+                border.width: 1
+                border.color: Qt.rgba(1, 1, 1, 0.4)
+            }
+            SequentialAnimation on twitch {
+                running: gachaBtn.visible && root.btnShown && !gachaBtn.hovered && !root.liteMode
+                loops: Animation.Infinite
+                PauseAnimation { duration: 1700 }
+                NumberAnimation { to: 22; duration: 110; easing.type: Easing.OutQuad }
+                NumberAnimation { to: 0; duration: 90; easing.type: Easing.InQuad }
+                NumberAnimation { to: 9; duration: 80; easing.type: Easing.OutQuad }
+                NumberAnimation { to: 0; duration: 80; easing.type: Easing.InQuad }
+            }
+        }
+        // under the pointer the stack never stops dealing: a new cover on top every beat
+        Timer {
+            interval: 140
+            repeat: true
+            running: gachaBtn.visible && gachaBtn.hovered && !root.liteMode && gachaBtn.coverCount > 1 && gachaBtn.fly === 0
+            onTriggered: {
+                riffleAnim.stop();
+                gachaBtn.deal = (gachaBtn.deal + 1) % gachaBtn.coverCount;
+                dealPulse.restart();
+            }
+        }
+        NumberAnimation {
+            id: dealPulse
+            target: gachaBtn; property: "riffle"
+            from: 0.45; to: 0; duration: 130; easing.type: Easing.OutQuad
+        }
+        // the riffle: the stack loosens, the top card changes, it settles
+        Timer {
+            interval: 2200
+            repeat: true
+            running: gachaBtn.visible && root.btnShown && !gachaBtn.hovered && !root.liteMode && gachaBtn.coverCount > 1
+            onTriggered: riffleAnim.restart()
+        }
+        SequentialAnimation {
+            id: riffleAnim
+            NumberAnimation { target: gachaBtn; property: "riffle"; to: 1; duration: 150; easing.type: Easing.OutQuad }
+            ScriptAction { script: gachaBtn.deal = (gachaBtn.deal + 1) % Math.max(1, gachaBtn.coverCount) }
+            NumberAnimation { target: gachaBtn; property: "riffle"; to: 0; duration: 420; easing.type: Easing.OutBack; easing.overshoot: 2 }
+        }
+        SequentialAnimation {
+            id: flyAnim
+            NumberAnimation { target: gachaBtn; property: "fly"; to: 1; duration: 240; easing.type: Easing.InCubic }
+            ScriptAction { script: root.gachaRequested() }
+        }
+        MouseArea {
+            id: btnTap
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: {
+                if (flyAnim.running) return;
+                if (root.liteMode) root.gachaRequested(); else flyAnim.restart();
+            }
+        }
+        Accessible.role: Accessible.Button
+        Accessible.name: I18n.tr("Gacha một bài hát", "Roll a random song")
     }
 
     // ---- nutsty ----

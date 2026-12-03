@@ -58,9 +58,10 @@ Rectangle {
     }
     property bool actHold: false
     onActHoldChanged: {
-        if (actHold && !idleGagShowing) actTimer.stop();
+        // the gacha invite waits while the pointer is on it; the reel ends itself
+        if (actHold && (!idleGagShowing || gachaInviting)) actTimer.stop();
         // the idle gag keeps its own timeline: leaving it does not cut it short
-        else if (activity && activity.type !== "idle") { actTimer.interval = 1600; actTimer.start(); }
+        else if (activity && (activity.type !== "idle" || gachaInviting) && activity.type !== "gacha") { actTimer.interval = 1600; actTimer.start(); }
     }
     readonly property bool actBlocked: moodOpenInNotch || searchOpen || dropBusy
     onActBlockedChanged: setAct(actBlocked ? Act.suspend(actState) : Act.advance(actState, Date.now(), false))
@@ -81,6 +82,19 @@ Rectangle {
         setAct(Act.request(actState, "idle", "idle", { gag: gag, durationMs: durationMs }, Date.now(), actBlocked));
     }
     readonly property bool idleGagShowing: activity !== null && activity.type === "idle"
+    // The song gacha (gacha_logic.js): an invite on the idle gag's stage, then the reel itself
+    signal gachaInviteAccepted()
+    signal gachaWon(var track)
+    readonly property bool gachaInviting: idleGagShowing && activity.payload.gag === "gacha"
+    readonly property bool gachaRolling: activity !== null && activity.type === "gacha"
+    // true when the invite is up (it only plays on a free notch)
+    function pushGachaInvite(line, durationMs, covers) {
+        setAct(Act.request(actState, "idle", "idle", { gag: "gacha", line: line, covers: covers || [], durationMs: durationMs }, Date.now(), actBlocked));
+        return gachaInviting;
+    }
+    function startGacha(candidates) {
+        setAct(Act.request(actState, "gacha", "gacha", { candidates: candidates, durationMs: 30000 }, Date.now(), false));
+    }
     // lifted once the notch has fully opened, and kept lifted while landings dent it
     property bool gagUnclipped: false
     onActMorphChanged: if (actMorph > 0.98 && activityRow.overflowing) gagUnclipped = true
@@ -1001,11 +1015,11 @@ Rectangle {
             liteMode: headerRoot.liteMode
             maxWidth: Math.max(220, headerRoot.width - 320)
             // the idle gag spans the whole notch so its call can slide to the notch's left edge
-            width: activity && activity.type === "idle" ? Math.max(implicitWidth, parent.width) : implicitWidth
+            width: activity && (activity.type === "idle" || activity.type === "gacha") ? Math.max(implicitWidth, parent.width) : implicitWidth
             // the next toast or track eases to its width with the notch, so the badge / cover
             // glides instead of jumping when the new words are shorter or longer
             Behavior on width {
-                enabled: activityRow.activity !== null && activityRow.activity.type !== "idle"
+                enabled: activityRow.activity !== null && activityRow.activity.type !== "idle" && activityRow.activity.type !== "gacha"
                 NumberAnimation { duration: 360; easing.type: Easing.OutCubic }
             }
             height: implicitHeight
@@ -1026,6 +1040,10 @@ Rectangle {
             onContentSwapped: headerRoot.actMorphVel += 1.6
             // a letter landing dents the notch, which springs back
             onIdleImpact: force => headerRoot.actMorphVel -= Math.min(1.2, force / 450)
+            coverOf: headerRoot.coverOf
+            onGachaRequested: headerRoot.gachaInviteAccepted()
+            onGachaWon: track => headerRoot.gachaWon(track)
+            onGachaFinished: if (headerRoot.gachaRolling) headerRoot.dismissActivity()
         }
     }
 
@@ -1237,6 +1255,23 @@ Rectangle {
         accentColor: headerRoot.accentColor
         liteMode: headerRoot.liteMode
         onClicked: headerRoot.sleepTimerClicked()
+    }
+
+    // Gacha: the reel's covers washed across the whole notch body, icon row included
+    // (in notchGlass's frame and outline, over it and under the frame's band)
+    NotchGachaWash {
+        z: -1.5
+        x: 0; y: 0
+        width: headerRoot.width
+        height: notchGlass.height
+        bodyX: notchFrame.centerContentX - 4
+        bodyWidth: notchFrame.centerContentWidth + 8
+        bodyHeight: Frame.B + Frame.H + notchFrame.centerExtraHeight
+        maskPath: visible ? Frame.centerNotchPath(Math.round(notchFrame.width), notchFrame.leftContentWidth, notchFrame.centerContentWidth,
+                                                  notchFrame.rightContentWidth, notchFrame.centerExtraHeight, notchFrame.centerBottomRadius) : ""
+        gacha: activityRow.gachaItem
+        active: headerRoot.notchMode && notchFrame.centerVisible && activityRow.activity !== null && activityRow.activity.type === "gacha"
+        liteMode: headerRoot.liteMode
     }
 
     // Drop to queue: the held song's colours inside the mouth (under the icon row)

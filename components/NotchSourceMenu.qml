@@ -26,7 +26,8 @@ Item {
 
     Grid {
         x: root.pad; y: 2
-        columns: root.cols
+        // rows only: with a top-to-bottom flow the grid works out its columns, so the two can never
+        // disagree for a frame while the width crosses the two-column breakpoint
         rowSpacing: root.gap
         columnSpacing: root.gap
         flow: Grid.TopToBottom

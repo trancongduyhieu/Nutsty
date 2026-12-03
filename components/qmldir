@@ -152,6 +152,8 @@ NotchLyricStrip 1.0 NotchLyricStrip.qml
 NotchFriendsPerch 1.0 NotchFriendsPerch.qml
 NotchPeekLayer 1.0 NotchPeekLayer.qml
 NotchIdleGag 1.0 NotchIdleGag.qml
+NotchGacha 1.0 NotchGacha.qml
+NotchGachaWash 1.0 NotchGachaWash.qml
 NotchDownloadBubble 1.0 NotchDownloadBubble.qml
 NotchSearchBar 1.0 NotchSearchBar.qml
 NotchSearchResults 1.0 NotchSearchResults.qml

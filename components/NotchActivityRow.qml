@@ -18,6 +18,11 @@ Item {
     signal activated()
     signal actionTriggered(string actionId)
     signal idleImpact(real force)
+    signal gachaRequested()          // the invite's button
+    signal gachaWon(var track)
+    signal gachaFinished()
+    property var coverOf: null
+    readonly property alias gachaItem: gacha   // its reel drives the notch's colour wash
     // a friend's peek: its button, and where the friend's face lands (TopHeaderBar flies it there)
     signal friendAction(string actionId)
     property bool friendArmed: true
@@ -32,9 +37,11 @@ Item {
 
     implicitWidth: type === "action" || type === "friend" ? Math.min(maxWidth, 400)
         : type === "idle" ? Math.min(maxWidth, idleGag.implicitWidth)
+        : type === "gacha" ? Math.min(maxWidth, gacha.implicitWidth)
         : Math.min(maxWidth, (type === "peek" ? peekRow.implicitWidth : toastRow.implicitWidth) + 24)
     implicitHeight: type === "action" ? actionCol.implicitHeight + 18
         : type === "idle" ? idleGag.implicitHeight
+        : type === "gacha" ? gacha.implicitHeight
         : type === "friend" ? friendRow.implicitHeight
         : (type === "peek" ? 46 : Math.max(40, toastRow.label.implicitHeight + 18))
     readonly property real accentLuma: 0.299 * accentColor.r + 0.587 * accentColor.g + 0.114 * accentColor.b
@@ -46,7 +53,7 @@ Item {
     // the whole row: a click dismisses a toast or peek (cards answer through their buttons only)
     MouseArea {
         anchors.fill: parent
-        enabled: root.type !== "action"
+        enabled: root.type !== "action" && root.type !== "gacha"
         cursorShape: Qt.PointingHandCursor
         onClicked: root.activated()
     }
@@ -208,7 +215,27 @@ Item {
         gagId: root.type === "idle" ? (root.payload.gag || "") : ""
         token: root.activity && root.type === "idle" ? root.activity.token : 0
         accentColor: root.accentColor
+        liteMode: root.liteMode
+        gachaLine: root.type === "idle" ? (root.payload.line || "") : ""
+        gachaCovers: root.type === "idle" ? (root.payload.covers || []) : []
         onImpact: force => root.idleImpact(force)
+        onGachaRequested: root.gachaRequested()
+    }
+
+    // a song roll (gacha_logic.js): the reel, laid out at its own size
+    NotchGacha {
+        id: gacha
+        visible: root.type === "gacha"
+        width: parent.width
+        height: implicitHeight
+        anchors.horizontalCenter: parent.horizontalCenter
+        candidates: root.type === "gacha" ? (root.payload.candidates || []) : []
+        coverOf: root.coverOf
+        liteMode: root.liteMode
+        accentColor: root.accentColor
+        token: root.activity && root.type === "gacha" ? root.activity.token : 0
+        onWon: track => root.gachaWon(track)
+        onFinished: root.gachaFinished()
     }
 
     // Action card: who / what on top, the track in the middle, buttons below

@@ -13,6 +13,7 @@ import "components/lyrics_offset_logic.js" as LyricsOffset
 import "components/equalizer_engine.js" as EqEngine
 import "components/speed_pitch_engine.js" as SpeedPitch
 import "components/notch_idle.js" as IdleGag
+import "components/gacha_logic.js" as Gacha
 import "components/friend_peek.js" as FriendPeek
 import "components/shortcuts.js" as ShortcutKeys
 
@@ -2387,6 +2388,58 @@ Scope {
             win.idlePlayed += 1;
         }
     }
+    // Song gacha (gacha_logic.js): after a while without music the center notch says "Ê" and offers
+    // a roll; the reel picks from liked songs, Home's picks and the library, and plays the winner.
+    property double gachaQuietSince: Date.now()
+    property double gachaLastInvite: 0
+    function gachaPool() {
+        var homeSongs = [];
+        (win.homeSections || []).forEach(sec => (sec && sec.items || []).forEach(it => {
+            if (it && it.videoId && !it.browseId && !it.playlistId) homeSongs.push(it);
+        }));
+        return Gacha.buildPool([win.likedTracksList, win.homeQuickPicks, homeSongs, win.allTracks],
+                               t => win.getTrackCoverUrl(t), t => PlaybackEngine.trackKeyOf(t));
+    }
+    function inviteGacha(force) {
+        if (!topHeader.notchMode) return false;
+        var lines = [I18n.tr("đang không biết chọn gì hả?", "can't decide what to play?"),
+                     I18n.tr("bí rồi thì gacha nè!", "stuck? let fate pick!")];
+        var line = lines[Math.floor(Math.random() * lines.length)];
+        if (force) topHeader.dismissActivity();
+        // covers for the button's stack, which deals through them under the pointer
+        var covers = Gacha.pickCandidates(win.gachaPool(), Math.random).map(function (t) { return win.getTrackCoverUrl(t); });
+        var shown = topHeader.pushGachaInvite(line, Gacha.INVITE_MS, covers);
+        if (shown) win.gachaLastInvite = Date.now();
+        return shown;
+    }
+    function rollGacha() {
+        var cands = Gacha.pickCandidates(win.gachaPool(), Math.random);
+        if (cands.length < 2) {
+            win.showToast(I18n.tr("Chưa đủ bài để gacha", "Not enough songs to roll yet"));
+            return;
+        }
+        topHeader.startGacha(cands);
+    }
+    function playGachaWinner(track) {
+        if (!track) return;
+        if (PlaybackEngine.isTrackOnline(track)) win.startRadioFromTrack(track);
+        else win.playTrack(track);
+    }
+    Timer {
+        id: gachaInviteTimer
+        interval: 5000
+        repeat: true
+        running: !win.isPlaying && win.visible && !win.isCoListeningActive
+        onTriggered: {
+            var now = Date.now();
+            // the cheap checks first; the pool is only gathered once the time has come
+            if (!Gacha.shouldInvite(now, win.gachaQuietSince, win.gachaLastInvite, Gacha.MIN_POOL)) return;
+            if (topHeader.activity !== null) return;
+            if (win.gachaPool().length < Gacha.MIN_POOL) return;
+            win.inviteGacha(false);
+        }
+    }
+
     // The recap plays its own snippets: the player pauses while it is open and resumes after
     // Recap: the playing track fades out over ~0.9s and pauses on entry,
     // then resumes at volume 0 and fades back to the user's level on exit.
@@ -2443,6 +2496,7 @@ Scope {
         }
     }
     onIsPlayingChanged: {
+        if (!win.isPlaying) win.gachaQuietSince = Date.now();
         bassPulseWake();
         win.triggerUserActiveBoost();
         if (win.isPlaying && win.currentTrack) {
@@ -3134,6 +3188,8 @@ Scope {
                 onUpNextClear: PlaybackEngine.removeUpNext(win, win.upNext.map(e => e.key), false)
                 onUpNextMove: (from, to) => PlaybackEngine.moveUpNext(win, from, to)
                 onUpNextShuffle: win.lastUpNextOrder = PlaybackEngine.shuffleUpNext(win)
+                onGachaInviteAccepted: win.rollGacha()
+                onGachaWon: track => win.playGachaWinner(track)
                 onUpNextUnshuffle: { if (win.lastUpNextOrder) PlaybackEngine.orderUpNext(win, win.lastUpNextOrder); win.lastUpNextOrder = null; }
                 onUpNextPlay: key => {
                     var e = win.upNext.find(x => x.key === key);
@@ -6962,6 +7018,9 @@ Scope {
             win.cancelSleepTimer();
         }
         // shows the notch's Hi-Res readout on every song (look only; playback is unchanged)
+        // the gacha: the invite right now, or a roll straight away
+        function gachaInvite() { win.inviteGacha(true); }
+        function testGacha() { win.rollGacha(); }
         function testHiRes(on: bool) {
             topHeader.hiResPreview = on;
         }
