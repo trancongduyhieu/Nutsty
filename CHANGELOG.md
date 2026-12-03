@@ -9,6 +9,12 @@ Số phiên bản có dạng `A.B.C`, ví dụ `1.2.0`:
 
 ## [Unreleased]
 
+## [3.1.2] - 2026-12-03
+
+### Fixed
+- **Cập nhật trên Windows không còn kẹt ở bản cũ**: Trước đây khi cập nhật, nếu phiên bản cũ chưa đóng xong hoàn toàn thì bộ cài có thể bỏ qua tệp chương trình chính và xóa mất bản tải về, khiến các tính năng mới như ảnh đại diện trong thông báo bị thiếu hoặc bấm mở app không lên. Giờ quá trình cập nhật đợi ứng dụng cũ thoát hẳn, thử chép lại nhiều lần hơn và giữ nguyên tệp tạm nếu còn vướng để bạn thử lại không bị hỏng app.
+- **Thông báo rõ khi mở ứng dụng bị vướng phiên bản cũ**: Nếu một phiên bản Nutsty cũ bị treo hoặc kẹt trong Windows làm app mới không mở được, Nutsty giờ hỏi đóng tiến trình cũ hoặc hiện thông báo hướng dẫn thay vì im lặng thoát ra.
+
 ## [3.1.1] - 2026-12-03
 
 ### Added

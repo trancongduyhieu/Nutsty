@@ -852,30 +852,9 @@ class NutstyBridge(QObject):
 
     @Slot()
     def quitApp(self):
-        global _nutsty_daemon_proc
         for sid in list(self._streams):
             self.stopStream(sid)
-        if _nutsty_daemon_proc is not None:
-            try:
-                _nutsty_daemon_proc.terminate()
-            except Exception:
-                pass
-        # Same as the tray's Quit: mpv runs detached, so stop it or the music outlives the app
-        try:
-            import player_daemon
-            player_daemon.handle_cli(["stop"])
-        except Exception:
-            pass
-        try:
-            from PySide6.QtCore import QCoreApplication
-            QCoreApplication.quit()
-        except Exception:
-            pass
-        def _force_exit():
-            time.sleep(0.5)
-            os._exit(0)
-        t = threading.Thread(target=_force_exit, daemon=True)
-        t.start()
+        _shutdown_and_exit_now()
 
     @Slot(str, result=str)
     def readFile(self, path: str) -> str:
@@ -1710,47 +1689,243 @@ def _detect_software_rhi() -> bool:
 
 
 _single_instance_mutex = None
+single_inst_server_ref = [None]
+_MUTEX_NAME = r"Local\Nutsty_Master_SingleInstance_Mutex_Apple"
+
+
+def _release_single_instance_resources():
+    """Close local IPC server and release/close the Win32 single-instance mutex."""
+    global _single_instance_mutex
+    srv = single_inst_server_ref[0]
+    if srv is not None:
+        try:
+            srv.close()
+        except Exception:
+            pass
+        single_inst_server_ref[0] = None
+    if sys.platform == "win32" and _single_instance_mutex:
+        try:
+            kernel32 = ctypes.windll.kernel32
+            kernel32.ReleaseMutex(_single_instance_mutex)
+        except Exception:
+            pass
+        try:
+            kernel32 = ctypes.windll.kernel32
+            kernel32.CloseHandle(_single_instance_mutex)
+        except Exception:
+            pass
+        _single_instance_mutex = None
+
+
+def _shutdown_and_exit_now():
+    """Terminate helper daemons, release tray/mutex handles, and exit without Qt/Python teardown deadlock."""
+    global _nutsty_daemon_proc
+    if _nutsty_daemon_proc is not None:
+        try:
+            _nutsty_daemon_proc.terminate()
+        except Exception:
+            pass
+    try:
+        if tray_icon_ref[0]:
+            tray_icon_ref[0].hide()
+    except Exception:
+        pass
+
+    def _stop_mpv():
+        try:
+            import player_daemon
+            player_daemon.handle_cli(["stop"])
+        except Exception:
+            pass
+
+    t = threading.Thread(target=_stop_mpv, daemon=True)
+    t.start()
+    t.join(timeout=0.8)
+    _release_single_instance_resources()
+    try:
+        sys.stdout.flush()
+        sys.stderr.flush()
+    except Exception:
+        pass
+    os._exit(0)
+
+
+def _read_ui_locale() -> str:
+    """Return 'en' or 'vi' from nutsty_settings.json (defaults to 'vi')."""
+    try:
+        settings_path = os.path.join(pc.get_config_dir(), "nutsty_settings.json")
+        if os.path.exists(settings_path):
+            with open(settings_path, "r", encoding="utf-8", errors="replace") as f:
+                data = json.load(f)
+            if isinstance(data, dict) and data.get("locale") == "en":
+                return "en"
+    except Exception:
+        pass
+    return "vi"
+
+
+def _show_win_messagebox(text: str, title: str, flags: int) -> int:
+    """Display a Win32 MessageBoxW dialog (isolated helper for testability)."""
+    if sys.platform != "win32":
+        return 0
+    try:
+        return int(ctypes.windll.user32.MessageBoxW(0, str(text), str(title), int(flags)))
+    except Exception:
+        return 0
+
+
+def _find_other_nutsty_pids(exe_name: str = "") -> list:
+    """Return [(pid, is_still_active)] for other processes sharing our executable name."""
+    if sys.platform != "win32":
+        return []
+    target_name = (exe_name or os.path.basename(sys.executable) or "Nutsty.exe").lower()
+    if target_name in ("python.exe", "pythonw.exe"):
+        target_name = "nutsty.exe"
+    my_pid = os.getpid()
+    TH32CS_SNAPPROCESS = 0x00000002
+    PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+    STILL_ACTIVE = 259
+
+    class PROCESSENTRY32W(ctypes.Structure):
+        _fields_ = [
+            ("dwSize", wintypes.DWORD),
+            ("cntUsage", wintypes.DWORD),
+            ("th32ProcessID", wintypes.DWORD),
+            ("th32DefaultHeapID", ctypes.c_size_t),
+            ("th32ModuleID", wintypes.DWORD),
+            ("cntThreads", wintypes.DWORD),
+            ("th32ParentProcessID", wintypes.DWORD),
+            ("pcPriClassBase", ctypes.c_long),
+            ("dwFlags", wintypes.DWORD),
+            ("szExeFile", wintypes.WCHAR * 260),
+        ]
+
+    kernel32 = ctypes.windll.kernel32
+    snap = kernel32.CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)
+    if snap == ctypes.c_void_p(-1).value or not snap:
+        return []
+    found = []
+    try:
+        entry = PROCESSENTRY32W()
+        entry.dwSize = ctypes.sizeof(PROCESSENTRY32W)
+        ok = kernel32.Process32FirstW(snap, ctypes.byref(entry))
+        while ok:
+            pid = int(entry.th32ProcessID)
+            if pid != my_pid and entry.szExeFile.lower() == target_name:
+                still_active = False
+                h_proc = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+                if h_proc:
+                    ec = wintypes.DWORD(0)
+                    if kernel32.GetExitCodeProcess(h_proc, ctypes.byref(ec)):
+                        still_active = (int(ec.value) == STILL_ACTIVE)
+                    kernel32.CloseHandle(h_proc)
+                found.append((pid, still_active))
+            ok = kernel32.Process32NextW(snap, ctypes.byref(entry))
+    finally:
+        kernel32.CloseHandle(snap)
+    return found
+
+
+def _terminate_pid(pid: int) -> bool:
+    """Force-terminate a hung Win32 process by PID."""
+    if sys.platform != "win32":
+        return False
+    PROCESS_TERMINATE = 0x0001
+    kernel32 = ctypes.windll.kernel32
+    h_proc = kernel32.OpenProcess(PROCESS_TERMINATE, False, int(pid))
+    if not h_proc:
+        return False
+    try:
+        return bool(kernel32.TerminateProcess(h_proc, 1))
+    finally:
+        kernel32.CloseHandle(h_proc)
+
+
+def _send_show_to_ipc(server_name: str, attempts: int = 20, delay_sec: float = 0.25) -> bool:
+    """Try sending SHOW to the primary instance's QLocalServer; return True only if written."""
+    try:
+        from PySide6.QtNetwork import QLocalSocket
+        for _ in range(attempts):
+            sock = QLocalSocket()
+            sock.connectToServer(server_name)
+            if sock.waitForConnected(200):
+                written = sock.write(b"SHOW")
+                flushed = sock.waitForBytesWritten(500)
+                sock.disconnectFromServer()
+                if written > 0 and flushed:
+                    return True
+            time.sleep(delay_sec)
+    except Exception:
+        pass
+    return False
+
 
 def _check_single_instance_or_activate(server_name="Nutsty_Single_Instance_IPC") -> bool:
     """
     Guarantees strict single-instance execution via Win32 Named Mutex + QLocalSocket IPC.
-    Returns True if this is the primary master instance, False if secondary (and activated primary).
+    Returns True if this is the primary master instance, False if secondary (or blocked).
     """
     global _single_instance_mutex
     if sys.platform != "win32":
         return True
 
-    import ctypes
     kernel32 = ctypes.windll.kernel32
     ERROR_ALREADY_EXISTS = 183
+    MB_OK = 0x00
+    MB_YESNO = 0x04
+    MB_ICONERROR = 0x10
+    MB_ICONWARNING = 0x30
+    IDYES = 6
 
-    # Named mutex scoped to user session (Local\) guarantees atomic exclusivity across processes
-    mutex_name = r"Local\Nutsty_Master_SingleInstance_Mutex_Apple"
-    _single_instance_mutex = kernel32.CreateMutexW(None, True, mutex_name)
+    _single_instance_mutex = kernel32.CreateMutexW(None, True, _MUTEX_NAME)
     last_err = kernel32.GetLastError()
+    if last_err != ERROR_ALREADY_EXISTS:
+        return True
 
-    if last_err == ERROR_ALREADY_EXISTS:
-        # A master instance is already running or starting up!
-        # Send SHOW to bring it to foreground, then exit secondary launcher immediately.
-        try:
-            from PySide6.QtNetwork import QLocalSocket
-            # Retry connection for up to 3 seconds in case master is currently loading QML
-            for _ in range(15):
-                sock = QLocalSocket()
-                sock.connectToServer(server_name)
-                if sock.waitForConnected(200):
-                    sock.write(b"SHOW")
-                    sock.waitForBytesWritten(500)
-                    sock.disconnectFromServer()
-                    break
-                import time
-                time.sleep(0.2)
-        except Exception:
-            pass
+    if _send_show_to_ipc(server_name):
+        _release_single_instance_resources()
         sys.stderr.write("Secondary Nutsty launcher detected and activated primary window. Exiting.\n")
         return False
 
-    return True
+    sys.stderr.write("Secondary Nutsty launcher: mutex exists but IPC server did not respond.\n")
+    locale = _read_ui_locale()
+    others = _find_other_nutsty_pids()
+    live_pids = [pid for pid, active in others if active]
+
+    if live_pids:
+        prompt = (
+            "An earlier Nutsty instance is not responding. Do you want to close it and relaunch Nutsty?"
+            if locale == "en"
+            else "Nutsty trước đó đang không phản hồi. Bạn có muốn đóng tiến trình cũ để mở lại Nutsty không?"
+        )
+        choice = _show_win_messagebox(prompt, "Nutsty", MB_YESNO | MB_ICONWARNING)
+        if choice != IDYES:
+            _release_single_instance_resources()
+            return False
+        for pid in live_pids:
+            _terminate_pid(pid)
+        _release_single_instance_resources()
+        for _ in range(15):
+            time.sleep(0.2)
+            _single_instance_mutex = kernel32.CreateMutexW(None, True, _MUTEX_NAME)
+            if kernel32.GetLastError() != ERROR_ALREADY_EXISTS:
+                return True
+            _release_single_instance_resources()
+    else:
+        _release_single_instance_resources()
+        time.sleep(0.5)
+        _single_instance_mutex = kernel32.CreateMutexW(None, True, _MUTEX_NAME)
+        if kernel32.GetLastError() != ERROR_ALREADY_EXISTS:
+            return True
+        _release_single_instance_resources()
+
+    err_msg = (
+        "A previous Nutsty process is stuck terminating in Windows, so Nutsty cannot start right now. Please restart your computer and try again."
+        if locale == "en"
+        else "Tiến trình Nutsty cũ vẫn đang bị kẹt trong Windows nên chưa thể mở lại lúc này. Vui lòng khởi động lại máy tính rồi mở lại Nutsty."
+    )
+    _show_win_messagebox(err_msg, "Nutsty", MB_OK | MB_ICONERROR)
+    return False
 
 def main():
     if not _check_single_instance_or_activate():
@@ -1807,6 +1982,7 @@ def main():
     single_inst_server = QLocalServer(app)
     single_inst_server.removeServer("Nutsty_Single_Instance_IPC")
     single_inst_server.listen("Nutsty_Single_Instance_IPC")
+    single_inst_server_ref[0] = single_inst_server
 
     def _on_single_inst_conn():
         s = single_inst_server.nextPendingConnection()
@@ -2043,24 +2219,7 @@ def main():
 
 
         def _quit_nutsty_completely():
-            global _nutsty_daemon_proc
-            if _nutsty_daemon_proc is not None:
-                try:
-                    _nutsty_daemon_proc.terminate()
-                except Exception:
-                    pass
-            try:
-                if tray_icon:
-                    tray_icon.hide()
-            except Exception:
-                pass
-
-            try:
-                import player_daemon
-                player_daemon.handle_cli(["stop"])
-            except Exception:
-                pass
-            os._exit(0)
+            _shutdown_and_exit_now()
 
         act_open = QAction("Mở cửa sổ chính (Open Full)", tray_menu)
         act_open.triggered.connect(_open_full_window)

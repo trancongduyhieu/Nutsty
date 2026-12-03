@@ -328,6 +328,63 @@ class _Cancelled(Exception):
     pass
 
 
+def _build_windows_update_script(staged, app_dir, exe_name, log_path):
+    """Generate apply_update.bat that waits for process exit & file unlock and preserves staged files on copy error."""
+    return f"""@echo off
+chcp 65001 >nul
+title Nutsty Updater
+cls
+echo ========================================================
+echo    Nutsty - Dang cap nhat len phien ban moi...
+echo ========================================================
+echo.
+ping 127.0.0.1 -n 2 >nul
+
+echo [*] Dang dong tien trinh cu / Terminating old processes...
+for /L %%I in (1,1,15) do (
+    taskkill /f /im "{exe_name}" >nul 2>&1
+    taskkill /f /im Nutsty.exe >nul 2>&1
+    taskkill /f /im mpv.exe >nul 2>&1
+    for %%P in (nutsty-daemon nutsty-bridge nutsty-library nutsty-tray) do taskkill /f /im %%P.exe >nul 2>&1
+    tasklist /FI "IMAGENAME eq {exe_name}" /NH 2>nul | find /I "{exe_name}" >nul
+    if errorlevel 1 goto :processes_stopped
+    ping 127.0.0.1 -n 2 >nul
+)
+echo.
+echo [!] Tien trinh {exe_name} cu chua the dong han (co the dang bi ket trong Windows).
+echo [!] Previous {exe_name} did not exit cleanly. Staged update files were preserved.
+echo [*] Vui long khoi dong lai may tinh roi chay lai tep cap nhat:
+echo     %~f0
+pause
+exit /b 1
+
+:processes_stopped
+ping 127.0.0.1 -n 2 >nul
+echo [*] Dang ghi de tep cap nhat / Applying update files...
+robocopy "{staged}" "{app_dir}" /E /IS /IT /NP /R:15 /W:1 /XF .source *.part > "{log_path}" 2>&1
+if errorlevel 8 (
+    echo.
+    echo [!] Khong the ghi de mot so tep cap nhat (tep van dang bi khoa).
+    echo [!] Failed to overwrite some update files. Staged files were preserved.
+    echo [*] Chi tiet / Log: "{log_path}"
+    echo [*] Vui long khoi dong lai may tinh roi chay lai tep cap nhat:
+    echo     %~f0
+    pause
+    exit /b 1
+)
+rd /s /q "{staged}" >nul 2>&1
+
+echo [*] Hoan tat! Dang khoi dong lai Nutsty / Launching new version...
+ping 127.0.0.1 -n 2 >nul
+if exist "{app_dir}\\{exe_name}" (
+    start "" "{app_dir}\\{exe_name}"
+) else if exist "{app_dir}\\start.bat" (
+    start "" "{app_dir}\\start.bat"
+)
+exit
+"""
+
+
 class DirectUpdateManager:
     def __init__(self):
         self._lock = threading.Lock()
@@ -722,36 +779,9 @@ fi
 
         if pc.IS_WINDOWS:
             bat_path = os.path.normpath(os.path.join(CONFIG_DIR, "updates", "apply_update.bat"))
+            log_path = os.path.normpath(os.path.join(CONFIG_DIR, "updates", "apply_update.log"))
             os.makedirs(os.path.dirname(bat_path), exist_ok=True)
-            script_content = f"""@echo off
-chcp 65001 >nul
-title Nutsty Updater
-cls
-echo ========================================================
-echo    Nutsty - Dang cap nhat len phien ban moi...
-echo ========================================================
-echo.
-ping 127.0.0.1 -n 2 >nul
-
-echo [*] Dang dong tien trinh cu / Terminating old processes...
-taskkill /f /im Nutsty.exe >nul 2>&1
-taskkill /f /im mpv.exe >nul 2>&1
-for %%P in (nutsty-daemon nutsty-bridge nutsty-library nutsty-tray) do taskkill /f /im %%P.exe >nul 2>&1
-ping 127.0.0.1 -n 2 >nul
-
-echo [*] Dang ghi de tep cap nhat / Applying update files...
-robocopy "{staged}" "{app_dir}" /E /IS /IT /NP /R:2 /W:1 /XF .source *.part >nul
-rd /s /q "{staged}" >nul 2>&1
-
-echo [*] Hoan tat! Dang khoi dong lai Nutsty / Launching new version...
-ping 127.0.0.1 -n 2 >nul
-if exist "{app_dir}\\{exe_name}" (
-    start "" "{app_dir}\\{exe_name}"
-) else if exist "{app_dir}\\start.bat" (
-    start "" "{app_dir}\\start.bat"
-)
-exit
-"""
+            script_content = _build_windows_update_script(staged, app_dir, exe_name, log_path)
             with open(bat_path, "w", encoding="utf-8") as f:
                 f.write(script_content)
 

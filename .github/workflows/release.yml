@@ -85,6 +85,7 @@ jobs:
           python scripts/test_playlist_backend.py
           python scripts/test_playlist_store.py
           python scripts/test_update_delta.py
+          python scripts/test_updater_windows.py
 
       - name: Download Standalone Windows Binaries (yt-dlp and mpv)
         shell: pwsh
