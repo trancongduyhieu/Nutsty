@@ -152,9 +152,8 @@ def check_for_updates(force=False, mock=False):
                                     atom_body = re.sub(r'<[^>]+>', '', content_elem.text).strip()
                                 
                                 assets = []
-                                if getattr(pc, "IS_WINDOWS", False):
-                                    asset_name = "Nutsty_Windows_Portable.zip"
-                                    assets.append({"name": asset_name, "browser_download_url": f"https://github.com/{repo}/releases/download/{tag}/{asset_name}"})
+                                asset_name = "Nutsty_Windows_Portable.zip" if getattr(pc, "IS_WINDOWS", False) else "Nutsty_Linux.zip"
+                                assets.append({"name": asset_name, "browser_download_url": f"https://github.com/{repo}/releases/download/{tag}/{asset_name}"})
                                 release_data = {
                                     "tag_name": tag,
                                     "name": tag,
@@ -197,22 +196,10 @@ def check_for_updates(force=False, mock=False):
     download_size = 0
     assets = release_data.get("assets", [])
     if isinstance(assets, list):
-        if pc.IS_WINDOWS:
-            for a in assets:
-                name = a.get("name", "").lower()
-                if "portable.zip" in name or ".zip" in name or ".exe" in name:
-                    download_url = a.get("browser_download_url", "")
-                    download_size = int(a.get("size") or 0)
-                    break
-        else:
-            for a in assets:
-                name = a.get("name", "").lower()
-                # Do NOT download Windows packages on Linux
-                if any(w in name for w in ["win", "windows", "portable", ".exe"]):
-                    continue
-                if "linux" in name or ".tar.gz" in name:
-                    download_url = a.get("browser_download_url", "")
-                    break
+        a = pick_asset(assets, pc.IS_WINDOWS)
+        if a:
+            download_url = a.get("browser_download_url", "")
+            download_size = int(a.get("size") or 0)
         if not download_url and assets and pc.IS_WINDOWS:
             download_url = assets[0].get("browser_download_url", "")
 
@@ -239,6 +226,35 @@ def check_for_updates(force=False, mock=False):
 
     save_cached_update(res)
     return res
+
+
+def pick_asset(assets, windows):
+    """The release file for this system. Releases carry Nutsty_Windows_Portable.zip and Nutsty_Linux.zip;
+    only a zip can be unpacked here, so a .tar.gz is never picked."""
+    other = "linux" if windows else "win"
+    zips = [a for a in assets if isinstance(a, dict) and str(a.get("name", "")).lower().endswith(".zip")
+            and other not in str(a.get("name", "")).lower()]
+    want = "windows" if windows else "linux"
+    for a in zips:
+        if want in str(a.get("name", "")).lower():
+            return a
+    # an older release named its one Windows zip differently; Linux falls back to the source archive
+    return zips[0] if windows and zips else None
+
+
+def extract_zip(zip_path, dest):
+    """extractall drops the Unix mode: put back the run bit on bin/* and run.sh."""
+    with zipfile.ZipFile(zip_path, "r") as zf:
+        zf.extractall(dest)
+        if os.name == "nt":
+            return
+        for info in zf.infolist():
+            mode = (info.external_attr >> 16) & 0o777
+            if mode & 0o111 and not info.is_dir():
+                try:
+                    os.chmod(os.path.join(dest, info.filename), mode)
+                except OSError:
+                    pass
 
 
 def source_archive_url(tag):
@@ -571,8 +587,7 @@ class DirectUpdateManager:
             self.message = "Đang giải nén bản cập nhật..."
 
         os.makedirs(staged_dest, exist_ok=True)
-        with zipfile.ZipFile(zip_dest, "r") as zf:
-            zf.extractall(staged_dest)
+        extract_zip(zip_dest, staged_dest)
         try:
             os.remove(zip_dest)
         except OSError:
