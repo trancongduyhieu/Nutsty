@@ -1362,7 +1362,7 @@ Rectangle {
             accentColor: headerRoot.accentColor
             entries: headerRoot.upNextEntries
             coverOf: headerRoot.coverOf
-            hot: NotchDrop.hot
+            hot: NotchDrop.hot || NotchDrop.swallowing
             verdictOk: NotchDrop.verdict.ok
             verdictText: NotchDrop.verdict.reason || ""
             receiptText: headerRoot.receiptText

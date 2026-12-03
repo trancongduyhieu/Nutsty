@@ -9,6 +9,9 @@ Số phiên bản có dạng `A.B.C`, ví dụ `1.2.0`:
 
 ## [Unreleased]
 
+### Fixed
+- **Kéo bài lên tai thỏ bay vào mượt hơn**: Khi thả bài hát, danh sách phát hay album lên tai thỏ, ảnh bìa bay tiếp theo đà tay kéo vào tai thỏ liền một mạch, không còn khựng lại một nhịp rồi mới bay vào. Dòng chữ trên tai thỏ cũng giữ nguyên lúc bạn thả thay vì nháy về "Kéo lên đây". Thả ra ngoài thì ảnh bìa cũng lướt về chỗ cũ theo đà như vậy.
+
 ## [3.2.0] - 2026-12-03
 
 ### Added

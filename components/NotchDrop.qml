@@ -31,7 +31,8 @@ QtObject {
 
     // set by the shell: payload -> {ok: bool, reason: string}; `ok` false refuses the drop
     property var judge: null
-    readonly property var verdict: dragging && payload && judge ? judge(payload) : ({ ok: true, reason: "" })
+    // held through the swallow too, so the notch's hint does not flip back the moment it is let go
+    readonly property var verdict: (dragging || swallowing) && payload && judge ? judge(payload) : ({ ok: true, reason: "" })
 
     readonly property bool hot: dragging && notchAvailable
                                 && Math.abs(cursorX - mouthX) < mouthHalfW + 70
