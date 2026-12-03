@@ -165,9 +165,21 @@ python3 "$DIR/backend/library.py" heal >/dev/null 2>&1 &
 # and aggressively return unused dirty memory to the OS (vital for CachyOS/Arch Linux)
 export MALLOC_CONF="background_thread:true,dirty_decay_ms:1000,muzzy_decay_ms:1000,thp:never,metadata_thp:disabled"
 
+# QML disk cache: shell.qml imports `components` as a module from this import path, so components load
+# as file:// URLs that Qt can cache (Quickshell's own qs: URLs never are). Cold start ~5.5 s -> ~3.5 s.
+export QML_IMPORT_PATH="$DIR${QML_IMPORT_PATH:+:$QML_IMPORT_PATH}"
+export QML_DISK_CACHE_PATH="${XDG_CACHE_HOME:-$HOME/.cache}/nutsty/qmlcache"
+
+# Own systemd scope for the UI: shell.qml trims it through memory.reclaim while hidden, which must not
+# touch the terminal, launcher or session that started us
+LAUNCH_PREFIX=()
+if command -v systemd-run >/dev/null 2>&1 && systemctl --user show-environment >/dev/null 2>&1; then
+    LAUNCH_PREFIX=(systemd-run --user --scope --quiet --collect --slice=app.slice -E NUTSTY_OWN_CGROUP=1 --)
+fi
+
 # Launch Nutsty with Quickshell (with kernel THP disabled to prevent memory inflation)
 echo "Launching Nutsty..."
-exec python3 -c '
+exec "${LAUNCH_PREFIX[@]}" python3 -c '
 import ctypes, os, sys
 try:
     # PR_SET_THP_DISABLE = 41

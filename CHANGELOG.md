@@ -12,6 +12,8 @@ Số phiên bản có dạng `A.B.C`, ví dụ `1.2.0`:
 ### Added
 - **Mở Nutsty gần như tức thì trên Windows**: Nutsty giờ khởi động cùng Windows và chờ sẵn, ẩn dưới khay hệ thống. Khi bạn bấm vào biểu tượng Nutsty, cửa sổ hiện ra chưa tới nửa giây thay vì phải đợi vài giây, có khi tới 10 giây sau mỗi lần cập nhật. Lúc khởi động cùng máy, Nutsty không bật cửa sổ hay trình phát nhỏ nào lên màn hình. Không muốn vậy thì tắt "Khởi động cùng Windows" trong Cài đặt.
 - **Mở Nutsty gần như tức thì trên Linux**: Bật "Khởi động cùng máy" trong Cài đặt, mục Giao diện, thì Nutsty chạy ẩn ngay từ lúc đăng nhập. Khi bấm mở, cửa sổ hiện ra trong khoảng nửa giây thay vì 5 đến 6 giây. Nếu Nutsty đang chạy nền, bấm mở lại giờ chỉ mất khoảng 0,2 giây thay vì hơn 1 giây.
+- **Mở lại sau khi tắt hẳn cũng nhanh hơn trên Linux**: Nutsty nhớ lại phần giao diện đã chuẩn bị từ lần trước, nên mở từ đầu chỉ còn khoảng 3,8 giây thay vì 5,5 giây.
+- **Chạy ẩn trên Linux tốn ít RAM hơn nhiều**: Khi cửa sổ đã ẩn khoảng nửa phút, Nutsty trả lại phần lớn bộ nhớ cho máy, từ gần 300 MB xuống khoảng 35 MB. Nhạc đang phát không bị ảnh hưởng.
 - **Có phản hồi ngay khi bấm mở**: Khi Nutsty chưa chạy sẵn, một khung nhỏ mang màu hình nền của bạn hiện lên ngay đúng chỗ cửa sổ sắp mở, kèm dòng "Đang mở Nutsty", nên bạn biết app đã nhận lệnh thay vì tưởng nó không phản hồi.
 
 ## [3.1.2] - 2026-12-03

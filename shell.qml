@@ -5,7 +5,10 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
 import QtQuick.Effects
-import "./components"
+// A module import (QML_IMPORT_PATH = app root, set by run.sh / launcher_win.py), not "./components":
+// Quickshell serves relative imports as qs: URLs, which Qt's QML disk cache never stores, so every
+// launch recompiled all components (~2 s). As file:// URLs they come from the cache.
+import components
 import "components/social_engine.js" as SocialEngine
 import "components/playback_engine.js" as PlaybackEngine
 import "components/lossless_logic.js" as LosslessLogic
@@ -163,6 +166,31 @@ Scope {
                     try { __NutstyBridge.trimMemory(); } catch(e) {}
                 }
             }
+        }
+
+        // Linux counterpart of the Windows EmptyWorkingSet trim: run.sh starts the UI in its own systemd
+        // scope (NUTSTY_OWN_CGROUP=1), so writing memory.reclaim pushes only this window's idle pages to
+        // swap/zram (~290 MB -> ~35 MB resident while hidden, ~0.2-0.9 s extra on the next open).
+        // Skipped while mpv sits in the same cgroup (restarted from here): its audio buffers must stay hot.
+        readonly property bool ownCgroup: Qt.platform.os === "linux" && Quickshell.env("NUTSTY_OWN_CGROUP") === "1"
+        Timer {
+            id: cgroupReclaimTimer
+            interval: 30000
+            repeat: true
+            // a binding, so the hidden sign-in launch (hidden from the start, no change signal) trims too
+            running: win.ownCgroup && win.inBackground
+            onTriggered: {
+                interval = 300000;  // first trim 30 s after hiding, then every 5 min while hidden
+                if (!cgroupReclaimProc.running) cgroupReclaimProc.running = true;
+            }
+            onRunningChanged: if (!running) interval = 30000
+        }
+        Process {
+            id: cgroupReclaimProc
+            command: ["sh", "-c",
+                "d=/sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup); [ -w \"$d/memory.reclaim\" ] || exit 0; "
+                + "for p in $(cat \"$d/cgroup.procs\"); do [ \"$(cat /proc/$p/comm 2>/dev/null)\" = mpv ] && exit 0; done; "
+                + "echo 1G > \"$d/memory.reclaim\" 2>/dev/null; exit 0"]
         }
 
         property var activeLyrics: (typeof ytNowPlayingView !== "undefined" && ytNowPlayingView) ? ytNowPlayingView.activeLyrics : []

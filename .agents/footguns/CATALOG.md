@@ -30,7 +30,7 @@ Mỗi dòng: `tên` — bẫy là gì — bằng chứng — triệu chứng ng�
    kiểu Cristian/NTP — `hostStampAgeSec`, test clock skew 7s — khách luôn lệch cố định vài giây
    giữa Linux và Windows.
 
-## D · Quickshell nạp nóng và môi trường chạy (2)
+## D · Quickshell nạp nóng và môi trường chạy (4)
 
 8. `no-new-inline-component-on-hot-reload` — thêm `component X:` mới vào file QML đang chạy thì
    Quickshell (noctalia-qs 0.0.12) nạp lại báo "X is not a type" và giữ bản cũ; mở mới thì chạy —
@@ -44,6 +44,15 @@ Mỗi dòng: `tên` — bẫy là gì — bằng chứng — triệu chứng ng�
    Build xong chép `dist_*\Nutsty` ra `%LOCALAPPDATA%\Programs\Nutsty`, trỏ shortcut vào đó và để
    người dùng tự mở. Test cũng vậy: `venv\Scripts\python.exe` không ghi được `%TEMP%`, nên
    `tempfile` rơi về repo và test sqlite lỗi khóa file; chạy test bằng Python hệ thống hoặc chấp nhận.
+10. `qs-urls-defeat-qml-disk-cache` — Quickshell phục vụ file của config qua URL `qs:@/qs/...`, cache
+   QML của Qt chỉ nhận file cục bộ nên mỗi lần mở biên dịch lại ~188 file (~2 s); `shell.qml` phải
+   `import components` qua `QML_IMPORT_PATH` (run.sh, launcher_win.py) — log
+   `qt.qml.diskcache.debug`: "File has to be a local file", đo 5,5 s xuống 3,8 s — mở từ đầu chậm,
+   chạy `quickshell -p shell.qml` trực tiếp thì lỗi "module components is not installed".
+11. `reclaim-only-own-cgroup` — `memory.reclaim` tác động cả cgroup, nên UI phải chạy trong scope
+   riêng (`systemd-run --scope`, `NUTSTY_OWN_CGROUP=1`) và bỏ qua khi mpv nằm chung — `cgroupReclaimTimer`
+   trong `shell.qml`, đo 293 MB xuống 34 MB khi ẩn — nếu sai: đẩy cả terminal/launcher ra zram,
+   hoặc nhạc giật khi cửa sổ ẩn.
 
 ## C · Kiểm thử và chứng minh (1)
 
