@@ -19,6 +19,7 @@ Số phiên bản có dạng `A.B.C`, ví dụ `1.2.0`:
 - **Tự chọn lúc nào muốn gacha**: Trong Cài đặt, mục Giao diện có thêm "Gacha bài hát" với ba lựa chọn. "Thỉnh thoảng" (mặc định) giữ như cũ: nhạc dừng một lúc thì tai thỏ rủ quay bài. "Luôn sẵn" thì bất cứ lúc nào bạn để chuột lên tai thỏ một chút là cần gạt hiện ra ngay, gạt là quay. "Tắt" thì tai thỏ không rủ nữa.
 - **Hẹn giờ ngủ tách ra cạnh tai thỏ**: Khi đặt hẹn giờ ngủ, một viên nhỏ nảy ra từ bên trái tai thỏ, hiện biểu tượng mặt trăng và thời gian còn lại theo màu ảnh bìa. Ở phút cuối, viên thở chậm như sắp ngủ, tai thỏ tối và hẹp lại một chút. Bấm vào để mở phần hẹn giờ. Hết giờ thì viên thu lại vào tai thỏ.
 - **Nhãn Hi-Res trên tai thỏ**: Khi bài đang phát lossless từ Tidal, tai thỏ hiện chữ HI-RES (hoặc LOSSLESS với chất lượng CD), hiện dần lên lúc bài bắt đầu. Rê chuột lên để xem đầy đủ chất lượng.
+- **Thông báo từ bạn bè khi bạn đang làm việc khác**: Khi cửa sổ Nutsty đang ẩn hay bạn đang dùng ứng dụng khác, tin nhắn lúc nghe cùng, lời mời kết bạn, lời mời nghe cùng và bài được bạn bè gợi ý sẽ hiện thành thông báo của máy, kèm ảnh đại diện của người gửi. Bấm vào thông báo là Nutsty mở lên ngay. Khi bạn đang ở trong Nutsty thì không có thông báo nào làm phiền. Có cả trên Linux và Windows.
 - **Bài tiếp theo hiện lên êm hơn**: Khi chuẩn bị sang bài kế, ảnh bìa rơi nhẹ xuống và chữ trượt vào chậm rãi hơn. Biểu tượng sóng âm cạnh tên bài giờ nhảy theo như đồng hồ đo âm lượng (đứng yên khi bật Chế độ nhẹ).
 
 ### Fixed
