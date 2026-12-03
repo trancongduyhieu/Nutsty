@@ -338,6 +338,8 @@ Scope {
     property string lastMpvPathKey: ""      // track that lastMpvPath belongs to
     property string staleStatusPath: ""     // previous song's mpv path, ignored until mpv opens the new one
     property string streamRecoverKey: ""    // song whose mid-song stream drop was already sent to the backend
+    property string loadFailKey: ""         // play that never opened and was already skipped (skipUnplayable)
+    property int loadFailStreak: 0          // songs skipped in a row for not opening
     property string autoAdvanceTrackKey: "" // song the queue moved on to by itself (track_change carries `auto`)
     property var shuffleNextPick: null
     // AutoMix transition card state (Now Playing): the upcoming blend and the one in progress
@@ -3278,6 +3280,9 @@ Scope {
                 activeLyrics: win.activeLyrics
                 lyricsTime: win.lyricsTime
                 songLength: win.totalDuration
+                lyricsTitle: win.currentTrack ? (win.currentTrack.title || win.currentTrack.name || "") : ""
+                lyricsLoading: (typeof ytNowPlayingView !== "undefined" && ytNowPlayingView) ? ytNowPlayingView.isLoadingLyrics : false
+                lyricsLive: !win.inBackground
                 // the Lyrics tab already shows them
                 lyricStripEnabled: win.notchLyricsEnabled && !(win.isMochySidePanelOpen && win.mochyActiveTab === "lyrics")
                 liteMode: win.liteMode
@@ -3917,6 +3922,7 @@ Scope {
                     currentTrack: win.currentTrack
                     currentTracks: win.currentTracks
                     currentTime: win.currentTime
+                    lyricsOffsetMs: win.lyricsOffsetMs
                     syncTime: win.lastSyncTime
                     syncStamp: win.lastSyncTimestamp
                     totalDuration: win.totalDuration

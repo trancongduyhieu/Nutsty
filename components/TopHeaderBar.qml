@@ -186,14 +186,25 @@ Rectangle {
     }
     // Lyric strip: with timed lyrics the center notch hangs one line deeper and sings along
     // (NotchLyricStrip). It steps aside for anything else the notch shows (an activity, the mood
-    // island, search) and for Now Playing, which has its own lyrics.
+    // island, search, a drop and its receipt) and for Now Playing, which has its own lyrics.
     property var activeLyrics: []
     property real lyricsTime: 0
     property real songLength: 0
     property bool lyricStripEnabled: false
+    // the playing song's title, shown where there is no line; lyricsLoading while a song's lyrics
+    // are on their way; lyricsLive false while the window can't be seen
+    property string lyricsTitle: ""
+    property bool lyricsLoading: false
+    property bool lyricsLive: true
     readonly property bool lyricsTimed: NL.isTimed(activeLyrics)
-    readonly property bool lyrShown: notchMode && lyricStripEnabled && lyricsTimed && !isNowPlayingOpen
-                                     && !activity && !moodOpenInNotch && !searchOpen
+    // a song change empties the lyrics while the next ones load: a strip that was up stays up with
+    // the new title instead of folding away and back, and folds only if the new song has none
+    property bool lyrCarry: false
+    onLyricsTimedChanged: if (lyricsTimed) lyrCarry = true
+    onLyricsLoadingChanged: if (!lyricsLoading && !lyricsTimed) lyrCarry = false
+    readonly property bool lyrShown: notchMode && lyricStripEnabled && (lyricsTimed || (lyricsLoading && lyrCarry))
+                                     && !isNowPlayingOpen && !activity && !moodOpenInNotch && !searchOpen
+                                     && !dropBusy  // a card dragged in, its receipt or the up-next list
     readonly property real lyrStripH: 26
     // the slot is the notch's own row width (the icons): the notch only grows down, and a line
     // longer than the row scrolls
@@ -228,9 +239,10 @@ Rectangle {
         slots: headerRoot.bassSlots
         playhead: headerRoot.bassPlayhead
         playheadStampMs: headerRoot.bassPlayheadStampMs
-        // rests while the notch is open or Lite mode is on (no per-frame effects there)
+        // rests while the notch is open or Lite mode is on (no per-frame effects there); the lyric
+        // strip is a resting state, not an opened notch, so it keeps breathing under the line
         active: headerRoot.notchBassEnabled && headerRoot.bassPlaying && headerRoot.notchMode && notchFrame.centerVisible
-                && !headerRoot.liteMode && headerRoot.islandMorph < 0.01
+                && !headerRoot.liteMode && headerRoot.openMorph < 0.01
     }
     // ...and the hats glint along its lower edge (drawn over the frame, under the buttons)
     NotchTrebleGlint {
@@ -275,7 +287,9 @@ Rectangle {
     // the activity row's size drives the notch while it is up (activityRow measures its content)
     readonly property real actRowH: activityRow.implicitHeight
     // how open the center notch is, whoever opened it: glass, smoke and corner radius follow this
-    readonly property real islandMorph: Math.max(moodMorph, actMorph, resMorph, menuMorph, lyrMorph, chatMorph, dropOpen, upMorph)
+    readonly property real islandMorph: Math.max(openMorph, lyrMorph)
+    // the notch opened for something (everything but the lyric strip)
+    readonly property real openMorph: Math.max(moodMorph, actMorph, resMorph, menuMorph, chatMorph, dropOpen, upMorph)
 
     // --- Sleep timer (#15) and Hi-Res badge (#16) in the notch row --------------------------
     property bool sleepActive: false
@@ -1083,8 +1097,9 @@ Rectangle {
     Item {
         id: lyricClip
         visible: headerRoot.notchMode && notchFrame.centerVisible && headerRoot.lyrMorph > 0.01 && height > 0.5
-        width: Math.max(0, notchFrame.centerContentWidth - 16)
-        height: Math.max(0, Math.min(headerRoot.lyrStripH, notchFrame.centerExtraHeight - 2))
+        // without the bass burst, so the slot (and a long line's scroll) holds still on every kick
+        width: Math.max(0, notchFrame.centerContentWidth - 24 * notchBass.swell - 16)
+        height: Math.max(0, Math.min(headerRoot.lyrStripH, notchFrame.centerExtraHeight - notchBass.depth - 2))
         x: Math.round(notchFrame.centerMid - width / 2)
         y: notchFrame.band + notchFrame.contentHeight + 1
         z: 11
@@ -1098,6 +1113,8 @@ Rectangle {
             lines: headerRoot.lyricsTimed ? headerRoot.activeLyrics : []
             time: headerRoot.lyricsTime
             songEnd: headerRoot.songLength
+            title: headerRoot.lyricsTitle
+            live: headerRoot.lyricsLive
         }
     }
 
@@ -1325,16 +1342,39 @@ Rectangle {
             asynchronous: true
             visible: false
         }
-        Rectangle { id: dropTasteMask; anchors.fill: parent; radius: notchFrame.centerBottomRadius; visible: false; layer.enabled: true }
+        // the notch's own outline in this box's frame (as NotchGachaWash): a rounded box let the
+        // flared top and the box's corners show the cover past the notch
+        Item {
+            id: dropTasteMask
+            anchors.fill: parent
+            visible: false
+            layer.enabled: true    // on from the start: a MultiEffect built before its source has a layer never picks it up
+            Shape {
+                x: -dropTaste.x
+                width: headerRoot.width; height: dropTaste.height
+                preferredRendererType: Shape.CurveRenderer
+                ShapePath {
+                    fillColor: "white"
+                    strokeWidth: -1
+                    PathSvg { path: dropTaste.visible ? Frame.centerNotchPath(Math.round(notchFrame.width), notchFrame.leftContentWidth, notchFrame.centerContentWidth,
+                                                                               notchFrame.rightContentWidth, notchFrame.centerExtraHeight, notchFrame.centerBottomRadius) : "" }
+                }
+            }
+        }
         MultiEffect {
             anchors.fill: parent
             source: dropTasteImg
             visible: dropTasteImg.status === Image.Ready
+            // no padding: the blur stays inside the box, and the mask cuts it to the notch
+            autoPaddingEnabled: false
             blurEnabled: true; blur: 1.0; blurMax: 40
             saturation: 0.35
             brightness: -0.28
             maskEnabled: true
             maskSource: dropTasteMask
+            // the edge's own coverage, as notchGlass does it (min 0 shows the whole box)
+            maskThresholdMin: 0.5
+            maskSpreadAtMin: 1.0
         }
     }
 

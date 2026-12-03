@@ -20,6 +20,12 @@ function formatBadge(ms) {
     return sign + (v / 1000).toFixed(Math.abs(v) % 100 === 0 ? 1 : 2) + "s";
 }
 
+// The badge's amount without a sign ("2.1s", "0.25s"): the badge says early or late in words,
+// since "+2.1s" reads as "2.1 s ahead" to many people
+function formatAmount(ms) {
+    return formatBadge(Math.abs(clampMs(ms))).replace(/^\+/, "");
+}
+
 // Stable key for a song: the YouTube id when there is one, else title|artist
 function trackKey(track) {
     if (!track) return "";

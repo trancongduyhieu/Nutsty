@@ -16,9 +16,17 @@ Số phiên bản có dạng `A.B.C`, ví dụ `1.2.0`:
 - **Thẻ "Thói quen nghe"**: Số ngày có nghe trên số ngày đã qua, trung bình mỗi ngày nghe bao lâu, chuỗi ngày liên tiếp dài nhất, lần nghe liền mạch dài nhất kèm lúc bắt đầu, và ngày bạn nghe nhiều nhất.
 
 ### Changed
+- **Chỉnh độ lệch lời bài hát dễ hiểu hơn**: Ô độ lệch cạnh lời bài hát giờ ghi "Trễ 2.1s" hoặc "Sớm 2.1s" thay vì "+2.1s" hay "-2.1s", nên nhìn là biết lời đang chạy chậm hay nhanh hơn nhạc. Nút + giờ đưa lời lên sớm hơn, nút - lùi lời lại muộn hơn, các con số trong bảng tinh chỉnh cũng theo cách này. Độ lệch bạn đã chỉnh cho từng bài vẫn giữ nguyên.
+- **Lời bài hát trên tai thỏ hiện tên bài lúc chưa có lời**: Trước dòng lời đầu tiên và trong những đoạn nhạc dạo dài, tai thỏ hiện tên bài hát thay cho ba dấu chấm. Khi chuyển bài, tai thỏ đổi ngay sang tên bài mới trong lúc chờ tải lời, không còn thu lại rồi bung ra. Nếu bài mới không có lời thì tai thỏ mới thu lại.
+- **Tai thỏ nghỉ khi cửa sổ ẩn**: Khi Nutsty chạy ẩn, dòng lời trên tai thỏ đứng yên và chữ dài thôi cuộn ngang, đến khi mở lại cửa sổ mới chạy tiếp theo bài hát.
 - **Tên dài trên trang Thống kê không bị cắt nữa**: Tên bài, tên nghệ sĩ và thể loại dài giờ xuống dòng cho đủ thay vì bị cắt bằng dấu "...".
 
 ### Fixed
+- **Bài không phát được thì tự chuyển sang bài tiếp theo**: Gặp bài YouTube đã bị gỡ hoặc không mở được, Nutsty báo "Không phát được bài này" rồi chuyển sang bài kế sau khoảng 10 giây, thay vì đứng im mãi ở bài đó. Nếu nhiều bài liền nhau đều không mở được thì Nutsty dừng lại sau 3 bài, không chuyển bài vòng vòng. Khi đang Nghe Cùng với tư cách khách, Nutsty chờ chủ phòng chuyển bài.
+- **Chỉnh độ lệch lời bài hát có tác dụng cả ở panel Mochy**: Nút chỉnh lời sớm hay muộn giờ áp dụng cho cả tab Lời bài hát ở panel bên cạnh, giống trang Now Playing, lời trên tai thỏ và lời trên desktop.
+- **Lời bài hát không còn đè lên tai thỏ khi kéo bài vào**: Lúc kéo bài hát hay danh sách phát lên tai thỏ, và lúc tai thỏ báo "Đã thêm vào Sắp phát" kèm nút Hoàn tác, dòng lời tạm ẩn đi thay vì chồng chữ lên thông báo.
+- **Màu ảnh bìa không còn tràn ra ngoài tai thỏ khi kéo bài vào**: Lúc kéo bài hát hay danh sách phát lên tai thỏ, màu ảnh bìa nhuộm bên trong giờ nằm gọn trong đúng hình tai thỏ, không còn loang thành một khối vuông ra ngoài mép.
+- **Tai thỏ vẫn nhún theo nhịp khi bật lời bài hát**: Trước đây bật lời bài hát dưới tai thỏ thì tai thỏ đứng im, không còn nhún theo tiếng trống và lóe sáng theo nhịp. Giờ hiệu ứng vẫn chạy bên dưới dòng lời, còn dòng lời đứng yên không rung theo.
 - **Kéo bài lên tai thỏ bay vào mượt hơn**: Khi thả bài hát, danh sách phát hay album lên tai thỏ, ảnh bìa bay tiếp theo đà tay kéo vào tai thỏ liền một mạch, không còn khựng lại một nhịp rồi mới bay vào. Dòng chữ trên tai thỏ cũng giữ nguyên lúc bạn thả thay vì nháy về "Kéo lên đây". Thả ra ngoài thì ảnh bìa cũng lướt về chỗ cũ theo đà như vậy.
 - **Danh sách Sắp phát không tự đóng khi đang giữ một bài**: Giữ chuột vào một bài trong tai thỏ để kéo lên kéo xuống đổi thứ tự, danh sách không còn tự thu lại sau khoảng một giây. Danh sách chỉ tự đóng khi bạn đã thả chuột và rời khỏi nó.
 

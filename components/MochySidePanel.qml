@@ -6,12 +6,17 @@ import QtQuick.Shapes
 import Quickshell
 import "."
 import "cover_art.js" as CoverArt
+import "lyrics_offset_logic.js" as LyricsOffset
 
 Item {
     id: root
 
     property var currentTrack: null
     property real currentTime: 0.0
+    // this song's lyrics offset (ms, + = later), as Now Playing, the notch and desktop lyrics use it
+    property int lyricsOffsetMs: 0
+    // the clock the lyrics follow: the song's position moved by the offset
+    readonly property real lyricNow: LyricsOffset.lyricTime(currentTime, lyricsOffsetMs)
     property real totalDuration: 0.0
     property bool isPlaying: false
     property bool isLiked: false
@@ -658,10 +663,10 @@ Item {
     }
 
     function advanceClock() {
-        var target = root.currentTime;
+        var target = root.lyricNow;
         // Extrapolate from mpv's last reported position every frame, not the 25 fps UI clock
         if (root.isPlaying && root.syncStamp > 0) {
-            target = root.syncTime + Math.max(0.0, (Date.now() - root.syncStamp) / 1000.0);
+            target = LyricsOffset.lyricTime(root.syncTime + Math.max(0.0, (Date.now() - root.syncStamp) / 1000.0), root.lyricsOffsetMs);
         }
         // Monotonic while playing; small corrections are absorbed, only a real seek moves it back
         if (target > root.animClock || root.animClock - target > 0.3) root.animClock = target;
@@ -688,7 +693,7 @@ Item {
             isInterlude = false;
             return;
         }
-        var pos = root.currentTime;
+        var pos = root.lyricNow;
         var idx = -1;
         for (var i = 0; i < activeLyrics.length; ++i) {
             if (lineStartOf(activeLyrics[i]) <= pos) idx = i;
@@ -698,14 +703,15 @@ Item {
         isInterlude = visibleLinesModel.count === 0;
     }
 
-    onCurrentTimeChanged: {
-        var jumped = Math.abs(root.currentTime - root.animClock) > 1.0;
-        root.clockSample = root.currentTime;
+    // a new offset moves the clock like a seek does
+    onLyricNowChanged: {
+        var jumped = Math.abs(root.lyricNow - root.animClock) > 1.0;
+        root.clockSample = root.lyricNow;
         root.clockStamp = Date.now();
         if (!root.isPanelRenderable) return;
         if (jumped) {
             // Seek: start the clock fresh; lines that land now animate in from their birth
-            root.animClock = root.currentTime;
+            root.animClock = root.lyricNow;
             visibleLinesModel.clear();
         }
         advanceClock();
@@ -724,7 +730,7 @@ Item {
     readonly property bool fxOn: root.visible && root.opacity > 0.01 && !root.liteMode
     onIsPanelRenderableChanged: {
         if (isPanelRenderable) {
-            root.animClock = root.currentTime;
+            root.animClock = root.lyricNow;
             visibleLinesModel.clear();
             advanceClock();
             updateLyricState();

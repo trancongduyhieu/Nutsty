@@ -1341,6 +1341,32 @@ function recoverMidSongDrop(win, s) {
     return true;
 }
 
+// A song that never opened (YouTube "Video unavailable", a dead link): mpv gave up and sits idle.
+// Move on as Next would, once per play, and stop after a few in a row so a queue of dead songs
+// doesn't spin. A Listen Along guest waits for the host instead.
+var MAX_UNPLAYABLE_SKIPS = 3;
+function skipUnplayable(win) {
+    if (isListenAlongGuest(win)) return false;
+    var key = trackKeyOf(win.currentTrack) + "@" + (win.trackChangeTimestamp || 0);
+    if (win.loadFailKey === key) return false;
+    win.loadFailKey = key;
+    var streak = win.loadFailStreak || 0;
+    if (streak >= MAX_UNPLAYABLE_SKIPS) {
+        win.loadFailStreak = 0;
+        return false;
+    }
+    win.loadFailStreak = streak + 1;
+    win.showToast(I18n.tr("Không phát được bài này, chuyển sang bài tiếp theo", "This song can't be played, skipping to the next one"));
+    playNext(win, false);
+    return true;
+}
+
+// mpv holds nothing and the backend stopped calling it loading: the load failed. The backend says
+// "loading" for up to 8 s after the request and drops it once mpv sits idle 6 s, so 10 s is past both.
+function loadFailed(win, s, elapsed) {
+    return elapsed > 10000 && !s.is_loading && !s.is_playing && !s.is_paused && !s.path && !s.filename;
+}
+
 function handlePlayerStatus(win, data, listenAlongSeekSafetyTimer, sessionFileView) {
     try {
         var s = JSON.parse(data);
@@ -1356,7 +1382,7 @@ function handlePlayerStatus(win, data, listenAlongSeekSafetyTimer, sessionFileVi
                 // Still the previous song: only the "new song never opened" timeout applies
                 if (win.isLoadingAudio && Date.now() - win.trackChangeTimestamp > 25000) {
                     win.isLoadingAudio = false;
-                    win.isPlaying = false;
+                    if (!skipUnplayable(win)) win.isPlaying = false;
                 }
                 return;
             }
@@ -1378,9 +1404,9 @@ function handlePlayerStatus(win, data, listenAlongSeekSafetyTimer, sessionFileVi
         }
 
         if (win.isLoadingAudio) {
-            if (elapsed > 25000) {
+            if (elapsed > 25000 || loadFailed(win, s, elapsed)) {
                 win.isLoadingAudio = false;
-                win.isPlaying = false;
+                if (!skipUnplayable(win)) win.isPlaying = false;
                 return;
             }
             var hasStarted = Boolean((s.is_playing && (s.time_pos > 0.05 || !s.is_loading)) || (s.time_pos && s.time_pos > 0.3));
@@ -1390,6 +1416,7 @@ function handlePlayerStatus(win, data, listenAlongSeekSafetyTimer, sessionFileVi
                 return;
             }
             win.isLoadingAudio = false;
+            win.loadFailStreak = 0;
             win.postLoadGraceTimestamp = Date.now();
             win.isPlaying = true;
             win.currentTime = s.time_pos || 0.0;

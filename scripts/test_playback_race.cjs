@@ -111,12 +111,57 @@ console.log("going back to the song mpv still holds is not blocked...");
     assert.strictEqual(w.isLoadingAudio, false);
 }
 
-console.log("a song that never opens still times out...");
+console.log("a song that never opens times out and moves on to the next...");
 {
     const w = makeWin(30);
     skipTo(w, B);
     NOW += 26000; PE.handlePlayerStatus(w, status(PATH_A, 30, false, 260), null, null);
+    assert.strictEqual(w.currentTrack, C);
+    assert.strictEqual(w.loadFailStreak, 1);
+}
+
+// mpv after a failed load ("Video unavailable"): idle, nothing loaded, the backend no longer loading
+const idle = JSON.stringify({ is_playing: false, is_paused: false, time_pos: 0, duration: 0, filename: "", path: "",
+    is_loading: false });
+console.log("a song mpv failed to open is skipped once mpv sits idle...");
+{
+    const w = makeWin(30);
+    skipTo(w, B);
+    NOW += 4000; PE.handlePlayerStatus(w, idle, null, null);
+    assert.strictEqual(w.currentTrack, B);          // still within the backend's loading window
+    NOW += 7000; PE.handlePlayerStatus(w, idle, null, null);
+    assert.strictEqual(w.currentTrack, C);
+    // it opens: the streak starts over
+    NOW += 170; w.rapidNavDebounceTimer.running = false;
+    PE.playOnlineTrack(w, C, false, null, null, null);
+    NOW += 900; PE.handlePlayerStatus(w, status(PATH_B, 0.6, true, 180), null, null);
     assert.strictEqual(w.isLoadingAudio, false);
+    assert.strictEqual(w.loadFailStreak, 0);
+}
+
+console.log("a run of songs that never open stops after a few instead of spinning...");
+{
+    const w = makeWin(30);
+    w.repeatMode = "all";
+    let skips = 0;
+    for (let i = 0; i < 5; i++) {
+        const before = w.currentTrack;
+        skipTo(w, w.currentTrack === A ? B : (w.currentTrack === B ? C : A));
+        NOW += 11000; PE.handlePlayerStatus(w, idle, null, null);
+        if (w.currentTrack !== before && w.isPlaying) skips++;
+        if (!w.isPlaying) break;
+    }
+    assert.strictEqual(w.isPlaying, false);
+    assert.ok(skips <= 4, "stopped after " + skips);
+}
+
+console.log("a Listen Along guest waits for the host instead of skipping...");
+{
+    const w = makeWin(30);
+    skipTo(w, B);
+    w.listeningAlongFriend = { email: "host@x" };
+    NOW += 11000; PE.handlePlayerStatus(w, idle, null, null);
+    assert.strictEqual(w.currentTrack, B);
     assert.strictEqual(w.isPlaying, false);
 }
 

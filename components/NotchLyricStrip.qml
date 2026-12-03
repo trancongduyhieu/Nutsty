@@ -7,19 +7,28 @@ import "notch_lyrics.js" as NL
 // strip). A fixed slot: the line sits centered, and one too long for it scrolls left on a loop
 // (Compose basicMarquee: waits 1.2 s, 30 px/s, the copy a third of the slot behind). Words light
 // up as they are sung, the light travelling inside a word. On a new line the old one rises away as
-// the new one rises in. Three dots before the first line and in long gaps.
+// the new one rises in. The song's title before the first line, in long gaps and while a new
+// song's lyrics load (three dots only when there is no title).
 Item {
     id: root
     property var lines: []
     property real time: 0
     property real songEnd: 0
+    property string title: ""
+    // false while nobody can see the window: the strip holds its line instead of following time
+    property bool live: true
     property color litColor: "#ffffff"
     readonly property color unsungColor: Qt.rgba(1, 1, 1, 0.45)
-    readonly property int lineIndex: NL.lineIndexAt(lines, time, songEnd)
+    // read time only while live, so a hidden window doesn't re-pick the line on every tick
+    property real heldTime: 0
+    onLiveChanged: if (!live) heldTime = time
+    readonly property real at: live ? time : heldTime
+    readonly property int lineIndex: NL.lineIndexAt(lines, at, songEnd)
     clip: true
 
     onLineIndexChanged: change()
     onLinesChanged: change()
+    onTitleChanged: if (lineIndex < 0) change()
     Component.onCompleted: change()
 
     // whatever showed becomes the outgoing strip and rises away
@@ -29,9 +38,11 @@ Item {
         var line = idx >= 0 && lines ? lines[idx] : null;
         var words = line ? NL.wordsOf(line, NL.nextStart(lines, idx, songEnd)) : [];
         var cur = flip ? b : a, nxt = flip ? a : b;
-        if (cur.lineKey === idx + "|" + (line ? line.text : "")) return;
+        // the same line (or the same title) again posts nothing
+        var key = line ? idx + "|" + line.text : "title|" + title;
+        if (cur.lineKey === key) return;
         flip = !flip;
-        nxt.load(idx + "|" + (line ? line.text : ""), words, idx < 0);
+        nxt.load(key, words, idx < 0 ? title : "");
         cur.leaving = true;
         nxt.leaving = false;
         changeAnim.restart();
@@ -48,6 +59,7 @@ Item {
         property string lineKey: ""
         property var words: []
         property bool dots: false
+        property string titleText: ""
         property bool leaving: true
         width: root.width
         height: root.height
@@ -55,11 +67,13 @@ Item {
         y: leaving ? -root.travel * root.t : root.travel * (1 - root.t)
         opacity: leaving ? 1 - root.t : root.t
 
-        function load(key, w, d) {
+        // w: the line's words; t: the title to show instead (no line), or "" with words
+        function load(key, w, t) {
             marquee.stop();
             scrollX = 0;
             lineKey = key;
-            dots = d;
+            titleText = t;
+            dots = w.length === 0 && !t;
             words = w;
             line.measure();
             if (overflows) marquee.restart();
@@ -74,6 +88,7 @@ Item {
         SequentialAnimation {
             id: marquee
             loops: Animation.Infinite
+            paused: running && !root.live
             PauseAnimation { duration: 1200 }
             NumberAnimation { target: st; property: "scrollX"; from: 0; to: st.period; duration: st.period / 30 * 1000 }
             ScriptAction { script: st.scrollX = 0 }
@@ -116,6 +131,19 @@ Item {
             }
         }
 
+        Text {
+            visible: st.titleText !== ""
+            anchors.fill: parent
+            text: st.titleText
+            color: root.unsungColor
+            font.family: Theme.fontFamily
+            font.pixelSize: 13
+            font.weight: Font.Medium
+            elide: Text.ElideRight
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+        }
+
         Row {
             visible: st.dots
             anchors.centerIn: parent
@@ -148,7 +176,7 @@ Item {
             }
             xs = out;
         }
-        readonly property real sweepX: NL.sweepAt(words, xs, root.time, implicitWidth)
+        readonly property real sweepX: NL.sweepAt(words, xs, root.at, implicitWidth)
         FontMetrics { id: probe; font: dim.font }
         Text {
             id: dim

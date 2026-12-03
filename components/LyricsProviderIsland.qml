@@ -292,8 +292,9 @@ RowLayout {
         visible: root.synced
         icon: "../assets/icons/material/ms-remove.svg"
         iconSize: 13
-        tip: I18n.tr("Lời sớm hơn (-0,1 giây)", "Earlier (-0.1s)")
-        onClicked: root.offsetRequested(root.offsetMs - 100)
+        // the buttons speak as .lrc does (+ = lyrics earlier); offsetMs keeps + = later underneath
+        tip: I18n.tr("Lời muộn hơn (-0,1 giây)", "Later (-0.1s)")
+        onClicked: root.offsetRequested(root.offsetMs + 100)
     }
 
     // Offset badge: opens the fine-tune panel
@@ -321,9 +322,13 @@ RowLayout {
             }
             Text {
                 anchors.verticalCenter: parent.verticalCenter
-                text: LyricsOffset.formatBadge(root.offsetMs)
+                // in words ("Trễ 2.1s" / "Sớm 2.1s"): a bare "+2.1s" was read as lyrics 2.1 s ahead
+                readonly property string amount: LyricsOffset.formatAmount(root.offsetMs)
+                text: root.offsetMs > 0 ? I18n.tr("Trễ " + amount, amount + " late")
+                    : root.offsetMs < 0 ? I18n.tr("Sớm " + amount, amount + " early")
+                    : amount
                 color: root.offsetMs !== 0 ? "#ffffff" : Qt.rgba(1, 1, 1, 0.8)
-                font.family: "monospace"
+                font.family: Theme.fontFamily
                 font.pixelSize: 12
                 font.weight: root.offsetMs !== 0 ? Font.DemiBold : Font.Medium
             }
@@ -348,7 +353,7 @@ RowLayout {
         visible: root.synced
         icon: "../assets/icons/material/ms-add.svg"
         iconSize: 13
-        tip: I18n.tr("Lời muộn hơn (+0,1 giây)", "Later (+0.1s)")
-        onClicked: root.offsetRequested(root.offsetMs + 100)
+        tip: I18n.tr("Lời sớm hơn (+0,1 giây)", "Earlier (+0.1s)")
+        onClicked: root.offsetRequested(root.offsetMs - 100)
     }
 }

@@ -5,7 +5,9 @@ import "."
 import "lyrics_offset_logic.js" as LyricsOffset
 
 // Fine-tune panel for the song's lyrics offset (liner's offset popover): a typed value in ms or s,
-// - / + steps, and quick jumps from -1 s to +1 s. Negative shows lyrics earlier, positive later.
+// - / + steps, and quick jumps from -1 s to +1 s. The numbers here speak as .lrc's [offset:] does
+// (+ = lyrics earlier, the way people read "+2s"); offsetMs underneath keeps + = later, so every
+// value shown or typed is its negative.
 Popup {
     id: root
     property int offsetMs: 0
@@ -27,12 +29,15 @@ Popup {
         border.color: Qt.rgba(1, 1, 1, 0.10)
     }
 
-    function shown(ms) { return root.unit === "ms" ? String(ms) : String(ms / 1000); }
+    function shown(ms) { var v = -ms; return root.unit === "ms" ? String(v) : String(v / 1000); }
     function applyTyped(text) {
         var v = parseFloat(String(text).replace(",", "."));
         if (isNaN(v)) return;
-        root.offsetRequested(LyricsOffset.clampMs(root.unit === "ms" ? v : v * 1000));
+        root.offsetRequested(LyricsOffset.clampMs(-(root.unit === "ms" ? v : v * 1000)));
     }
+    // a step the way the panel shows it (+ = earlier)
+    function nudge(shownDeltaMs) { root.offsetRequested(LyricsOffset.clampMs(root.offsetMs - shownDeltaMs)); }
+    readonly property int step: unit === "ms" ? 50 : 100
     onOffsetMsChanged: if (!valueInput.activeFocus) valueInput.text = shown(offsetMs)
     onUnitChanged: valueInput.text = shown(offsetMs)
     onOpened: valueInput.text = shown(offsetMs)
@@ -123,7 +128,7 @@ Popup {
                     filled: false
                     icon: "../assets/icons/material/ms-remove.svg"
                     Layout.preferredWidth: 26; Layout.preferredHeight: 26
-                    onClicked: root.offsetRequested(LyricsOffset.clampMs(root.offsetMs - (root.unit === "ms" ? 50 : 100)))
+                    onClicked: root.nudge(-root.step)
                 }
                 TextInput {
                     id: valueInput
@@ -138,15 +143,15 @@ Popup {
                     validator: RegularExpressionValidator { regularExpression: /^-?\d{0,5}([.,]\d{0,3})?$/ }
                     onTextEdited: root.applyTyped(text)
                     onEditingFinished: text = root.shown(root.offsetMs)
-                    Keys.onUpPressed: root.offsetRequested(LyricsOffset.clampMs(root.offsetMs + (root.unit === "ms" ? 50 : 100)))
-                    Keys.onDownPressed: root.offsetRequested(LyricsOffset.clampMs(root.offsetMs - (root.unit === "ms" ? 50 : 100)))
+                    Keys.onUpPressed: root.nudge(root.step)
+                    Keys.onDownPressed: root.nudge(-root.step)
                     Keys.onReturnPressed: focus = false
                 }
                 PanelButton {
                     filled: false
                     icon: "../assets/icons/material/ms-add.svg"
                     Layout.preferredWidth: 26; Layout.preferredHeight: 26
-                    onClicked: root.offsetRequested(LyricsOffset.clampMs(root.offsetMs + (root.unit === "ms" ? 50 : 100)))
+                    onClicked: root.nudge(root.step)
                 }
                 Rectangle {
                     Layout.preferredWidth: unitRow.implicitWidth + 4
@@ -185,14 +190,14 @@ Popup {
             Layout.fillWidth: true
             Text {
                 Layout.fillWidth: true
-                text: I18n.tr("Sớm hơn (-)", "Earlier (-)")
+                text: I18n.tr("Muộn hơn (-)", "Later (-)")
                 color: Qt.rgba(1, 1, 1, 0.5)
                 font.family: Theme.fontFamily
                 font.pixelSize: 10
                 font.weight: Font.Medium
             }
             Text {
-                text: I18n.tr("Muộn hơn (+)", "Later (+)")
+                text: I18n.tr("Sớm hơn (+)", "Earlier (+)")
                 color: Qt.rgba(1, 1, 1, 0.5)
                 font.family: Theme.fontFamily
                 font.pixelSize: 10
@@ -212,7 +217,7 @@ Popup {
                     Layout.fillWidth: true
                     Layout.preferredHeight: 26
                     label: (modelData > 0 ? "+" : "") + (modelData / 1000) + "s"
-                    onClicked: root.offsetRequested(LyricsOffset.clampMs(root.offsetMs + modelData))
+                    onClicked: root.nudge(modelData)
                 }
             }
         }

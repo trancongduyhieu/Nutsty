@@ -49,6 +49,8 @@ Mỗi dòng: `tên` — bẫy là gì — bằng chứng — triệu chứng ng�
    `import components` qua `QML_IMPORT_PATH` (run.sh, launcher_win.py) — log
    `qt.qml.diskcache.debug`: "File has to be a local file", đo 5,5 s xuống 3,8 s — mở từ đầu chậm,
    chạy `quickshell -p shell.qml` trực tiếp thì lỗi "module components is not installed".
+   Hệ quả: sửa file trong `components/` không còn tự nạp lại, chỉ đổi *nội dung* `shell.qml` mới
+   nạp (`touch` hay ghi lại y hệt đều không) — kiểm tra bằng `quickshell log --log-times`.
 11. `reclaim-only-own-cgroup` — `memory.reclaim` tác động cả cgroup, nên UI phải chạy trong scope
    riêng (`systemd-run --scope`, `NUTSTY_OWN_CGROUP=1`) và bỏ qua khi mpv nằm chung — `cgroupReclaimTimer`
    trong `shell.qml`, đo 293 MB xuống 34 MB khi ẩn — nếu sai: đẩy cả terminal/launcher ra zram,

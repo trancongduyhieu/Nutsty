@@ -12,6 +12,11 @@ assert.strictEqual(L.formatBadge(-1500), '-1.5s');
 assert.strictEqual(L.formatBadge(250), '+0.25s');
 assert.strictEqual(L.formatBadge(-50), '-0.05s');
 
+// The badge's amount drops the sign (the badge says early or late in words)
+assert.strictEqual(L.formatAmount(2100), '2.1s');
+assert.strictEqual(L.formatAmount(-250), '0.25s');
+assert.strictEqual(L.formatAmount(0), '0.0s');
+
 // Clamped to +-60 s and whole milliseconds
 assert.strictEqual(L.clampMs(90000), 60000);
 assert.strictEqual(L.clampMs(-90000), -60000);
