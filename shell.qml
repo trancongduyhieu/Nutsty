@@ -1699,16 +1699,10 @@ Scope {
     }
 
     function onPlaybackTracked(res) {
-        if (!res || !res.videoId) return;
-        var newTrackItem = {
-            title: res.title || (win.currentTrack ? (win.currentTrack.title || win.currentTrack.name) : "Track"),
-            name: res.title || (win.currentTrack ? (win.currentTrack.title || win.currentTrack.name) : "Track"),
-            artist: res.artist || (win.currentTrack ? win.currentTrack.artist : "Artist"),
-            videoId: res.videoId,
-            path: "ytdl://" + res.videoId,
-            image: win.currentTrack ? (win.currentTrack.image || "") : "",
-            type: "track"
-        };
+        // only a song that is itself that YouTube video gets a card: a title lookup's guess must not
+        // wear the playing song's name and cover (PlaybackEngine.listenAgainItem)
+        var newTrackItem = PlaybackEngine.listenAgainItem(win.currentTrack, res);
+        if (!newTrackItem) return;
 
         function updateSectionList(secList) {
             if (!secList || !Array.isArray(secList) || secList.length === 0) return secList;

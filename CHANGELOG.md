@@ -22,6 +22,8 @@ Số phiên bản có dạng `A.B.C`, ví dụ `1.2.0`:
 
 ### Fixed
 - **Đổi bài trên Windows không còn phát lại bài cũ**: Trước đây khi chuyển sang bài khác trên Windows, trong lúc bài mới còn đang tải thì bài vừa nghe tự kêu lại vài giây, nghe như bị lag. Giờ bài cũ im hẳn cho tới khi bài mới bắt đầu phát.
+- **Thẻ trang chủ không còn phát nhầm bài**: Sau khi nghe một bài tìm từ SoundCloud, trang chủ đôi khi hiện một thẻ mang tên và ảnh bìa của bài đó nhưng bấm hay kéo lên tai thỏ lại phát một bài khác hẳn. Bài SoundCloud cũng không còn bị ghi nhầm thành bài khác vào lịch sử nghe YouTube Music của bạn.
+- **Gacha chỉ hiện bài trúng một lần**: Quay gacha xong, tai thỏ không còn hiện lại tên và ảnh bìa bài vừa trúng thêm một lần nữa.
 - **Nghe cùng không còn tự đổi bài**: Khi đang nghe theo một người bạn, hết bài thì máy bạn đôi khi tự chọn một bài khác trong danh sách gợi ý của mình, rồi đổi luôn bài của người kia dù không ai bấm gì. Giờ máy bạn chờ người đang phát chọn bài tiếp theo. Khi bài của họ hết và tự sang bài kế, bạn thấy thông báo "Bài tiếp theo: ..." thay vì "đã chuyển bài hát", để không ai tưởng là người kia vừa đổi bài.
 
 ## [3.0.1] - 2026-12-01

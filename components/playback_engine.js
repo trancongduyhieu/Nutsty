@@ -1287,6 +1287,8 @@ function shufflePlayBrowsing(win) {
 
 function trackPlayback(win, trk, playbackTrackingProc) {
     if (!win.syncHistoryToGoogle || !trk) return;
+    // a SoundCloud stream is not on YouTube: a title lookup would log some other song to the history
+    if (isDirectStream(trk)) return;
     var vid = trk.videoId || trk.path || "";
     var title = trk.title || trk.name || "";
     var artist = trk.artist || "";
@@ -1298,6 +1300,23 @@ function trackPlayback(win, trk, playbackTrackingProc) {
         ];
         playbackTrackingProc.running = true;
     }
+}
+
+// The "listen again" card for a song YouTube logged to the history. The backend may have found the
+// video by title (a local file); its guess can be another song, so the card is only made when the
+// playing song is that very video. Null otherwise.
+function listenAgainItem(trk, res) {
+    if (!trk || !res || !res.videoId) return null;
+    if (extractTrackVideoId(trk) !== res.videoId) return null;
+    var title = trk.title || trk.name || res.title || "";
+    return {
+        title: title, name: title,
+        artist: trk.artist || res.artist || "",
+        videoId: res.videoId,
+        path: "ytdl://" + res.videoId,
+        image: trk.image || trk.cover || "",
+        type: "track"
+    };
 }
 
 // The stream stopped mid-song: mpv went idle with no file while the song was playing well before

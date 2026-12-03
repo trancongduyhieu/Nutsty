@@ -59,6 +59,9 @@ function sortQueue(q) {
 function request(state, type, key, payload, now, blocked) {
     // the idle gag only plays on a free notch; it never waits for one
     if (type === "idle" && (blocked || state.current)) return state;
+    // the gacha's winner starts playing while the gacha is still showing it with its name:
+    // its peek would only show the same song a second time once the gacha closes
+    if (type === "peek" && state.current && state.current.type === "gacha") return state;
     var act = make(state, type, key, payload, now);
     var next = { current: state.current, queue: withoutKey(state.queue, type, act.key), nextToken: state.nextToken + 1 };
     // a peek only matters for the newest track: drop any older peek waiting

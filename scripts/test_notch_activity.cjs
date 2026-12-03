@@ -15,6 +15,17 @@ s = N.request(s, 'toast', 'saved', { kind: 'success', message: 'Saved' }, 100, f
 assert.strictEqual(s.current.type, 'toast');
 assert.strictEqual(s.queue.length, 0);
 
+// the gacha's winner starts playing under the gacha, which already shows it: its peek is dropped,
+// not shown a second time after the gacha
+{
+    let g = N.request(N.empty(), 'gacha', 'roll', { durationMs: 9000 }, 0, false);
+    g = N.request(g, 'peek', 'winner', { title: 'W' }, 100, false);
+    assert.strictEqual(g.current.type, 'gacha');
+    assert.strictEqual(g.queue.length, 0);
+    g = N.finish(g, g.current.token, 9000, false);
+    assert.strictEqual(g.current, null);
+}
+
 // the old peek's timer firing late does nothing
 assert.strictEqual(N.finish(s, peekToken, 200, false), s);
 
