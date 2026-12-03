@@ -62,8 +62,11 @@ Item {
     function shiftAgain() { upList.animShift = true; }
     function countText(n) { return n > 99 ? "99+" : String(n); }
 
-    // the host keeps the receipt / list open while the pointer is on it
-    readonly property bool pointerInside: paneHover.hovered
+    // the host keeps the receipt / list open while the pointer is on it, or a row is held: a held row
+    // grabs the pointer, and the pane's hover drops then (even before it moves), so the list would
+    // close under a reorder that takes more than a moment
+    property bool rowHeld: false
+    readonly property bool pointerInside: paneHover.hovered || rowHeld
     HoverHandler { id: paneHover }
 
     // ---- hint ----
@@ -547,7 +550,10 @@ Item {
                     property bool moved: false
                     // in list coordinates: the row itself moves with the drag, so its own would feed back
                     function listY(mouse) { return mapToItem(upList, mouse.x, mouse.y).y; }
+                    // the model reorders under a held row (a shuffle, a song ending): never leave it held
+                    Component.onDestruction: if (pressed) root.rowHeld = false
                     onPressed: mouse => {
+                        root.rowHeld = true;
                         py = listY(mouse); moved = false; upList.currentIndex = row.index;
                         upList.pressContentY = py + upList.contentY;
                     }
@@ -558,6 +564,7 @@ Item {
                         if (moved) upList.follow();
                     }
                     onReleased: {
+                        root.rowHeld = false;
                         if (!moved) return;
                         // everything read up front: emitting reorders the model, which destroys this row
                         var host = root, key = row.modelData.key;
@@ -568,7 +575,7 @@ Item {
                         if (out) host.removeRequested(key);
                         else if (to !== from) host.moveRequested(from, to);
                     }
-                    onCanceled: { upList.dragFrom = -1; upList.dragDy = 0; }
+                    onCanceled: { root.rowHeld = false; upList.dragFrom = -1; upList.dragDy = 0; }
                     onClicked: if (!moved) root.playRequested(row.modelData.key)
                 }
                 // remove: only on the row under the pointer (or keyboard focus); Muted Rose when aimed at

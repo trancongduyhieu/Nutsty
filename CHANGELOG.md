@@ -11,6 +11,7 @@ Số phiên bản có dạng `A.B.C`, ví dụ `1.2.0`:
 
 ### Fixed
 - **Kéo bài lên tai thỏ bay vào mượt hơn**: Khi thả bài hát, danh sách phát hay album lên tai thỏ, ảnh bìa bay tiếp theo đà tay kéo vào tai thỏ liền một mạch, không còn khựng lại một nhịp rồi mới bay vào. Dòng chữ trên tai thỏ cũng giữ nguyên lúc bạn thả thay vì nháy về "Kéo lên đây". Thả ra ngoài thì ảnh bìa cũng lướt về chỗ cũ theo đà như vậy.
+- **Danh sách Sắp phát không tự đóng khi đang giữ một bài**: Giữ chuột vào một bài trong tai thỏ để kéo lên kéo xuống đổi thứ tự, danh sách không còn tự thu lại sau khoảng một giây. Danh sách chỉ tự đóng khi bạn đã thả chuột và rời khỏi nó.
 
 ## [3.2.0] - 2026-12-03
 
