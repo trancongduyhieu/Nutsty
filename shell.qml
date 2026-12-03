@@ -5877,7 +5877,6 @@ Scope {
     function keepUpNext() {
         if (PlaybackEngine.pruneUpNext(win) === "kept" && win.upNext.length > 0) topHeader.upNextKept(win.upNext.length);
     }
-    readonly property int upNextCap: 100
     function listenAlongHostName() {
         var f = win.listeningAlongFriend;
         return f ? (f.user_name || f.name || I18n.tr("chủ phòng", "the host")) : "";
@@ -5957,11 +5956,9 @@ Scope {
         win.commitUpNext(tracks, win.getTrackCoverUrl(t), !!atFront, true);
     }
 
-    // puts `tracks` in Sắp phát and tells the notch; at most upNextCap songs from one drop
+    // puts `tracks` in Sắp phát (all of them: the list is virtualised) and tells the notch
     function commitUpNext(tracks, cover, atFront, fromMenu, title) {
         var list = (tracks || []).filter(t => !!t);
-        var capped = list.length > win.upNextCap;
-        if (capped) list = list.slice(0, win.upNextCap);
         var before = win.upNext.length;
         var res = PlaybackEngine.enqueueUpNext(win, list, atFront);
         if (res.added.length === 0 && !res.playedNow) {
@@ -5979,7 +5976,6 @@ Scope {
                                         : I18n.tr("Đang phát", "Playing now");
         else if (n === 1) text = atFront && fromMenu ? I18n.tr("Sẽ phát tiếp theo", "Playing next") : I18n.tr("Đã thêm vào Sắp phát", "Added to Up next");
         else text = I18n.tr("Đã thêm " + n + " bài vào Sắp phát", "Added " + n + " songs to Up next");
-        if (capped) text += I18n.tr(" (" + win.upNextCap + " bài đầu)", " (first " + win.upNextCap + ")");
         var what = res.playedNow ? (win.currentTrack ? (win.currentTrack.title || "") : "")
             : n === 1 ? (list.find(t => PlaybackEngine.trackKeyOf(t) === res.added[0]) || list[0]).title || ""
             : (title || "");
@@ -6968,6 +6964,16 @@ Scope {
         // shows the notch's Hi-Res readout on every song (look only; playback is unchanged)
         function testHiRes(on: bool) {
             topHeader.hiResPreview = on;
+        }
+        // puts `count` library songs from `from` in Sắp phát as if a playlist had been dropped on the notch
+        function testDropMany(from: int, count: int) {
+            var list = (win.allTracks || []).slice(from, from + count);
+            win.commitUpNext(list, list.length > 0 ? win.getTrackCoverUrl(list[0]) : "", false, false, "Test");
+        }
+        // takes those songs back out again
+        function testUndoDrop(from: int, count: int) {
+            var keys = (win.allTracks || []).slice(from, from + count).map(t => PlaybackEngine.trackKeyOf(t));
+            PlaybackEngine.removeUpNext(win, keys, true);
         }
         function playNext() { win.playNext(); }
         function playPrev() { win.playPrev(); }

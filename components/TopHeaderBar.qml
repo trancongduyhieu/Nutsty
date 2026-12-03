@@ -301,6 +301,9 @@ Rectangle {
     property real dropLand: 1
     property int landFromCount: 0
     property string landCover: ""
+    // a playlist or album: once its cover lands, its songs fan out from under it, 0 -> 1
+    property real dealOut: 1
+    property bool landMany: false
     readonly property bool dropBusy: NotchDrop.dragging || NotchDrop.swallowing || upMode !== ""
 
     // a drop came in: the shell enqueued it; `oldCount` is how many were waiting before
@@ -320,8 +323,10 @@ Rectangle {
         receiptSerial++;
         landCover = cover || "";
         landFromCount = oldCount;
-        if (liteMode) { dropLand = 1; return; }
+        landMany = upNextEntries.length - oldCount >= 2;
+        if (liteMode) { dropLand = 1; dealOut = 1; return; }
         dropLand = 0;
+        dealOut = landMany ? 0 : 1;
         upLandAnim.restart();
     }
     // a song or playlist picked by hand: up next stayed; say so, with a way to clear it
@@ -377,6 +382,8 @@ Rectangle {
         id: upLandAnim
         PauseAnimation { duration: 120 }
         NumberAnimation { target: headerRoot; property: "dropLand"; from: 0; to: 1; duration: 460; easing.type: Easing.OutCubic }
+        ScriptAction { script: if (!headerRoot.landMany) headerRoot.dealOut = 1 }
+        NumberAnimation { target: headerRoot; property: "dealOut"; to: 1; duration: headerRoot.landMany ? 620 : 0; easing.type: Easing.Linear }
     }
 
     FrameAnimation {
@@ -1318,12 +1325,17 @@ Rectangle {
     // Drop to queue: the swallowed cover drops from the middle of the mouth into the chip
     RoundedImage {
         id: upLander
-        visible: headerRoot.dropLand < 1 && upChip.visible
+        visible: (headerRoot.dropLand < 1 || headerRoot.dealOut < 1) && upChip.visible
         z: 13
+        // a playlist lands over the middle of the stack its songs will fan out to; a song, on its slot
         readonly property point slot: {
             var _dep = upChip.x + upChip.width + navCluster.x + headerRow.x + notchFrame.centerMid;
-            return upChip.mapToItem(headerRoot, upChip.slotX(Math.min(3, headerRoot.upNextEntries.length) - 1) + 8, upChip.height / 2);
+            return upChip.mapToItem(headerRoot, (headerRoot.landMany ? upChip.dealX : upChip.slotX(Math.min(3, headerRoot.upNextEntries.length) - 1)) + 8, upChip.height / 2);
         }
+        // then sinks into the chip as the songs slide out from under it
+        readonly property real sink: Math.max(0, Math.min(1, headerRoot.dealOut / 0.55))
+        opacity: headerRoot.dropLand < 1 ? 1 : 1 - sink
+        scale: headerRoot.dropLand < 1 ? 1 : 1 - 0.3 * sink
         readonly property real fromX: notchFrame.centerMid
         readonly property real fromY: notchFrame.band + notchFrame.contentHeight + 14
         readonly property real sz: 30 - 14 * headerRoot.dropLand
@@ -1737,6 +1749,9 @@ Rectangle {
                 readonly property int shownN: landing ? Math.min(headerRoot.landFromCount, n) : n
                 readonly property int stackN: Math.min(3, shownN)
                 readonly property int fullStack: Math.min(3, n)
+                readonly property bool dealing: headerRoot.landMany && !landing && headerRoot.dealOut < 1
+                // where a dropped playlist sits while its songs fan out: the middle of the new stack
+                readonly property real dealX: (slotX(0) + slotX(fullStack - 1)) / 2
                 function slotX(i) { return 4 + i * 9; }
                 readonly property real stackW: 16 + (Math.max(1, landing ? fullStack : stackN) - 1) * 9
                 visible: headerRoot.notchMode && (n > 0 || width > 0.5)
@@ -1766,10 +1781,22 @@ Rectangle {
                     // the newest songs: the last three that wait
                     model: upChip.stackN
                     RoundedImage {
+                        id: stackCover
                         readonly property var entry: headerRoot.upNextEntries[Math.max(0, upChip.shownN - upChip.stackN) + index]
-                        readonly property bool full: upChip.landing && upChip.shownN >= 3
-                        x: upChip.slotX(index) - (full ? 9 * headerRoot.dropLand : 0)
-                        opacity: full && index === 0 ? 1 - headerRoot.dropLand : 1
+                        readonly property bool full: upChip.landing && upChip.shownN >= 3 && !headerRoot.landMany
+                        // dealt from under the playlist's cover, left card first, each 120 ms behind
+                        readonly property real deal: {
+                            if (!upChip.dealing) return 1;
+                            var p = Math.max(0, Math.min(1, (headerRoot.dealOut - 0.12 * index) / 0.7));
+                            return 1 - Math.pow(1 - p, 3);
+                        }
+                        x: upChip.dealing ? upChip.dealX + (upChip.slotX(index) - upChip.dealX) * deal
+                           : upChip.slotX(index) - (full ? 9 * headerRoot.dropLand : 0)
+                        scale: upChip.dealing ? 0.72 + 0.28 * deal : 1
+                        // a playlist landing: the old stack makes way beneath it
+                        opacity: upChip.dealing ? Math.min(1, deal * 2.5)
+                                 : upChip.landing && headerRoot.landMany ? 1 - headerRoot.dropLand
+                                 : full && index === 0 ? 1 - headerRoot.dropLand : 1
                         anchors.verticalCenter: parent.verticalCenter
                         width: 16; height: 16
                         radius: 4
@@ -1777,8 +1804,23 @@ Rectangle {
                         source: entry && headerRoot.coverOf ? (headerRoot.coverOf(entry.track) || "") : ""
                         sourceSize: Qt.size(32, 32)
                         initialsText: entry ? (entry.track.title || "") : ""
+                        useInitialsFallback: headerRoot.landCover === ""
                         borderColor: Qt.rgba(0, 0, 0, 0.55)
                         borderWidth: 1
+                        // while the song's own cover is still on its way, the cover that was just
+                        // dropped (already loaded: it flew in) stands in, never the bare initials
+                        RoundedImage {
+                            anchors.fill: parent
+                            z: 2   // above RoundedImage's own initials (z 1)
+                            visible: stackCover.status !== Image.Ready && headerRoot.landCover !== ""
+                            radius: 4
+                            source: headerRoot.landCover
+                            sourceSize: Qt.size(32, 32)
+                            useInitialsFallback: false
+                            placeholderColor: "transparent"
+                            borderColor: Qt.rgba(0, 0, 0, 0.55)
+                            borderWidth: 1
+                        }
                     }
                 }
                 // the count rolls: the old number goes up and out, the new one comes up from below
