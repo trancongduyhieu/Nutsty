@@ -1254,12 +1254,14 @@ Rectangle {
                             Behavior on border.color { ColorAnimation { duration: 120 } }
 
                             // Card Background Click Area (z: 0)
-                            MouseArea {
+                            NotchDragArea {
                                 id: plCardMouse
                                 anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: root.playlistSelected(plData)
+                                acceptedButtons: Qt.LeftButton
+                                ghostAnchor: plCard
+                                dragPayload: (plData) ? ({ kind: "playlist", item: plData, title: plData.title || plData.name || "",
+                                                         image: plData.cover || plData.thumbnail || plData.image || "" }) : null
+                                onTapped: root.playlistSelected(plData)
                             }
 
                             ColumnLayout {
@@ -1373,12 +1375,14 @@ Rectangle {
                             Behavior on border.color { ColorAnimation { duration: 120 } }
 
                             // Base Card Click Area (z: 0)
-                            MouseArea {
+                            NotchDragArea {
                                 id: favCardMouse
                                 anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: root.playlistSelected(modelData)
+                                acceptedButtons: Qt.LeftButton
+                                ghostAnchor: favPlCard
+                                dragPayload: (modelData) ? ({ kind: "playlist", item: modelData, title: modelData.title || modelData.name || "",
+                                                         image: modelData.cover || modelData.thumbnail || modelData.image || "" }) : null
+                                onTapped: root.playlistSelected(modelData)
                             }
 
                             ColumnLayout {
@@ -1568,14 +1572,16 @@ Rectangle {
                             Behavior on color { ColorAnimation { duration: 100 } }
                             Behavior on border.color { ColorAnimation { duration: 100 } }
 
-                            MouseArea {
+                            // dragged up, the song goes to the notch (#13); a long press still starts selecting
+                            NotchDragArea {
                                 id: dlRowMouse
                                 anchors.fill: parent
-                                hoverEnabled: true
-                                preventStealing: true
-                                cursorShape: Qt.PointingHandCursor
-                                acceptedButtons: Qt.LeftButton | Qt.RightButton
                                 pressAndHoldInterval: 450
+                                liftOnHold: false
+                                ghostAnchor: dlRow
+                                dragPayload: root.isSelectionMode || !modelData ? null
+                                    : ({ kind: "track", item: modelData, title: modelData.title || modelData.name || "",
+                                         image: modelData.thumbnail || modelData.cover || modelData.image || modelData.artUrl || "" })
 
                                 property bool wasLongPress: false
 
@@ -1591,7 +1597,7 @@ Rectangle {
                                     }
                                 }
 
-                                onClicked: mouse => {
+                                onTapped: mouse => {
                                     if (wasLongPress) {
                                         wasLongPress = false;
                                         return;

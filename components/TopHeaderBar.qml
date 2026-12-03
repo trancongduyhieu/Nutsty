@@ -61,7 +61,7 @@ Rectangle {
         // the idle gag keeps its own timeline: leaving it does not cut it short
         else if (activity && activity.type !== "idle") { actTimer.interval = 1600; actTimer.start(); }
     }
-    readonly property bool actBlocked: moodOpenInNotch || searchOpen
+    readonly property bool actBlocked: moodOpenInNotch || searchOpen || dropBusy
     onActBlockedChanged: setAct(actBlocked ? Act.suspend(actState) : Act.advance(actState, Date.now(), false))
     Timer {
         id: actTimer
@@ -240,7 +240,195 @@ Rectangle {
     // the activity row's size drives the notch while it is up (activityRow measures its content)
     readonly property real actRowH: activityRow.implicitHeight
     // how open the center notch is, whoever opened it: glass, smoke and corner radius follow this
-    readonly property real islandMorph: Math.max(moodMorph, actMorph, resMorph, menuMorph, lyrMorph, chatMorph)
+    readonly property real islandMorph: Math.max(moodMorph, actMorph, resMorph, menuMorph, lyrMorph, chatMorph, dropOpen, upMorph)
+
+    // --- Drop to queue (issue #13) ----------------------------------------------------------
+    // A card dragged up here (NotchDrop) parts the notch: the nearer it comes the wider it opens, and
+    // over the mouth the notch takes on the song's colours (its cover, blurred and darkened: "taste")
+    // and says what a drop will do. Swallowed, the notch gulps (pinches in, sags, springs back a
+    // little past) and the cover drops from the mouth into the "Sắp phát" chip in the icon row, whose
+    // count rolls up. Below the row a receipt holds an undo for a few seconds. The chip opens the
+    // up-next list (NotchUpNext). Lite mode: no taste, no gulp, no flight; the count just changes.
+    property var upNextEntries: []      // win.upNext: {key, track, origIndex}
+    property var coverOf: null          // track -> cover url (the shell's getTrackCoverUrl)
+    signal upNextUndo()
+    signal upNextRemove(string key)
+    signal upNextClear()
+    signal upNextMove(int from, int to)
+    signal upNextPlay(string key)
+    signal upNextShuffle()
+    signal upNextUnshuffle()
+    property bool upUnshuffle: false
+    Timer { id: unshuffleTimer; interval: 6000; onTriggered: headerRoot.upUnshuffle = false }
+    readonly property bool dropAvailable: notchMode && notchFrame.centerVisible && !isNowPlayingOpen
+    property real dropOpen: 0
+    property real dropOpenVel: 0
+    property real dropGulp: 0
+    property real dropGulpVel: 0
+    property real dropPinch: 0
+    property real dropPinchVel: 0
+    property real dropTaste: 0
+    property string dropTasteSrc: ""
+    // the receipt and the list share one spring; the hint uses dropOpen
+    property bool receiptOn: false
+    property string receiptText: ""
+    property bool receiptLoading: false
+    property bool upListOpen: false
+    property real upMorph: 0
+    property real upMorphVel: 0
+    readonly property string upMode: NotchDrop.dragging && dropAvailable ? "hint"
+        : upListOpen ? "list" : receiptOn ? "receipt" : ""
+    property string upShownMode: ""
+    onUpModeChanged: if (upMode !== "") upShownMode = upMode
+    readonly property real upPaneH: upPane.implicitHeight
+    // the cover landing in the chip: 0 -> 1
+    property real dropLand: 1
+    property int landFromCount: 0
+    property string landCover: ""
+    readonly property bool dropBusy: NotchDrop.dragging || NotchDrop.swallowing || upMode !== ""
+
+    // a drop came in: the shell enqueued it; `oldCount` is how many were waiting before
+    property bool receiptCanUndo: true
+    property bool receiptClears: false   // the button clears up next instead of undoing a drop
+    property string receiptCover: ""
+    property string receiptTitle: ""
+    property int receiptSerial: 0
+    function upNextReceived(cover, oldCount, text, canUndo, title) {
+        receiptLoading = false;
+        receiptClears = false;
+        receiptCanUndo = canUndo !== false;
+        receiptText = text;
+        receiptCover = cover || "";
+        receiptTitle = title || "";
+        receiptOn = true;
+        receiptSerial++;
+        landCover = cover || "";
+        landFromCount = oldCount;
+        if (liteMode) { dropLand = 1; return; }
+        dropLand = 0;
+        upLandAnim.restart();
+    }
+    // a song or playlist picked by hand: up next stayed; say so, with a way to clear it
+    function upNextKept(n) {
+        if (receiptLoading) return;
+        receiptClears = true;
+        receiptCanUndo = true;
+        receiptText = n === 1 ? I18n.tr("Vẫn còn 1 bài trong Sắp phát", "1 song still in Up next")
+                              : I18n.tr("Vẫn còn " + (n > 99 ? "99+" : n) + " bài trong Sắp phát", (n > 99 ? "99+" : n) + " songs still in Up next");
+        var head = upNextEntries.length > 0 ? upNextEntries[0].track : null;
+        receiptCover = head && coverOf ? (coverOf(head) || "") : "";
+        receiptTitle = "";
+        receiptOn = true;
+        receiptSerial++;
+    }
+    // a playlist or album: the songs are still being fetched
+    function upNextLoading(text) {
+        receiptText = text;
+        receiptTitle = "";
+        receiptCover = "";
+        receiptLoading = true;
+        receiptOn = true;
+        receiptSerial++;
+    }
+    // nothing went in after all (a fetch failed, an empty playlist): the notch spits it out
+    function upNextRejected() {
+        receiptOn = false;
+        receiptLoading = false;
+        if (!liteMode) dropPinchVel = 6;
+    }
+    // a menu put a song in line: a small gulp, as if it had been dropped
+    function upNextNudge() {
+        if (liteMode || !dropAvailable) return;
+        dropPinchVel = -3;
+        dropGulpVel = 4;
+    }
+    function closeUpNext() { receiptOn = false; upListOpen = false; }
+    function toggleUpNextList() {
+        receiptOn = false;
+        upListOpen = !upListOpen;
+        if (upListOpen) { isMoodIslandExpanded = false; sourceMenuOpen = false; }
+    }
+
+    // the list closes a moment after the pointer leaves it
+    Timer {
+        id: upListLeaveTimer
+        interval: 1400
+        running: headerRoot.upListOpen && !upPane.pointerInside && !upChipHover.hovered
+        onTriggered: headerRoot.upListOpen = false
+    }
+    onUpNextEntriesChanged: if (upNextEntries.length === 0 && upListOpen && !upPane.pointerInside) upListOpen = false
+    SequentialAnimation {
+        id: upLandAnim
+        PauseAnimation { duration: 120 }
+        NumberAnimation { target: headerRoot; property: "dropLand"; from: 0; to: 1; duration: 460; easing.type: Easing.OutCubic }
+    }
+
+    FrameAnimation {
+        running: NotchDrop.dragging || NotchDrop.flying || Math.abs(headerRoot.dropOpen) > 0.0005 || Math.abs(headerRoot.dropOpenVel) > 0.002
+                 || Math.abs(headerRoot.dropGulp) > 0.0005 || Math.abs(headerRoot.dropGulpVel) > 0.002
+                 || Math.abs(headerRoot.dropPinch) > 0.0005 || Math.abs(headerRoot.dropPinchVel) > 0.002
+                 || headerRoot.dropTaste > 0.002
+        onTriggered: {
+            var dt = Math.min(0.05, Math.max(0, frameTime));
+            var hr = headerRoot;
+            var on = hr.dropAvailable;
+            var target = !on ? 0 : NotchDrop.swallowing ? 1
+                : NotchDrop.dragging ? (NotchDrop.hot ? (NotchDrop.verdict.ok ? 1 : 0.55) : NotchDrop.near * 0.45) : 0;
+            var s = Frame.springStep(hr.dropOpen, hr.dropOpenVel, target, target > hr.dropOpen ? 0.36 : 0.3, target > hr.dropOpen ? 0.72 : 0.9, dt);
+            var g = Frame.springStep(hr.dropGulp, hr.dropGulpVel, 0, 0.36, 0.5, dt);
+            var p = Frame.springStep(hr.dropPinch, hr.dropPinchVel, 0, 0.34, 0.42, dt);
+            var still = function(v, vel) { return Math.abs(v) <= 0.0005 && Math.abs(vel) <= 0.002; };
+            var sDone = Math.abs(s[0] - target) <= 0.0005 && Math.abs(s[1]) <= 0.002;
+            hr.dropOpen = sDone ? target : s[0]; hr.dropOpenVel = sDone ? 0 : s[1];
+            hr.dropGulp = still(g[0], g[1]) ? 0 : g[0]; hr.dropGulpVel = still(g[0], g[1]) ? 0 : g[1];
+            hr.dropPinch = still(p[0], p[1]) ? 0 : p[0]; hr.dropPinchVel = still(p[0], p[1]) ? 0 : p[1];
+            var tasting = !hr.liteMode && on && ((NotchDrop.dragging && NotchDrop.hot && NotchDrop.verdict.ok) || NotchDrop.swallowing);
+            hr.dropTaste += ((tasting ? 1 : 0) - hr.dropTaste) * (1 - Math.exp(-dt / (tasting ? 0.12 : 0.28)));
+            if (!tasting && hr.dropTaste < 0.002) hr.dropTaste = 0;
+        }
+    }
+    FrameAnimation {
+        readonly property real target: headerRoot.upMode === "receipt" || headerRoot.upMode === "list" ? 1 : 0
+        running: Math.abs(headerRoot.upMorph - target) > 0.0005 || Math.abs(headerRoot.upMorphVel) > 0.002
+        onTriggered: {
+            var open = target > 0.5;
+            var s = Frame.springStep(headerRoot.upMorph, headerRoot.upMorphVel, target,
+                                     open ? 0.42 : 0.45, open ? 0.8 : 1.0, frameTime);
+            var done = Math.abs(s[0] - target) <= 0.0005 && Math.abs(s[1]) <= 0.002;
+            headerRoot.upMorphVel = done ? 0 : s[1];
+            headerRoot.upMorph = done ? target : s[0];
+            if (done && !open && headerRoot.dropOpen < 0.01) headerRoot.upShownMode = "";
+        }
+    }
+
+    // the mouth, for NotchDrop and the ghost (window coordinates; the header never moves in the window)
+    property point dropOrigin: Qt.point(0, 0)
+    Connections {
+        target: NotchDrop
+        function onDraggingChanged() {
+            if (!NotchDrop.dragging) return;
+            headerRoot.dropOrigin = headerRoot.mapToItem(null, 0, 0);
+            var p = NotchDrop.payload;
+            headerRoot.dropTasteSrc = p && p.image ? p.image : "";
+            // whatever the notch had open steps aside for the drop
+            headerRoot.isMoodIslandExpanded = false;
+            headerRoot.sourceMenuOpen = false;
+            headerRoot.upListOpen = false;
+            headerRoot.receiptOn = false;
+            if (headerRoot.searchOpen) headerRoot.closeNotchSearch();
+        }
+        function onSwallowed() {
+            if (headerRoot.liteMode) return;
+            headerRoot.dropPinchVel = -5;     // the gulp: in and down, then back a little past
+            headerRoot.dropGulpVel = 7;
+        }
+        function onRefused() { if (!headerRoot.liteMode) headerRoot.dropPinchVel = 6; }
+    }
+    Binding { target: NotchDrop; property: "notchAvailable"; value: headerRoot.dropAvailable }
+    Binding { target: NotchDrop; property: "mouthX"; value: headerRoot.dropOrigin.x + notchFrame.centerMid }
+    Binding { target: NotchDrop; property: "mouthTop"; value: headerRoot.dropOrigin.y + Frame.B }
+    Binding { target: NotchDrop; property: "mouthBottom"; value: headerRoot.dropOrigin.y + Frame.B + Frame.H + notchFrame.centerExtraHeight }
+    Binding { target: NotchDrop; property: "mouthHalfW"; value: notchFrame.centerContentWidth / 2 }
     // Now Playing in notch mode: the center notch swaps the nav icons for the view's mode switcher
     // (artwork / lyrics / up next / sleep), as liner keeps its lyric controls in its notch. Same
     // spring as the mood island so the notch width morphs between the two rows.
@@ -483,7 +671,7 @@ Rectangle {
         visible: active
         opacity: Math.min(1, Math.max(0, headerRoot.islandMorph * 1.5))
         width: headerRoot.width
-        height: notchFrame.band + Frame.H + Math.max(headerRoot.moodRowH, headerRoot.actRowH, headerRoot.resultsH, headerRoot.menuH, headerRoot.lyrStripH) + 6 + 4
+        height: notchFrame.band + Frame.H + Math.max(headerRoot.moodRowH, headerRoot.actRowH, headerRoot.resultsH, headerRoot.menuH, headerRoot.lyrStripH, headerRoot.upPaneH, 38) + 6 + 12
 
         readonly property point cropPos: {
             var _dep = headerRoot.x + headerRoot.y + headerRoot.width + headerRoot.height;
@@ -578,15 +766,20 @@ Rectangle {
         // an activity only ever widens the notch (a short toast keeps the row's width)
         readonly property real actW: Math.max(closedW, activityRow.implicitWidth + 8)
         // the bass coming back bursts the notch out sideways (NotchBassPulse.swell), 12 px each side
-        centerContentWidth: 24 * notchBass.swell + closedW + Math.max((openW - closedW) * headerRoot.moodMorph, (actW - closedW) * headerRoot.actMorph,
-                                               (Math.max(closedW, headerRoot.resultsW + 8) - closedW) * headerRoot.resMorph)
+        centerContentWidth: 24 * notchBass.swell + 22 * headerRoot.dropPinch
+            + closedW + Math.max((openW - closedW) * headerRoot.moodMorph, (actW - closedW) * headerRoot.actMorph,
+                                 (Math.max(closedW, headerRoot.resultsW + 8) - closedW) * headerRoot.resMorph,
+                                 (Math.max(closedW, upPane.hintW + 8) - closedW + 40) * Math.max(0, headerRoot.dropOpen),
+                                 (Math.max(closedW, upPane.implicitWidth + 8) - closedW) * headerRoot.upMorph)
         // whole pixels: a bottom edge between pixel rows smears into a soft bright line while it moves
         centerExtraHeight: Math.round(Math.max((headerRoot.moodRowH + 6) * Math.max(0, headerRoot.moodMorph),
                                                (headerRoot.actRowH + 4) * Math.max(0, headerRoot.actMorph),
                                                (headerRoot.resultsH + 2) * Math.max(0, headerRoot.resMorph),
                                                (headerRoot.menuH + 2) * Math.max(0, headerRoot.menuMorph),
-                                               (headerRoot.lyrStripH + 4) * Math.max(0, headerRoot.lyrMorph)))
-            + notchBass.depth
+                                               (headerRoot.lyrStripH + 4) * Math.max(0, headerRoot.lyrMorph),
+                                               38 * Math.max(0, headerRoot.dropOpen),
+                                               (headerRoot.upPaneH + 2) * Math.max(0, headerRoot.upMorph)))
+            + notchBass.depth + Math.round(8 * Math.max(0, headerRoot.dropGulp))
         // with the glass the smoke lives in the glass layer (glass + 0.5 smoke + fill 0.35 ~ 0.68 dark);
         // without a backdrop source it falls back to a near solid black island
         centerTint: notchGlass.active ? 0 : 0.92 * Math.min(1, Math.max(0, headerRoot.islandMorph))
@@ -781,6 +974,7 @@ Rectangle {
             id: activityRow
             activity: headerRoot.shownActivity
             accentColor: headerRoot.accentColor
+            liteMode: headerRoot.liteMode
             maxWidth: Math.max(220, headerRoot.width - 320)
             // the idle gag spans the whole notch so its call can slide to the notch's left edge
             width: activity && activity.type === "idle" ? Math.max(implicitWidth, parent.width) : implicitWidth
@@ -1001,6 +1195,110 @@ Rectangle {
         centerY: notchFrame.band + Frame.H / 2 - 1
         accentColor: headerRoot.accentColor
         onClicked: headerRoot.downloadPopoverRequested()
+    }
+
+    // Drop to queue: the held song's colours inside the mouth (under the icon row)
+    Item {
+        id: dropTaste
+        visible: headerRoot.dropTaste > 0.01 && headerRoot.dropTasteSrc !== ""
+        opacity: headerRoot.dropTaste
+        z: -0.5
+        x: notchFrame.centerContentX - 4
+        y: 0
+        width: notchFrame.centerContentWidth + 8
+        height: Frame.B + Frame.H + notchFrame.centerExtraHeight
+        Image {
+            id: dropTasteImg
+            anchors.fill: parent
+            source: dropTaste.visible ? headerRoot.dropTasteSrc : ""
+            sourceSize: Qt.size(240, 135)
+            fillMode: Image.PreserveAspectCrop
+            asynchronous: true
+            visible: false
+        }
+        Rectangle { id: dropTasteMask; anchors.fill: parent; radius: notchFrame.centerBottomRadius; visible: false; layer.enabled: true }
+        MultiEffect {
+            anchors.fill: parent
+            source: dropTasteImg
+            visible: dropTasteImg.status === Image.Ready
+            blurEnabled: true; blur: 1.0; blurMax: 40
+            saturation: 0.35
+            brightness: -0.28
+            maskEnabled: true
+            maskSource: dropTasteMask
+        }
+    }
+
+    // Drop to queue: the hint while dragging, then the receipt, or the up-next list
+    Item {
+        id: upClip
+        readonly property real morph: headerRoot.upShownMode === "hint" ? headerRoot.dropOpen : headerRoot.upMorph
+        visible: headerRoot.notchMode && notchFrame.centerVisible && headerRoot.upShownMode !== "" && morph > 0.01 && height > 0.5
+        width: Math.max(0, notchFrame.centerContentWidth)
+        height: Math.max(0, Math.min(upPane.implicitHeight, notchFrame.centerExtraHeight - 2))
+        x: Math.round(notchFrame.centerMid - width / 2)
+        y: notchFrame.band + notchFrame.contentHeight + 1
+        z: 12
+        clip: true
+        opacity: headerRoot.upShownMode === "hint"
+            ? (NotchDrop.dragging || NotchDrop.swallowing ? Math.min(1, Math.max(0, (headerRoot.dropOpen - 0.4) / 0.5)) : 0)
+            : Math.min(1, Math.max(0, (headerRoot.upMorph - 0.3) / 0.6))
+        Behavior on opacity { enabled: headerRoot.upShownMode === "hint" && !NotchDrop.dragging; NumberAnimation { duration: 90 } }
+
+        NotchUpNext {
+            id: upPane
+            width: Math.max(implicitWidth, parent.width)
+            anchors.horizontalCenter: parent.horizontalCenter
+            mode: headerRoot.upShownMode
+            accentColor: headerRoot.accentColor
+            entries: headerRoot.upNextEntries
+            coverOf: headerRoot.coverOf
+            hot: NotchDrop.hot
+            verdictOk: NotchDrop.verdict.ok
+            verdictText: NotchDrop.verdict.reason || ""
+            receiptText: headerRoot.receiptText
+            receiptLoading: headerRoot.receiptLoading
+            canUndo: headerRoot.receiptCanUndo
+            actionClears: headerRoot.receiptClears
+            receiptCover: headerRoot.receiptCover
+            receiptTitle: headerRoot.receiptTitle
+            receiptSerial: headerRoot.receiptSerial
+            liteMode: headerRoot.liteMode
+            onReceiptExpired: headerRoot.receiptOn = false
+            onUndoRequested: {
+                headerRoot.receiptOn = false;
+                if (headerRoot.receiptClears) headerRoot.upNextClear(); else headerRoot.upNextUndo();
+            }
+            onRemoveRequested: key => headerRoot.upNextRemove(key)
+            onClearRequested: { headerRoot.upNextClear(); headerRoot.upListOpen = false; }
+            canUnshuffle: headerRoot.upUnshuffle
+            onShuffleRequested: { headerRoot.upNextShuffle(); headerRoot.upUnshuffle = true; unshuffleTimer.restart(); }
+            onUnshuffleRequested: { headerRoot.upNextUnshuffle(); headerRoot.upUnshuffle = false; unshuffleTimer.stop(); }
+            onMoveRequested: (from, to) => headerRoot.upNextMove(from, to)
+            onPlayRequested: key => headerRoot.upNextPlay(key)
+            onCloseRequested: headerRoot.upListOpen = false
+        }
+    }
+
+    // Drop to queue: the swallowed cover drops from the middle of the mouth into the chip
+    RoundedImage {
+        id: upLander
+        visible: headerRoot.dropLand < 1 && upChip.visible
+        z: 13
+        readonly property point slot: {
+            var _dep = upChip.x + upChip.width + navCluster.x + headerRow.x + notchFrame.centerMid;
+            return upChip.mapToItem(headerRoot, upChip.slotX(Math.min(3, headerRoot.upNextEntries.length) - 1) + 8, upChip.height / 2);
+        }
+        readonly property real fromX: notchFrame.centerMid
+        readonly property real fromY: notchFrame.band + notchFrame.contentHeight + 14
+        readonly property real sz: 30 - 14 * headerRoot.dropLand
+        x: fromX + (slot.x - fromX) * headerRoot.dropLand - sz / 2
+        y: fromY + (slot.y - fromY) * headerRoot.dropLand - sz / 2 - 14 * Math.sin(Math.PI * headerRoot.dropLand)
+        width: sz; height: sz
+        radius: 5 + 3 * (1 - headerRoot.dropLand)
+        source: headerRoot.landCover
+        sourceSize: Qt.size(64, 64)
+        fallbackIcon: "../assets/icons/material/ms-queue_music.svg"
     }
 
     // Center notch slot for the Now Playing mode switcher (YTMusicNowPlayingView parents it here)
@@ -1391,6 +1689,104 @@ Rectangle {
                         headerRoot.downloadPopoverRequested();
                     }
                 }
+            }
+
+            // 4b. Up next ("Sắp phát", #13): the waiting songs' covers fanned, and how many. Only there
+            // while something waits; a dropped cover lands in it and the count rolls up.
+            Item {
+                id: upChip
+                readonly property int n: headerRoot.upNextEntries.length
+                readonly property bool landing: headerRoot.dropLand < 1
+                // while a cover lands, the chip still shows the stack from before it
+                readonly property int shownN: landing ? Math.min(headerRoot.landFromCount, n) : n
+                readonly property int stackN: Math.min(3, shownN)
+                readonly property int fullStack: Math.min(3, n)
+                function slotX(i) { return 4 + i * 9; }
+                readonly property real stackW: 16 + (Math.max(1, landing ? fullStack : stackN) - 1) * 9
+                visible: headerRoot.notchMode && (n > 0 || width > 0.5)
+                Layout.leftMargin: n > 0 ? headerRoot.navGap : 0
+                Layout.preferredWidth: n > 0 ? 4 + stackW + 6 + upCount.width + 8 : 0
+                Layout.preferredHeight: headerRoot.navBox
+                Behavior on Layout.preferredWidth { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
+                clip: true
+                readonly property bool underMood: headerRoot.moodCovers(upChip)
+                opacity: underMood ? 0 : 1
+                enabled: !underMood
+                Behavior on opacity { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+                Accessible.role: Accessible.Button
+                Accessible.name: I18n.tr("Sắp phát: ", "Up next: ") + n
+
+                Rectangle {
+                    anchors.fill: parent
+                    anchors.topMargin: 3; anchors.bottomMargin: 3
+                    radius: height / 2
+                    color: Qt.rgba(headerRoot.accentColor.r, headerRoot.accentColor.g, headerRoot.accentColor.b,
+                                   headerRoot.upListOpen ? 0.30 : upChipHover.hovered ? 0.22 : 0.12)
+                    Behavior on color { ColorAnimation { duration: 140 } }
+                }
+                HoverHandler { id: upChipHover }
+
+                Repeater {
+                    // the newest songs: the last three that wait
+                    model: upChip.stackN
+                    RoundedImage {
+                        readonly property var entry: headerRoot.upNextEntries[Math.max(0, upChip.shownN - upChip.stackN) + index]
+                        readonly property bool full: upChip.landing && upChip.shownN >= 3
+                        x: upChip.slotX(index) - (full ? 9 * headerRoot.dropLand : 0)
+                        opacity: full && index === 0 ? 1 - headerRoot.dropLand : 1
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 16; height: 16
+                        radius: 4
+                        z: index
+                        source: entry && headerRoot.coverOf ? (headerRoot.coverOf(entry.track) || "") : ""
+                        sourceSize: Qt.size(32, 32)
+                        initialsText: entry ? (entry.track.title || "") : ""
+                        borderColor: Qt.rgba(0, 0, 0, 0.55)
+                        borderWidth: 1
+                    }
+                }
+                // the count rolls: the old number goes up and out, the new one comes up from below
+                Item {
+                    id: upCount
+                    readonly property real roll: upChip.landing ? Math.max(0, Math.min(1, (headerRoot.dropLand - 0.45) / 0.55)) : 1
+                    readonly property string oldText: upChip.landing ? upChip.countText(headerRoot.landFromCount) : upChip.countText(upChip.n)
+                    readonly property string newText: upChip.countText(upChip.n)
+                    x: 4 + upChip.stackW + 6
+                    width: Math.max(cntOld.implicitWidth, cntNew.implicitWidth)
+                    height: parent.height
+                    clip: true
+                    Text {
+                        id: cntOld
+                        text: upCount.oldText
+                        y: (upCount.height - height) / 2 - (upChip.landing ? 14 * upCount.roll : 0)
+                        opacity: upChip.landing ? 1 - upCount.roll : 1
+                        color: "#ffffff"
+                        font.family: Theme.fontFamily
+                        font.pixelSize: 12
+                        font.weight: Font.DemiBold
+                    }
+                    Text {
+                        id: cntNew
+                        visible: upChip.landing
+                        text: upCount.newText
+                        y: (upCount.height - height) / 2 + 14 * (1 - upCount.roll)
+                        opacity: upCount.roll
+                        color: Qt.lighter(headerRoot.accentColor, 1.35)
+                        font.family: Theme.fontFamily
+                        font.pixelSize: 12
+                        font.weight: Font.DemiBold
+                    }
+                }
+                function countText(c) { return c > 99 ? "99+" : String(c); }
+
+                MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: headerRoot.toggleUpNextList()
+                }
+                ToolTip.visible: upChipHover.hovered && !headerRoot.upListOpen
+                ToolTip.text: I18n.tr("Sắp phát", "Up next")
+                ToolTip.delay: 500
             }
 
             // 5. Settings & Account Button

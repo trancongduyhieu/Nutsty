@@ -12,6 +12,7 @@ Item {
     property var activity: null
     property color accentColor: Theme.accent
     property real maxWidth: 440
+    property bool liteMode: false
 
     signal holdChanged(bool hold)
     signal activated()
@@ -63,11 +64,23 @@ Item {
     property bool keepBadge: false
     property real swapT: 1
     property var lastActivity: null
-    NumberAnimation on swapT { id: swapAnim; running: false; from: 0; to: 1; duration: 360 }
+    // a fresh peek (the notch was closed, or showed something that does not swap) arrives on its own:
+    // the cover drops in and blooms, the words rise a beat after. Slower than a swap, it is the
+    // moment the next song turns up.
+    property bool entering: false
+    NumberAnimation on swapT { id: swapAnim; running: false; from: 0; to: 1; duration: root.entering ? 640 : 480 }
     function swaps(t) { return t === "toast" || t === "peek" || t === "friend"; }
     onActivityChanged: {
         var prev = root.lastActivity;
         root.lastActivity = root.activity;
+        if (root.activity && root.activity.type === "peek" && !root.liteMode && (!prev || !root.swaps(prev.type))) {
+            root.entering = true;
+            root.outType = "";
+            root.outStart = 0;
+            swapAnim.restart();
+            return;
+        }
+        root.entering = false;
         if (!prev || !root.activity || !root.swaps(prev.type) || !root.swaps(root.activity.type)
             || prev.token === root.activity.token) return;
         // the same toast again just restarts its timer: nothing to swap
@@ -140,6 +153,7 @@ Item {
         coverFrom: 0.9
         textShow: root.outStart * (1 - root.outGone)
         textShift: -8 * root.outGone
+        liteMode: root.liteMode
     }
 
     // current track
@@ -151,8 +165,12 @@ Item {
         accentColor: root.accentColor
         maxTextWidth: root.maxWidth - 24 - 42 - 26
         coverShow: root.inAmount(root.swapT)
+        coverFrom: root.entering ? 0.62 : 0.82
+        coverDrop: root.entering ? 10 : 0
         textShow: root.textInAmount(root.swapT)
-        textShift: 8 * (1 - root.textInAmount(root.swapT))
+        textShift: (root.entering ? 12 : 8) * (1 - root.textInAmount(root.swapT))
+        live: true
+        liteMode: root.liteMode
     }
 
     // outgoing friend peek (only while a swap runs): its words leave, its cover stays solid

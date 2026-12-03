@@ -9,6 +9,14 @@ Số phiên bản có dạng `A.B.C`, ví dụ `1.2.0`:
 
 ## [Unreleased]
 
+### Added
+- **Kéo bài lên tai thỏ để phát tiếp theo**: Kéo một bài hát, danh sách phát, album hay lối tắt trong Thư viện lên tai thỏ giữa rồi thả ra, các bài đó xếp ngay sau bài đang phát. Lúc kéo, tai thỏ nở ra đón và viền tai thỏ lóe một vệt sáng chạy từ giữa ra hai bên khi bạn thả.
+- **Thẻ xác nhận có nút Hoàn tác**: Sau khi thả, tai thỏ hiện ảnh bìa, tên bài hoặc tên danh sách vừa thêm, kèm nút Hoàn tác. Nút có một vệt màu cạn dần cho biết còn bao lâu để hoàn tác; rê chuột lên thì vệt dừng lại chờ bạn.
+- **Danh sách Sắp phát trong tai thỏ**: Bấm vào tai thỏ để xem các bài đang chờ phát. Rê lên một bài để phát ngay hoặc bỏ nó khỏi danh sách, nút "Xóa hết" để bỏ tất cả. Giữ chuột kéo một bài lên xuống để đổi thứ tự: các bài khác dạt ra nhường chỗ, kéo sát mép trên hay dưới thì danh sách tự cuộn theo, kéo hẳn ra ngoài rồi thả là bỏ bài đó.
+- **Trộn danh sách Sắp phát**: Nút "Trộn" ở đầu danh sách xáo lại thứ tự các bài đang chờ, mỗi bài trượt từ chỗ cũ sang chỗ mới. Trong vài giây sau đó nút đổi thành "Hoàn tác" để trả lại thứ tự cũ. Chế độ phát ngẫu nhiên không đụng tới các bài bạn đã tự xếp, giống Spotify, nên nút này là cách để trộn chúng.
+- **Sắp phát được giữ khi đổi bài**: Bấm sang bài khác giữa chừng, các bài bạn đã xếp vẫn đợi sau bài mới, và tai thỏ nhắc bạn rằng chúng vẫn còn đó.
+- **Bài tiếp theo hiện lên êm hơn**: Khi chuẩn bị sang bài kế, ảnh bìa rơi nhẹ xuống và chữ trượt vào chậm rãi hơn. Biểu tượng sóng âm cạnh tên bài giờ nhảy theo như đồng hồ đo âm lượng (đứng yên khi bật Chế độ nhẹ).
+
 ### Fixed
 - **Đổi bài trên Windows không còn phát lại bài cũ**: Trước đây khi chuyển sang bài khác trên Windows, trong lúc bài mới còn đang tải thì bài vừa nghe tự kêu lại vài giây, nghe như bị lag. Giờ bài cũ im hẳn cho tới khi bài mới bắt đầu phát.
 - **Nghe cùng không còn tự đổi bài**: Khi đang nghe theo một người bạn, hết bài thì máy bạn đôi khi tự chọn một bài khác trong danh sách gợi ý của mình, rồi đổi luôn bài của người kia dù không ai bấm gì. Giờ máy bạn chờ người đang phát chọn bài tiếp theo. Khi bài của họ hết và tự sang bài kế, bạn thấy thông báo "Bài tiếp theo: ..." thay vì "đã chuyển bài hát", để không ai tưởng là người kia vừa đổi bài.

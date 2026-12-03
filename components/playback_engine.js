@@ -245,6 +245,8 @@ function peekNextTrack(win) {
     if (!win.currentTrack || !win.currentTracks || win.currentTracks.length === 0) return null;
     var curIdx = win.currentTracks.findIndex(t => win.isSameTrack(t, win.currentTrack));
     if (curIdx === -1) return win.currentTracks[0];
+    var headIdx = upNextHeadIndex(win);
+    if (headIdx >= 0) return win.currentTracks[headIdx];
     if (win.isShuffle && win.currentTracks.length > 1) {
         var curKey = trackKeyOf(win.currentTrack);
         var pick = win.shuffleNextPick;
@@ -732,7 +734,12 @@ function playNext(win, autoAdvance) {
     var curIdx = win.currentTracks.findIndex(t => win.isSameTrack(t, win.currentTrack));
     var curKey = trackKeyOf(win.currentTrack);
     var nextIdx = -1;
-    if (win.isShuffle && win.currentTracks.length > 1 && curIdx !== -1) {
+    var headIdx = upNextHeadIndex(win);
+    if (headIdx >= 0) {
+        // songs put in line by hand come first, shuffle or not
+        if (win.isShuffle) { markShufflePlayed(win, curKey); win.shuffleNextPick = null; }
+        nextIdx = headIdx;
+    } else if (win.isShuffle && win.currentTracks.length > 1 && curIdx !== -1) {
         markShufflePlayed(win, curKey);
         var pick = win.shuffleNextPick;
         if (pick && pick.fromKey === curKey && pick.index < win.currentTracks.length && pick.index !== curIdx) {
@@ -892,6 +899,7 @@ function handleDislikedTrack(win, trk) {
         win.playNext();
     }
 
+    forgetUpNext(win, function (t) { return vid ? vidOf(t) === vid : win.isSameTrack(t, trk); });
     win.currentTracks = remaining;
     win.browsingTracks = (win.browsingTracks || []).filter(function (t) {
         return vid ? vidOf(t) !== vid : !win.isSameTrack(t, trk);
@@ -956,6 +964,7 @@ function appendTrackToQueue(win, trk) {
 function removeTrackFromQueue(win, trk) {
     if (!trk || !win.currentTracks) return;
     var idx = win.currentTracks.findIndex(t => win.isSameTrack(t, trk));
+    forgetUpNext(win, t => win.isSameTrack(t, trk));
     if (idx >= 0) {
         var updated = win.currentTracks.slice();
         updated.splice(idx, 1);
@@ -972,7 +981,198 @@ function moveQueueTrack(win, from, to) {
     var item = updated.splice(from, 1)[0];
     updated.splice(to, 0, item);
     win.shuffleNextPick = null;
+    // a song moved out of the up-next block is an ordinary queue song again
+    if (item && upNextIndexOf(win, item) >= 0) win.upNext = win.upNext.filter(e => e.key !== trackKeyOf(item));
     win.currentTracks = updated;
+}
+
+// ---- Up next ("Sắp phát") -------------------------------------------------------------------
+// Songs the user put in line by hand (dropped on the notch, or "Thêm vào hàng đợi"). They play right
+// after the current song in the order they were added, before the rest of the queue and before a
+// shuffle pick, and sit in `currentTracks` as one block after the current song.
+// `win.upNext` holds {key, track, origIndex}: origIndex is where the song was in the queue before it
+// was pulled up (-1 when it was not in the queue), so an undo can put it back.
+
+function upNextIndexOf(win, trk) {
+    var k = trackKeyOf(trk);
+    var list = win.upNext || [];
+    for (var i = 0; i < list.length; i++) if (list[i].key === k) return i;
+    return -1;
+}
+
+// `list` without the up-next songs, then the up-next block right after the current song
+function layoutUpNext(win, base) {
+    var keys = {};
+    (win.upNext || []).forEach(e => keys[e.key] = true);
+    var rest = base.filter(t => !keys[trackKeyOf(t)] || win.isSameTrack(t, win.currentTrack));
+    var curIdx = rest.findIndex(t => win.isSameTrack(t, win.currentTrack));
+    var block = (win.upNext || []).map(e => e.track);
+    rest.splice(curIdx + 1, 0, ...block);
+    return rest;
+}
+
+// What a drop of `tracks` would do, without doing it: {fresh, dupes, isCurrent}
+function previewUpNext(win, tracks) {
+    var fresh = [], dupes = 0, isCurrent = false, seen = {};
+    (tracks || []).forEach(t => {
+        var k = trackKeyOf(t);
+        if (!t || !k || seen[k]) return;
+        seen[k] = true;
+        if (win.currentTrack && win.isSameTrack(t, win.currentTrack)) { isCurrent = true; return; }
+        if (upNextIndexOf(win, t) >= 0) { dupes++; return; }
+        fresh.push(t);
+    });
+    return { fresh: fresh, dupes: dupes, isCurrent: isCurrent };
+}
+
+// Adds `tracks` to the end of up next. Nothing playing: the first one plays now and the rest line
+// up behind it. `atFront` puts them ahead of the songs already waiting ("Phát tiếp theo"), moving a
+// song that was already waiting. Returns {added: [keys], playedNow: bool, dupes, isCurrent}.
+function enqueueUpNext(win, tracks, atFront) {
+    if (atFront) {
+        var moving = {};
+        (tracks || []).forEach(t => moving[trackKeyOf(t)] = true);
+        win.upNext = (win.upNext || []).filter(e => !moving[e.key]);
+    }
+    var pv = previewUpNext(win, tracks);
+    var res = { added: [], playedNow: false, dupes: pv.dupes, isCurrent: pv.isCurrent };
+    if (pv.fresh.length === 0) return res;
+    var fresh = pv.fresh;
+    if (!win.currentTrack) {
+        // the queue is just these: the first plays, the rest are up next behind it (set directly,
+        // since a song that has to be looked up first only becomes current later)
+        var first = fresh.shift();
+        win.upNext = fresh.map(t => ({ key: trackKeyOf(t), track: t, origIndex: -1 }));
+        win.currentTracks = [first].concat(fresh);
+        res.playedNow = true;
+        res.added = fresh.map(t => trackKeyOf(t));
+        if (isTrackOnline(first)) win.playOnlineTrack(first, false);
+        else win.playTrack(first);
+        return res;
+    }
+    var base = (win.currentTracks || []).slice();
+    if (base.length === 0 && win.currentTrack) base = [win.currentTrack];
+    var entries = [];
+    fresh.forEach(t => {
+        var k = trackKeyOf(t);
+        var at = base.findIndex(q => trackKeyOf(q) === k);
+        entries.push({ key: k, track: at >= 0 ? base[at] : t, origIndex: res.playedNow ? -1 : at });
+        res.added.push(k);
+    });
+    win.upNext = atFront ? entries.concat(win.upNext || []) : (win.upNext || []).concat(entries);
+    win.shuffleNextPick = null;
+    win.currentTracks = layoutUpNext(win, base);
+    return res;
+}
+
+// Takes songs back out of up next. `restore` puts a song that was already in the queue back where
+// it was (an undo); otherwise it leaves the queue too (the user removed it).
+function removeUpNext(win, keys, restore) {
+    var drop = {};
+    (keys || []).forEach(k => drop[k] = true);
+    var gone = (win.upNext || []).filter(e => drop[e.key]);
+    if (gone.length === 0) return;
+    win.upNext = win.upNext.filter(e => !drop[e.key]);
+    var base = (win.currentTracks || []).filter(t => !drop[trackKeyOf(t)] || win.isSameTrack(t, win.currentTrack));
+    if (restore) {
+        gone.filter(e => e.origIndex >= 0).sort((a, b) => a.origIndex - b.origIndex)
+            .forEach(e => base.splice(Math.min(e.origIndex, base.length), 0, e.track));
+    }
+    win.shuffleNextPick = null;
+    win.currentTracks = layoutUpNext(win, base);
+}
+
+// Reorders up next (the island's list)
+function moveUpNext(win, from, to) {
+    var list = (win.upNext || []).slice();
+    if (from === to || from < 0 || to < 0 || from >= list.length || to >= list.length) return;
+    list.splice(to, 0, list.splice(from, 1)[0]);
+    win.upNext = list;
+    win.shuffleNextPick = null;
+    win.currentTracks = layoutUpNext(win, win.currentTracks || []);
+}
+
+// "Trộn": a new random order for the songs waiting (Fisher-Yates; never the same order back when
+// there is more than one). Returns the keys in their old order, for undo, or null when nothing moved.
+function shuffleUpNext(win, rand) {
+    var list = (win.upNext || []).slice();
+    if (list.length < 2) return null;
+    var before = list.map(e => e.key);
+    var r = rand || Math.random;
+    for (var tries = 0; tries < 8; tries++) {
+        for (var i = list.length - 1; i > 0; i--) {
+            var j = Math.floor(r() * (i + 1));
+            var tmp = list[i]; list[i] = list[j]; list[j] = tmp;
+        }
+        if (list.some((e, k) => e.key !== before[k])) break;
+    }
+    if (list.every((e, k) => e.key === before[k])) list.push(list.shift());
+    win.upNext = list;
+    win.shuffleNextPick = null;
+    win.currentTracks = layoutUpNext(win, win.currentTracks || []);
+    return before;
+}
+
+// Put up next back in an order given by keys (undo of a shuffle); songs no longer waiting are skipped,
+// songs added since keep their place at the end
+function orderUpNext(win, keys) {
+    var list = (win.upNext || []).slice();
+    var at = {};
+    (keys || []).forEach((k, i) => at[k] = i);
+    var known = list.filter(e => at[e.key] !== undefined).sort((a, b) => at[a.key] - at[b.key]);
+    var extra = list.filter(e => at[e.key] === undefined);
+    win.upNext = known.concat(extra);
+    win.shuffleNextPick = null;
+    win.currentTracks = layoutUpNext(win, win.currentTracks || []);
+}
+
+// Songs taken out of the queue on purpose (removed, disliked, deleted) leave up next too
+function forgetUpNext(win, pred) {
+    var list = win.upNext || [];
+    if (list.length === 0) return;
+    var kept = list.filter(e => !pred(e.track));
+    if (kept.length !== list.length) win.upNext = kept;
+}
+
+// The current song changed or the queue was replaced. The song now playing leaves up next. Up next
+// outlives a new playlist or album (as Spotify's queue does): if the block went missing or is not
+// right after the current song any more, it is put back there. Returns true when it changed the queue.
+function pruneUpNext(win) {
+    var list = win.upNext || [];
+    if (list.length === 0) return false;
+    var curKey = trackKeyOf(win.currentTrack);
+    if (curKey && list.some(e => e.key === curKey)) {
+        list = list.filter(e => e.key !== curKey);
+        win.upNext = list;
+        if (list.length === 0) return false;
+    }
+    var q = win.currentTracks || [];
+    var curIdx = q.findIndex(t => win.isSameTrack(t, win.currentTrack));
+    // a queue that does not hold the current song is one about to start playing: leave it for now
+    if (curIdx < 0 && win.currentTrack) return false;
+    var inPlace = list.every((e, i) => q[curIdx + 1 + i] && trackKeyOf(q[curIdx + 1 + i]) === e.key);
+    if (inPlace) return false;
+    // the queue was replaced (a song or playlist started by hand), not just walked through
+    var inQueue = {};
+    q.forEach(t => inQueue[trackKeyOf(t)] = true);
+    var kept = list.some(e => !inQueue[e.key]);
+    // the block's songs as they are in the new queue (it may carry fresher data), else as dropped
+    var byKey = {};
+    q.forEach(t => byKey[trackKeyOf(t)] = t);
+    win.upNext = list.map(e => byKey[e.key] ? { key: e.key, track: byKey[e.key], origIndex: -1 } : e);
+    win.shuffleNextPick = null;
+    win.currentTracks = layoutUpNext(win, q);
+    return kept ? "kept" : true;
+}
+
+// The first up-next song still in the queue, as an index into `currentTracks`
+function upNextHeadIndex(win) {
+    var list = win.upNext || [];
+    for (var i = 0; i < list.length; i++) {
+        var idx = win.currentTracks.findIndex(t => trackKeyOf(t) === list[i].key);
+        if (idx >= 0 && !win.isSameTrack(win.currentTracks[idx], win.currentTrack)) return idx;
+    }
+    return -1;
 }
 
 function deleteLocalTrack(win, trk) {
@@ -993,6 +1193,7 @@ function deleteLocalTrack(win, trk) {
     var wasPlaying = win.isPlaying;
     var isCurrent = win.isSameTrack(win.currentTrack, trk);
 
+    forgetUpNext(win, t => win.isSameTrack(t, trk));
     win.currentTracks = win.currentTracks.filter(t => !win.isSameTrack(t, trk));
     win.allTracks = win.allTracks.filter(t => !win.isSameTrack(t, trk));
     win.browsingTracks = win.browsingTracks.filter(t => !win.isSameTrack(t, trk));
@@ -1028,6 +1229,7 @@ function batchDeleteTracks(win, paths) {
 
     var currentDeleted = win.currentTrack && pathSet[win.currentTrack.path];
 
+    forgetUpNext(win, t => !!pathSet[t.path]);
     win.currentTracks = win.currentTracks.filter(t => !pathSet[t.path]);
     win.allTracks = win.allTracks.filter(t => !pathSet[t.path]);
     win.browsingTracks = win.browsingTracks.filter(t => !pathSet[t.path]);

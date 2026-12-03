@@ -2342,6 +2342,7 @@ Scope {
         trackChangeReportTimer.restart();
         win.fxOnTrackChanged();
         win.peekTrackInNotch();
+        win.keepUpNext();
     }
     // A new track briefly peeks out of the center notch (boring.notch's sneak peek). Not on the
     // track restored at launch, and not in Now Playing, where the cover is already on screen.
@@ -2780,6 +2781,7 @@ Scope {
     Shortcut { sequence: "Ctrl+/"; context: Qt.ApplicationShortcut; onActivated: win.toggleShortcutsPanel() }
 
     Component.onCompleted: {
+        NotchDrop.judge = p => win.upNextVerdict(p);
         // A crash during Listen Along can leave the suspension flag behind
         Quickshell.execDetached(["python3", win.appDir + "/backend/player_daemon.py", "lossless_suspend", "0"]);
         win.coListeningWasActive = win.isCoListeningActive;
@@ -3116,6 +3118,19 @@ Scope {
                     if (key === "suggest") suggestTrackToast.dismiss();
                     else if (key === "invite") listenInviteToast.dismiss();
                     else if (key === "resume") resumeListeningToast.dismiss();
+                }
+                // Sắp phát (#13)
+                upNextEntries: win.upNext
+                coverOf: t => win.getTrackCoverUrl(t)
+                onUpNextUndo: PlaybackEngine.removeUpNext(win, win.lastUpNextKeys, true)
+                onUpNextRemove: key => PlaybackEngine.removeUpNext(win, [key], false)
+                onUpNextClear: PlaybackEngine.removeUpNext(win, win.upNext.map(e => e.key), false)
+                onUpNextMove: (from, to) => PlaybackEngine.moveUpNext(win, from, to)
+                onUpNextShuffle: win.lastUpNextOrder = PlaybackEngine.shuffleUpNext(win)
+                onUpNextUnshuffle: { if (win.lastUpNextOrder) PlaybackEngine.orderUpNext(win, win.lastUpNextOrder); win.lastUpNextOrder = null; }
+                onUpNextPlay: key => {
+                    var e = win.upNext.find(x => x.key === key);
+                    if (e) PlaybackEngine.triggerRapidTrackSwitch(win, e.track);
                 }
                 currentTab: win.currentTab
                 currentView: win.currentView
@@ -5031,6 +5046,12 @@ Scope {
             onHoldChanged: hold => hold ? toastTimer.stop() : toastTimer.restart()
             onDismissed: win.toastVisible = false
         }
+
+        // the card lifted toward the notch (#13)
+        NotchDragGhost {
+            z: 9999
+            liteMode: win.liteMode
+        }
     }
 
     Timer {
@@ -5828,12 +5849,160 @@ Scope {
         return PlaybackEngine.handleDislikedTrack(win, trk);
     }
 
+    // "Phát tiếp theo" / "Thêm vào hàng đợi" from a menu or a host's suggestion: the same "Sắp phát"
+    // as a drop on the notch, with the same landing in the notch (minus the drag)
     function insertTrackPlayNext(trk) {
-        return PlaybackEngine.insertTrackPlayNext(win, trk);
+        if (trk) win.queueFromMenu([trk], true);
     }
 
     function appendTrackToQueue(trk) {
-        return PlaybackEngine.appendTrackToQueue(win, trk);
+        if (trk) win.queueFromMenu([trk], false);
+    }
+
+    // ---- Up next ("Sắp phát", issue #13) ---------------------------------------------------
+    // Songs put in line by hand play right after the current one (PlaybackEngine.enqueueUpNext).
+    // They come from a drop on the notch (NotchDrop, judged here first), or a menu.
+    property var upNext: []
+    property var lastUpNextKeys: []
+    property var lastUpNextOrder: null     // up next's order before the last "Trộn", for its undo
+    onCurrentTracksChanged: win.keepUpNext()
+    // up next survives a song or playlist picked by hand; the notch says so once, with a way out
+    function keepUpNext() {
+        if (PlaybackEngine.pruneUpNext(win) === "kept" && win.upNext.length > 0) topHeader.upNextKept(win.upNext.length);
+    }
+    readonly property int upNextCap: 100
+    function listenAlongHostName() {
+        var f = win.listeningAlongFriend;
+        return f ? (f.user_name || f.name || I18n.tr("chủ phòng", "the host")) : "";
+    }
+    // can this drop go in? {ok, reason}: `reason` is what the notch says while the card is over it
+    function upNextVerdict(p) {
+        if (!p) return { ok: false, reason: "" };
+        var guest = PlaybackEngine.isListenAlongGuest(win);
+        if (p.kind === "track") {
+            if (win.currentTrack && win.isSameTrack(p.item, win.currentTrack))
+                return { ok: false, reason: I18n.tr("Bài này đang phát", "This song is playing") };
+            if (!guest && PlaybackEngine.upNextIndexOf(win, p.item) >= 0)
+                return { ok: false, reason: I18n.tr("Bài này đã có trong Sắp phát", "Already in Up next") };
+        }
+        if (guest) {
+            if (p.kind !== "track")
+                return { ok: false, reason: I18n.tr("Đang nghe cùng: chỉ gợi ý được từng bài", "Listening along: suggest one song at a time") };
+            return { ok: true, reason: I18n.tr("Thả để gợi ý cho ", "Drop to suggest to ") + win.listenAlongHostName() };
+        }
+        return { ok: true, reason: "" };
+    }
+    Connections {
+        target: NotchDrop
+        function onSwallowed(p) { win.dropToUpNext(p); }
+        function onRefused(p, reason) { if (reason) win.showToast(reason); }
+    }
+
+    function suggestToHostFromNotch(trk) {
+        var f = win.listeningAlongFriend;
+        var hostId = f ? (f.tag || f.user_id || f.user_email || "") : "";
+        if (!hostId) { topHeader.upNextRejected(); return; }
+        win.sendSocialEventFast("track_suggest", hostId, { track: trk });
+        topHeader.upNextReceived("", win.upNext.length, I18n.tr("Đã gợi ý cho ", "Suggested to ") + win.listenAlongHostName(), false);
+    }
+
+    function dropToUpNext(p) {
+        if (!p) return;
+        if (PlaybackEngine.isListenAlongGuest(win)) {
+            if (p.kind === "track") win.suggestToHostFromNotch(p.item);
+            else topHeader.upNextRejected();
+            return;
+        }
+        var it = p.item;
+        var tracks = null;
+        if (p.kind === "track") tracks = [it];
+        else if (p.kind === "tracks") tracks = it || [];
+        else if (p.kind === "library") {
+            tracks = p.libraryKind === "liked" ? win.likedTracksList
+                : p.libraryKind === "downloads" ? win.allTracks
+                : ((playlistStore.find(it.id || it.playlistId) || it).tracks || []);
+        } else if (p.kind === "playlist" && playlistStore.isCustom(it)) {
+            tracks = (playlistStore.find(it.id || it.playlistId) || it).tracks || [];
+        }
+        if (tracks !== null) { win.commitUpNext(tracks, p.image, false, false, p.title || ""); return; }
+        // an online playlist or album: its songs come first
+        var id = p.kind === "album" ? (it.browseId || it.playlistId || it.id || "") : (it.playlistId || it.browseId || it.id || "");
+        if (!id) { topHeader.upNextRejected(); return; }
+        topHeader.upNextLoading(I18n.tr("Đang lấy bài từ ", "Getting songs from ") + (p.title || I18n.tr("danh sách phát", "the playlist")));
+        upNextFetchProc.running = false;
+        upNextFetchProc.drop = p;
+        upNextFetchProc.lastLine = "";
+        upNextFetchProc.command = ["python3", "-u", win.appDir + "/backend/ytmusic_helper.py", p.kind === "album" ? "album" : "playlist", id];
+        upNextFetchProc.running = true;
+    }
+
+    function queueFromMenu(tracks, atFront) {
+        if (PlaybackEngine.isListenAlongGuest(win)) {
+            win.suggestToHostFromNotch(tracks[0]);
+            return;
+        }
+        var t = tracks[0];
+        if (t && win.currentTrack && win.isSameTrack(t, win.currentTrack) && tracks.length === 1) {
+            win.showToast(I18n.tr("Bài này đang phát", "This song is playing"));
+            return;
+        }
+        topHeader.upNextNudge();
+        win.commitUpNext(tracks, win.getTrackCoverUrl(t), !!atFront, true);
+    }
+
+    // puts `tracks` in Sắp phát and tells the notch; at most upNextCap songs from one drop
+    function commitUpNext(tracks, cover, atFront, fromMenu, title) {
+        var list = (tracks || []).filter(t => !!t);
+        var capped = list.length > win.upNextCap;
+        if (capped) list = list.slice(0, win.upNextCap);
+        var before = win.upNext.length;
+        var res = PlaybackEngine.enqueueUpNext(win, list, atFront);
+        if (res.added.length === 0 && !res.playedNow) {
+            topHeader.upNextRejected();
+            win.showToast(list.length === 0 ? I18n.tr("Danh sách phát rỗng", "Playlist is empty")
+                : list.length === 1 && res.isCurrent ? I18n.tr("Bài này đang phát", "This song is playing")
+                : list.length === 1 ? I18n.tr("Bài này đã có trong Sắp phát", "Already in Up next")
+                : I18n.tr("Các bài này đã có trong Sắp phát", "These songs are already in Up next"));
+            return;
+        }
+        var n = res.added.length;
+        win.lastUpNextKeys = res.added;
+        var text;
+        if (res.playedNow) text = n > 0 ? I18n.tr("Đang phát, " + n + " bài nữa trong Sắp phát", "Playing now, " + n + " more in Up next")
+                                        : I18n.tr("Đang phát", "Playing now");
+        else if (n === 1) text = atFront && fromMenu ? I18n.tr("Sẽ phát tiếp theo", "Playing next") : I18n.tr("Đã thêm vào Sắp phát", "Added to Up next");
+        else text = I18n.tr("Đã thêm " + n + " bài vào Sắp phát", "Added " + n + " songs to Up next");
+        if (capped) text += I18n.tr(" (" + win.upNextCap + " bài đầu)", " (first " + win.upNextCap + ")");
+        var what = res.playedNow ? (win.currentTrack ? (win.currentTrack.title || "") : "")
+            : n === 1 ? (list.find(t => PlaybackEngine.trackKeyOf(t) === res.added[0]) || list[0]).title || ""
+            : (title || "");
+        topHeader.upNextReceived(cover || win.getTrackCoverUrl(list[0]), before, text, !res.playedNow, what);
+    }
+
+    Process {
+        id: upNextFetchProc
+        property var drop: null
+        property string lastLine: ""
+        stdout: SplitParser {
+            splitMarker: "\n"
+            onRead: data => { if (data && data.trim() !== "") upNextFetchProc.lastLine = data; }
+        }
+        onExited: {
+            var p = upNextFetchProc.drop;
+            upNextFetchProc.drop = null;
+            if (!p) return;
+            var tracks = [];
+            try {
+                var res = JSON.parse(upNextFetchProc.lastLine);
+                tracks = Array.isArray(res) ? res : (res && Array.isArray(res.tracks) ? res.tracks : []);
+            } catch (e) { tracks = []; }
+            if (tracks.length === 0) {
+                topHeader.upNextRejected();
+                win.showToast(I18n.tr("Không lấy được bài từ ", "Could not get the songs from ") + (p.title || I18n.tr("danh sách này", "this list")), "error");
+                return;
+            }
+            win.commitUpNext(tracks, p.image, false, false, p.title || "");
+        }
     }
 
     function removeTrackFromQueue(trk) {

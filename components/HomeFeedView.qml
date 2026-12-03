@@ -123,6 +123,18 @@ Rectangle {
     onIsLoadingChanged: checkRevealTrigger()
     Component.onCompleted: checkRevealTrigger()
 
+    // what a card is, for clicks and for a drag to the notch (#13)
+    function cardKind(m) {
+        if (!m) return "playlist";
+        if (m.type === "album" || (m.browseId && String(m.browseId).startsWith("MPREb_")) || (m.playlistId && String(m.playlistId).startsWith("MPREb_"))) return "album";
+        if (m.type === "track" || (m.path && m.path.indexOf("ytdl://") === 0) || m.videoId) return "track";
+        return "playlist";
+    }
+    function dragPayloadFor(kind, m) {
+        if (!m) return null;
+        return { kind: kind, item: m, image: m.thumbnail || m.cover || m.image || m.artUrl || "", title: m.title || m.name || "" };
+    }
+
     signal moodSelected(string title, string params)
     signal trackPlayRequested(var trk)
     signal playSectionRequested(var trackList)
@@ -498,7 +510,7 @@ Rectangle {
 
                         property real revealOpacity: 1.0
 
-                        opacity: revealOpacity
+                        opacity: revealOpacity * (NotchDrop.source === vCard && (NotchDrop.dragging || NotchDrop.flying) ? 0.35 : 1)
                         Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
 
                         readonly property string itemKey: String((modelData ? (modelData.videoId || modelData.path || modelData.title) : "") || "")
@@ -674,14 +686,16 @@ Rectangle {
                             }
                         }
 
-                        MouseArea {
+                        NotchDragArea {
                             id: vCardMouse
+                            dragPayload: root.dragPayloadFor("track", modelData)
+                            ghostAnchor: vCard
                             anchors.fill: parent
                             hoverEnabled: true
                             preventStealing: true
                             cursorShape: Qt.PointingHandCursor
                             acceptedButtons: Qt.LeftButton | Qt.RightButton
-                            onClicked: mouse => {
+                            onTapped: mouse => {
                                 if (mouse.button === Qt.RightButton) {
                                     var pt = vCard.mapToItem(null, mouse.x, mouse.y);
                                     root.trackContextMenuRequested(modelData, pt.x, pt.y);
@@ -731,6 +745,9 @@ Rectangle {
 
                                 Rectangle {
                                     id: gridItem
+                                    // lifted toward the notch: the card waits, dimmed, until the ghost lands or flies back
+                                    opacity: NotchDrop.source === gridItem && (NotchDrop.dragging || NotchDrop.flying) ? 0.35 : 1
+                                    Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
                                     width: colWrapper.width
                                     height: 54
                                     radius: 6
@@ -897,14 +914,16 @@ Rectangle {
                                         }
                                     }
 
-                                    MouseArea {
+                                    NotchDragArea {
                                         id: rowMouse
+                                        dragPayload: root.dragPayloadFor("track", modelData)
+                                        ghostAnchor: gridItem
                                         anchors.fill: parent
                                         hoverEnabled: true
                                         preventStealing: true
                                         cursorShape: Qt.PointingHandCursor
                                         acceptedButtons: Qt.LeftButton | Qt.RightButton
-                                        onClicked: mouse => {
+                                        onTapped: mouse => {
                                             if (mouse.button === Qt.RightButton) {
                                                 var pt = gridItem.mapToItem(null, mouse.x, mouse.y);
                                                 root.trackContextMenuRequested(modelData, pt.x, pt.y);
@@ -956,7 +975,7 @@ Rectangle {
 
                         property real revealOpacity: 1.0
 
-                        opacity: revealOpacity
+                        opacity: revealOpacity * (NotchDrop.source === aCard && (NotchDrop.dragging || NotchDrop.flying) ? 0.35 : 1)
                         Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
 
                         readonly property string itemKey: String((modelData ? (modelData.browseId || modelData.playlistId || modelData.id || modelData.title) : "") || "")
@@ -1183,21 +1202,24 @@ Rectangle {
                             }
                         }
 
-                        MouseArea {
+                        NotchDragArea {
                             id: aCardMouse
+                            dragPayload: root.dragPayloadFor(root.cardKind(modelData), modelData)
+                            ghostAnchor: aCard
                             anchors.fill: parent
                             hoverEnabled: true
                             preventStealing: true
                             cursorShape: Qt.PointingHandCursor
                             acceptedButtons: Qt.LeftButton | Qt.RightButton
-                            onClicked: mouse => {
+                            onTapped: mouse => {
                                 if (mouse.button === Qt.RightButton) {
                                     var pt = aCard.mapToItem(null, mouse.x, mouse.y);
                                     root.trackContextMenuRequested(modelData, pt.x, pt.y);
                                 } else {
-                                    if (modelData.type === "album" || (modelData.browseId && String(modelData.browseId).startsWith("MPREb_")) || (modelData.playlistId && String(modelData.playlistId).startsWith("MPREb_"))) {
+                                    var kind = root.cardKind(modelData);
+                                    if (kind === "album") {
                                         root.playlistSelected(modelData);
-                                    } else if (modelData.type === "track" || (modelData.path && modelData.path.indexOf("ytdl://") === 0) || modelData.videoId) {
+                                    } else if (kind === "track") {
                                         root.trackPlayRequested(modelData);
                                     } else {
                                         root.playlistSelected(modelData);
@@ -1246,6 +1268,9 @@ Rectangle {
 
                                 Rectangle {
                                     id: qpCard
+                                    // lifted toward the notch: the card waits, dimmed, until the ghost lands or flies back
+                                    opacity: NotchDrop.source === qpCard && (NotchDrop.dragging || NotchDrop.flying) ? 0.35 : 1
+                                    Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
                                     width: qpColWrapper.width
                                     height: 54
                                     radius: 6
@@ -1393,14 +1418,16 @@ Rectangle {
                                         }
                                     }
 
-                                    MouseArea {
+                                    NotchDragArea {
                                         id: qpMouse
+                                        dragPayload: root.dragPayloadFor("track", modelData)
+                                        ghostAnchor: qpCard
                                         anchors.fill: parent
                                         hoverEnabled: true
                                         preventStealing: true
                                         cursorShape: Qt.PointingHandCursor
                                         acceptedButtons: Qt.LeftButton | Qt.RightButton
-                                        onClicked: mouse => {
+                                        onTapped: mouse => {
                                             if (mouse.button === Qt.RightButton) {
                                                 var pt = qpCard.mapToItem(null, mouse.x, mouse.y);
                                                 root.trackContextMenuRequested(modelData, pt.x, pt.y);
@@ -1452,7 +1479,7 @@ Rectangle {
 
                         property real revealOpacity: 1.0
 
-                        opacity: revealOpacity
+                        opacity: revealOpacity * (NotchDrop.source === plCard && (NotchDrop.dragging || NotchDrop.flying) ? 0.35 : 1)
                         Behavior on opacity { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
 
                         readonly property string itemKey: String((modelData ? (modelData.browseId || modelData.playlistId || modelData.id || modelData.title) : "") || "")
@@ -1619,13 +1646,15 @@ Rectangle {
                             Item { Layout.fillHeight: true }
                         }
 
-                        MouseArea {
+                        NotchDragArea {
                             id: plMouse
+                            dragPayload: root.dragPayloadFor("playlist", modelData)
+                            ghostAnchor: plCard
                             anchors.fill: parent
                             hoverEnabled: true
                             preventStealing: true
                             cursorShape: Qt.PointingHandCursor
-                            onClicked: root.playlistSelected(modelData)
+                            onTapped: mouse => { if (mouse.button === Qt.LeftButton) root.playlistSelected(modelData); }
                         }
                     }
                 }

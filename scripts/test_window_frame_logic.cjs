@@ -149,6 +149,15 @@ assert.ok(big > 0.2 && big < 1.05, 'long frame ' + big);
     assert.strictEqual(part[0].at(-1).y, 36);
     assert.ok(Math.abs((part[0].at(-1).x - 800) + (part[1].at(-1).x - 800)) < 1e-9);
     assert.strictEqual(L.centerRimSweep(1600, 0, 228, 60, 0, 0, 0), "");
+    // a travelling stretch: it no longer starts at the middle, still ends at the head, still mirrored
+    const tail = L.centerRimSweep(1600, 0, 228, 60, 0, 0, 0.6, 0.3).split(/(?=M )/).map(points);
+    assert.strictEqual(tail.length, 2);
+    assert.ok(tail[0][0].x > 800 && tail[1][0].x < 800, JSON.stringify(tail));
+    assert.ok(Math.abs((tail[0][0].x - 800) + (tail[1][0].x - 800)) < 1e-9);
+    assert.strictEqual(L.centerRimSweep(1600, 0, 228, 60, 0, 0, 0.4, 0.4), "");
+    // the head past the tip: only the end of the flare is left, ending at the tip
+    const last = L.centerRimSweep(1600, 0, 228, 60, 0, 0, 1, 0.97).split(/(?=M )/).map(points);
+    assert.deepStrictEqual([last[0].at(-1).x, last[0].at(-1).y], [922, 6]);
 }
 
 console.log('window_frame_logic: OK');

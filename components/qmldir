@@ -162,3 +162,7 @@ ShortcutList 1.0 ShortcutList.qml
 NotchToastLayer 1.0 NotchToastLayer.qml
 NotchBassPulse 1.0 NotchBassPulse.qml
 NotchTrebleGlint 1.0 NotchTrebleGlint.qml
+singleton NotchDrop 1.0 NotchDrop.qml
+NotchDragArea 1.0 NotchDragArea.qml
+NotchDragGhost 1.0 NotchDragGhost.qml
+NotchUpNext 1.0 NotchUpNext.qml

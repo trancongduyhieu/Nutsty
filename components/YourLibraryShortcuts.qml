@@ -77,8 +77,8 @@ ColumnLayout {
                 height: root.tileHeight
                 // Tiles beyond two rows are kept but hidden; they fade in when a column is added
                 readonly property bool shown: index < root.shownCount
-                opacity: shown ? 1 : 0
-                visible: opacity > 0.01
+                opacity: (shown ? 1 : 0) * (NotchDrop.source === art && (NotchDrop.dragging || NotchDrop.flying) ? 0.35 : 1)
+                visible: shown || opacity > 0.01
                 Behavior on opacity { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
                 readonly property string kind: modelData.kind
                 readonly property var pl: modelData.pl
@@ -120,7 +120,15 @@ ColumnLayout {
                 Accessible.name: tile.title
 
                 HoverHandler { id: hover; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: root.openRequested(tile.kind, tile.pl) }
+                // a tap opens it; held or dragged, the whole list can go up to the notch (#13)
+                NotchDragArea {
+                    anchors.fill: parent
+                    acceptedButtons: Qt.LeftButton
+                    ghostAnchor: art
+                    dragPayload: ({ kind: "library", libraryKind: tile.kind, item: tile.pl, title: tile.title,
+                                    image: tile.pl ? (tile.pl.cover || tile.pl.image || (tile.pl.tracks && tile.pl.tracks[0] ? (tile.pl.tracks[0].thumbnail || tile.pl.tracks[0].cover || "") : "")) : "" })
+                    onTapped: root.openRequested(tile.kind, tile.pl)
+                }
 
                 // Cover: 48px, inset 6 so its radius is concentric with the tile (14 - 6 = 8)
                 Item {
