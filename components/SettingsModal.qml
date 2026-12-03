@@ -3927,7 +3927,7 @@ Rectangle {
                         Text {
                             width: parent.width
                             text: root.gachaMode === "always"
-                                  ? I18n.tr("Rê chuột lên tai thỏ là có cần gạt quay bài", "Hover the notch for a lever that rolls a song")
+                                  ? I18n.tr("Nhạc đang dừng thì rê chuột lên tai thỏ là có cần gạt", "While paused, hover the notch for the lever")
                                   : root.gachaMode === "off"
                                   ? I18n.tr("Tai thỏ không rủ quay bài nữa", "The notch never offers a roll")
                                   : I18n.tr("Nhạc dừng một lúc thì tai thỏ rủ quay bài", "After a quiet while, the notch offers a roll")

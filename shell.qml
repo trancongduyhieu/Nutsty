@@ -3226,7 +3226,7 @@ Scope {
                 onUpNextMove: (from, to) => PlaybackEngine.moveUpNext(win, from, to)
                 onUpNextShuffle: win.lastUpNextOrder = PlaybackEngine.shuffleUpNext(win)
                 onGachaInviteAccepted: win.rollGacha()
-                gachaOnHover: win.gachaMode === "always" && !win.isCoListeningActive
+                gachaOnHover: win.gachaMode === "always" && !win.isPlaying && !win.isCoListeningActive  // a song already playing needs no roll
                 onGachaHoverSummoned: if (win.gachaPool().length >= Gacha.MIN_POOL) win.inviteGacha(false, true)
                 onGachaWon: track => win.playGachaWinner(track)
                 onUpNextUnshuffle: { if (win.lastUpNextOrder) PlaybackEngine.orderUpNext(win, win.lastUpNextOrder); win.lastUpNextOrder = null; }
