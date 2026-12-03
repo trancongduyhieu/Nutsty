@@ -9,6 +9,10 @@ Số phiên bản có dạng `A.B.C`, ví dụ `1.2.0`:
 
 ## [Unreleased]
 
+### Added
+- **Mở Nutsty gần như tức thì trên Windows**: Nutsty giờ khởi động cùng Windows và chờ sẵn, ẩn dưới khay hệ thống. Khi bạn bấm vào biểu tượng Nutsty, cửa sổ hiện ra chưa tới nửa giây thay vì phải đợi vài giây, có khi tới 10 giây sau mỗi lần cập nhật. Lúc khởi động cùng máy, Nutsty không bật cửa sổ hay trình phát nhỏ nào lên màn hình. Không muốn vậy thì tắt "Khởi động cùng Windows" trong Cài đặt.
+- **Có phản hồi ngay khi bấm mở**: Khi Nutsty chưa chạy sẵn, một khung nhỏ mang màu hình nền của bạn hiện lên ngay đúng chỗ cửa sổ sắp mở, kèm dòng "Đang mở Nutsty", nên bạn biết app đã nhận lệnh thay vì tưởng nó không phản hồi.
+
 ## [3.1.2] - 2026-12-03
 
 ### Fixed

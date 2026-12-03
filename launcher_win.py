@@ -278,6 +278,48 @@ def check_cli_dispatch():
 # Run CLI dispatch check immediately
 check_cli_dispatch()
 
+_MUTEX_NAME = r"Local\Nutsty_Master_SingleInstance_Mutex_Apple"
+_SINGLE_INSTANCE_IPC = "Nutsty_Single_Instance_IPC"
+BACKGROUND_FLAG = "--background"
+
+
+def _parse_launch_flags(argv):
+    """(start_hidden, argv without the flag). --background is the launch-at-login start:
+    Nutsty loads behind the tray icon so a later click only has to show the window."""
+    rest = [a for a in argv if a != BACKGROUND_FLAG]
+    return len(rest) != len(argv), rest
+
+
+START_HIDDEN, sys.argv = _parse_launch_flags(sys.argv)
+
+
+def _early_activate_existing_instance(start_hidden: bool):
+    """Before importing Qt (~0.5 s): when Nutsty already runs, hand it SHOW over the
+    QLocalServer pipe and exit. Any failure falls through to the full check in main()."""
+    if sys.platform != "win32":
+        return
+    try:
+        k32 = ctypes.windll.kernel32
+        SYNCHRONIZE = 0x00100000
+        h = k32.OpenMutexW(SYNCHRONIZE, False, _MUTEX_NAME)
+        if not h:
+            return
+        k32.CloseHandle(h)
+    except Exception:
+        return
+    if start_hidden:
+        sys.exit(0)  # a login start finds Nutsty already running: nothing to do
+    try:
+        with open(r"\\.\pipe" + "\\" + _SINGLE_INSTANCE_IPC, "wb", buffering=0) as pipe:
+            pipe.write(b"SHOW")
+    except OSError:
+        return
+    sys.exit(0)
+
+
+if __name__ == "__main__":
+    _early_activate_existing_instance(START_HIDDEN)
+
 # Detect Qt bindings (PySide6 or PyQt6)
 try:
     from PySide6.QtCore import QObject, Qt, Signal, Property, Slot, QUrl, QTimer, QThread, QRect, QAbstractNativeEventFilter
@@ -1212,6 +1254,22 @@ class NutstyBridge(QObject):
         except Exception as e:
             sys.stderr.write(f"pinWindowToDesktopBottom error: {e}\n")
 
+    @Slot(result=bool)
+    def launchAtLoginSupported(self):
+        # an installed build only: a source checkout or a test profile must not land in Run
+        return bool(pc.IS_WINDOWS and getattr(sys, "frozen", False) and not os.environ.get("NUTSTY_PROFILE"))
+
+    @Slot(result=bool)
+    def isLaunchAtLoginEnabled(self):
+        return _get_launch_at_login() if self.launchAtLoginSupported() else False
+
+    @Slot(bool, result=bool)
+    def setLaunchAtLogin(self, enabled):
+        if not self.launchAtLoginSupported():
+            return False
+        _set_launch_at_login(bool(enabled))
+        return _get_launch_at_login()
+
     @Slot()
     @Slot(QObject)
     def restoreWindow(self, win_obj=None):
@@ -1690,7 +1748,6 @@ def _detect_software_rhi() -> bool:
 
 _single_instance_mutex = None
 single_inst_server_ref = [None]
-_MUTEX_NAME = r"Local\Nutsty_Master_SingleInstance_Mutex_Apple"
 
 
 def _release_single_instance_resources():
@@ -1860,10 +1917,12 @@ def _send_show_to_ipc(server_name: str, attempts: int = 20, delay_sec: float = 0
     return False
 
 
-def _check_single_instance_or_activate(server_name="Nutsty_Single_Instance_IPC") -> bool:
+def _check_single_instance_or_activate(server_name=_SINGLE_INSTANCE_IPC, background: bool = False) -> bool:
     """
     Guarantees strict single-instance execution via Win32 Named Mutex + QLocalSocket IPC.
     Returns True if this is the primary master instance, False if secondary (or blocked).
+    A background (launch-at-login) start never pulls the running window forward or asks
+    anything: it just leaves.
     """
     global _single_instance_mutex
     if sys.platform != "win32":
@@ -1881,6 +1940,11 @@ def _check_single_instance_or_activate(server_name="Nutsty_Single_Instance_IPC")
     last_err = kernel32.GetLastError()
     if last_err != ERROR_ALREADY_EXISTS:
         return True
+
+    if background:
+        _release_single_instance_resources()
+        sys.stderr.write("Background Nutsty launch: an instance already runs. Exiting.\n")
+        return False
 
     if _send_show_to_ipc(server_name):
         _release_single_instance_resources()
@@ -1927,9 +1991,199 @@ def _check_single_instance_or_activate(server_name="Nutsty_Single_Instance_IPC")
     _show_win_messagebox(err_msg, "Nutsty", MB_OK | MB_ICONERROR)
     return False
 
+_RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
+_RUN_VALUE = "Nutsty"
+_AUTOSTART_MARKER = ".launch_at_login_default_applied"
+
+
+def _winreg_module(reg=None):
+    if reg is not None:
+        return reg
+    try:
+        import winreg
+        return winreg
+    except ImportError:
+        return None
+
+
+def _autostart_command():
+    """Command line Windows runs at sign-in: the bundled Nutsty.exe, or pythonw + this
+    launcher for a source checkout (no console window). None when it cannot be built."""
+    if getattr(sys, "frozen", False):
+        return f'"{sys.executable}" {BACKGROUND_FLAG}'
+    exe_dir = os.path.dirname(sys.executable)
+    pythonw = os.path.join(exe_dir, "pythonw.exe")
+    interp = pythonw if os.path.isfile(pythonw) else sys.executable
+    script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "launcher_win.py")
+    return f'"{interp}" "{script}" {BACKGROUND_FLAG}'
+
+
+def _read_run_value(reg=None):
+    reg = _winreg_module(reg)
+    if reg is None:
+        return None
+    try:
+        with reg.OpenKey(reg.HKEY_CURRENT_USER, _RUN_KEY, 0, reg.KEY_READ) as key:
+            value, _typ = reg.QueryValueEx(key, _RUN_VALUE)
+            return value
+    except OSError:
+        return None
+
+
+def _get_launch_at_login(reg=None) -> bool:
+    return bool(_read_run_value(reg))
+
+
+def _set_launch_at_login(enabled: bool, reg=None) -> bool:
+    """Adds or removes the HKCU Run entry. True when the registry now matches `enabled`."""
+    reg = _winreg_module(reg)
+    if reg is None:
+        return False
+    try:
+        with reg.CreateKey(reg.HKEY_CURRENT_USER, _RUN_KEY) as key:
+            if enabled:
+                cmd = _autostart_command()
+                if not cmd:
+                    return False
+                reg.SetValueEx(key, _RUN_VALUE, 0, reg.REG_SZ, cmd)
+            else:
+                try:
+                    reg.DeleteValue(key, _RUN_VALUE)
+                except FileNotFoundError:
+                    pass
+        return True
+    except OSError as e:
+        sys.stderr.write(f"launch-at-login update failed: {e}\n")
+        return False
+
+
+def _apply_autostart_default(config_dir: str, reg=None):
+    """Launch at login starts on (once): the marker remembers it was applied, so turning it
+    off in Settings sticks. While on, the entry follows the exe if the install moved."""
+    marker = os.path.join(config_dir, _AUTOSTART_MARKER)
+    if not os.path.exists(marker):
+        if _set_launch_at_login(True, reg):
+            try:
+                os.makedirs(config_dir, exist_ok=True)
+                with open(marker, "w", encoding="utf-8") as f:
+                    f.write("1")
+            except OSError:
+                pass
+        return
+    current = _read_run_value(reg)
+    if current and current != _autostart_command():
+        _set_launch_at_login(True, reg)
+
+
+def _main_window_geometry(ax: int, ay: int, aw: int, ah: int, implicit_w: int = 1280, implicit_h: int = 820):
+    """Where compat FloatingWindow puts the main window inside a work area (x, y, w, h)."""
+    w = min(implicit_w, max(760, aw - 16))
+    h = min(implicit_h, max(500, ah - 30))
+    return ax + max(0, round((aw - w) / 2)), ay + max(0, round((ah - h) / 2)), w, h
+
+
+def _read_splash_colors():
+    """(accent, background) from the wallpaper palette the shell itself uses, so the splash
+    already wears the colors the window will open in."""
+    accent, tint = "#deb06c", "#101218"
+    try:
+        with open(os.path.join(pc.get_config_dir(), "nutsty_palette.json"), "r", encoding="utf-8") as f:
+            data = json.load(f)
+        accent = str(data.get("accentColor") or accent)
+        tint = str(data.get("backgroundTint") or tint)
+    except Exception:
+        pass
+    return accent, tint
+
+
+def _create_startup_splash(app):
+    """A frameless card at the main window's spot, painted within ~0.1 s of the click while
+    the 7k-line shell compiles. Plain QtWidgets: it needs no QML, so it is up before any is
+    parsed. Closed by main() once the real window has drawn its first frame."""
+    from PySide6.QtWidgets import QWidget
+    from PySide6.QtGui import QPainter, QColor, QPen, QFont
+    from PySide6.QtCore import Qt as _Qt, QRectF
+
+    accent_hex, tint_hex = _read_splash_colors()
+    label = "Opening Nutsty" if _read_ui_locale() == "en" else "Đang mở Nutsty"
+
+    class _Splash(QWidget):
+        def __init__(self):
+            super().__init__(None, _Qt.WindowType.FramelessWindowHint | _Qt.WindowType.Tool)
+            self.setAttribute(_Qt.WidgetAttribute.WA_TranslucentBackground)
+            self.setAttribute(_Qt.WidgetAttribute.WA_ShowWithoutActivating)
+            self.setWindowTitle("Nutsty")
+            self._accent = QColor(accent_hex)
+            self._tint = QColor(tint_hex)
+            if not self._accent.isValid():
+                self._accent = QColor("#deb06c")
+            if not self._tint.isValid():
+                self._tint = QColor("#101218")
+            self._phase = 0.0
+            self._timer = QTimer(self)
+            self._timer.setInterval(33)
+            self._timer.timeout.connect(self._tick)
+            self._timer.start()
+
+        def _tick(self):
+            self._phase += 0.18
+            self.update()
+
+        def paintEvent(self, _ev):
+            import math
+            p = QPainter(self)
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            card = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+            bg = QColor(self._tint)
+            bg.setAlpha(245)
+            p.setBrush(bg)
+            hair = QColor(self._accent)
+            hair.setAlpha(90)
+            p.setPen(QPen(hair, 1))
+            p.drawRoundedRect(card, 24, 24)
+
+            cx, cy = self.width() / 2, self.height() / 2
+            bar_w, gap, max_h = 6, 6, 34
+            p.setPen(_Qt.PenStyle.NoPen)
+            p.setBrush(self._accent)
+            for i in range(3):
+                h = max_h * (0.35 + 0.65 * (0.5 + 0.5 * math.sin(self._phase + i * 1.1)))
+                x = cx - (bar_w * 3 + gap * 2) / 2 + i * (bar_w + gap)
+                p.drawRoundedRect(QRectF(x, cy - 12 - h, bar_w, h), 3, 3)
+
+            f = QFont("Segoe UI")
+            f.setPixelSize(14)
+            f.setWeight(QFont.Weight.DemiBold)
+            p.setFont(f)
+            txt = QColor("#f8fafc")
+            txt.setAlpha(200)
+            p.setPen(txt)
+            p.drawText(QRectF(0, cy + 4, self.width(), 24), _Qt.AlignmentFlag.AlignHCenter, label)
+            p.end()
+
+        def finish(self):
+            self._timer.stop()
+            self.close()
+            self.deleteLater()
+
+    splash = _Splash()
+    screen = app.primaryScreen()
+    if screen is not None:
+        g = screen.availableGeometry()
+        x, y, w, h = _main_window_geometry(g.x(), g.y(), g.width(), g.height())
+    else:
+        x, y, w, h = _main_window_geometry(0, 0, 1280, 820)
+    splash.setGeometry(x, y, w, h)
+    splash.show()
+    app.processEvents()
+    return splash
+
+
 def main():
-    if not _check_single_instance_or_activate():
+    if not _check_single_instance_or_activate(background=START_HIDDEN):
         sys.exit(0)
+    if START_HIDDEN:
+        os.environ["NUTSTY_START_HIDDEN"] = "1"
     os.environ["QT_QUICK_CONTROLS_STYLE"] = "Basic"
     sys.stderr.write(f"Nutsty starting. Active QSG_RHI_BACKEND: {os.environ.get('QSG_RHI_BACKEND', 'default')}\n")
 
@@ -1956,6 +2210,13 @@ def main():
 
     app.installNativeEventFilter(native_filter)
 
+    splash = None
+    if has_widgets and not START_HIDDEN:
+        try:
+            splash = _create_startup_splash(app)
+        except Exception as e:
+            sys.stderr.write(f"startup splash failed: {e}\n")
+
     if not os.environ.get("NUTSTY_SOFTWARE_RENDER", "").strip():
         os.environ["NUTSTY_SOFTWARE_RENDER"] = "1" if _detect_software_rhi() else "0"
     sys.stderr.write(f"Software rendering (CPU) mode: {os.environ['NUTSTY_SOFTWARE_RENDER']}\n")
@@ -1972,10 +2233,13 @@ def main():
                     main_win_ref[0] = tw
                     break
         if target_w:
+            start_hidden_pending[0] = False
             target_w.setProperty("visible", True)
             bridge.restoreWindow(target_w)
 
     pending_single_inst_show = [False]
+    # A sign-in launch keeps the main window hidden until the user opens it (tray, taskbar, Start)
+    start_hidden_pending = [START_HIDDEN]
 
     # Start single-instance IPC listener immediately (within milliseconds of launch)
     from PySide6.QtNetwork import QLocalServer
@@ -1999,6 +2263,9 @@ def main():
                 except Exception:
                     pass
             s.readyRead.connect(_on_read)
+            # the early pipe write can land before the connection is handed over
+            if s.bytesAvailable() > 0:
+                _on_read()
     single_inst_server.newConnection.connect(_on_single_inst_conn)
     app.setQuitOnLastWindowClosed(False)
     app.setApplicationName("Nutsty")
@@ -2041,9 +2308,29 @@ def main():
     engine.rootContext().setContextProperty("__NutstyBridge", bridge)
 
     shell_qml = os.path.join(APP_ROOT, "shell.qml")
-    engine.load(QUrl.fromLocalFile(shell_qml))
+    shell_url = QUrl.fromLocalFile(shell_qml)
+    # Compile on the loader thread first: after an update the disk cache is stale and the
+    # shell recompiles for 5-10 s; doing that here keeps the splash animating and the
+    # window out of "Not Responding". engine.load() then reuses the compiled type.
+    precompiled = None
+    try:
+        from PySide6.QtQml import QQmlComponent
+        from PySide6.QtCore import QEventLoop
+        precompiled = QQmlComponent(engine, shell_url, QQmlComponent.CompilationMode.Asynchronous)
+        if precompiled.isLoading():
+            wait = QEventLoop()
+            precompiled.statusChanged.connect(
+                lambda st: wait.quit() if st != QQmlComponent.Status.Loading else None)
+            if precompiled.isLoading():
+                wait.exec()
+    except Exception as e:
+        sys.stderr.write(f"async QML precompile skipped: {e}\n")
+    engine.load(shell_url)
+    engine._nutsty_precompiled = precompiled  # keep the compiled type alive with the engine
 
     if not engine.rootObjects():
+        if splash is not None:
+            splash.finish()
         err_details = [
             f"Target QML: {shell_qml}",
             f"File Exists: {os.path.exists(shell_qml)}",
@@ -2156,6 +2443,8 @@ def main():
             if main_win_ref[0] is None and w.width() >= 500:
                 main_win_ref[0] = w
             _setup_frameless_window(w, radius=24)
+            if start_hidden_pending[0]:
+                return
             w.show()
             w.raise_()
             w.requestActivate()
@@ -2165,9 +2454,25 @@ def main():
         for top_win in app.topLevelWindows():
             _init_win(top_win)
         if pending_single_inst_show[0]:
+            pending_single_inst_show[0] = False
             _open_full_window()
 
     _init_all_windows()
+
+    if splash is not None:
+        # Hand over on the main window's first drawn frame, so there is never a blank gap
+        def _close_splash(*_a):
+            nonlocal splash
+            if splash is not None:
+                splash.finish()
+                splash = None
+        mw = main_win_ref[0]
+        if mw is not None and hasattr(mw, "frameSwapped"):
+            mw.frameSwapped.connect(_close_splash, Qt.ConnectionType.SingleShotConnection)
+        QTimer.singleShot(4000, _close_splash)
+
+    if pc.IS_WINDOWS and getattr(sys, "frozen", False) and not os.environ.get("NUTSTY_PROFILE"):
+        QTimer.singleShot(3000, lambda: _apply_autostart_default(pc.get_config_dir()))
     QTimer.singleShot(50, _init_all_windows)
     QTimer.singleShot(250, _init_all_windows)
     QTimer.singleShot(750, _init_all_windows)

@@ -4232,6 +4232,77 @@ Rectangle {
                 }
 
                 // =============================================================
+                // Start with Windows: the app loads hidden in the tray at sign-in, so opening
+                // it later is instant (launcher_win.py, HKCU Run entry). Installed builds only.
+                // =============================================================
+                Item {
+                    id: launchAtLoginRow
+                    readonly property bool supported: typeof __NutstyBridge !== "undefined" && __NutstyBridge
+                                                      && typeof __NutstyBridge.launchAtLoginSupported === "function"
+                                                      && __NutstyBridge.launchAtLoginSupported()
+                    property bool enabled_: false
+                    visible: supported
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: supported ? 46 : 0
+                    Component.onCompleted: if (supported) enabled_ = __NutstyBridge.isLaunchAtLoginEnabled()
+
+                    Column {
+                        anchors.left: parent.left
+                        anchors.right: toggleLaunchAtLogin.left
+                        anchors.rightMargin: 16
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 2
+
+                        Text {
+                            width: parent.width
+                            text: I18n.tr("Khởi động cùng Windows", "Start with Windows")
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 13
+                            font.bold: true
+                            color: Theme.textPrimary
+                            elide: Text.ElideRight
+                        }
+
+                        Text {
+                            width: parent.width
+                            text: I18n.tr("Nutsty chạy ẩn dưới khay hệ thống để mở ra ngay khi bấm", "Nutsty waits hidden in the system tray so it opens the moment you click it")
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 11
+                            color: Theme.textSecondary
+                            elide: Text.ElideRight
+                        }
+                    }
+
+                    Rectangle {
+                        id: toggleLaunchAtLogin
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 44
+                        height: 24
+                        radius: 12
+                        color: launchAtLoginRow.enabled_ ? root.accentColor : Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.18)
+                        Behavior on color { ColorAnimation { duration: 150 } }
+
+                        Rectangle {
+                            width: 18
+                            height: 18
+                            radius: 9
+                            color: "#ffffff"
+                            anchors.verticalCenter: parent.verticalCenter
+                            x: launchAtLoginRow.enabled_ ? parent.width - width - 3 : 3
+                            Behavior on x { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                        }
+
+                        MouseArea {
+                            anchors.fill: parent
+                            preventStealing: false
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: launchAtLoginRow.enabled_ = __NutstyBridge.setLaunchAtLogin(!launchAtLoginRow.enabled_)
+                        }
+                    }
+                }
+
+                // =============================================================
                 // Scroll edge fade (lists fade out at the edges they can scroll past)
                 // =============================================================
                 Item {

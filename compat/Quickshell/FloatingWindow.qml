@@ -51,6 +51,8 @@ Window {
     }
 
     Component.onCompleted: {
+        // a window declared hidden (the shell's sign-in launch) stays hidden until asked
+        if (!root.visible) return;
         root.show();
         root.raise();
         root.requestActivate();

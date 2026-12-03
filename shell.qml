@@ -28,7 +28,10 @@ Scope {
         implicitWidth: Quickshell.env("NUTSTY_PROFILE") ? 810 : 1280
         implicitHeight: Quickshell.env("NUTSTY_PROFILE") ? 800 : 820
         color: "transparent"
-        visible: true
+        // Windows sign-in launch (`--background`): the tree loads hidden in the tray, so the
+        // first click only has to show an already built window
+        readonly property bool startHidden: Quickshell.env("NUTSTY_START_HIDDEN") === "1"
+        visible: !win.startHidden
 
         property bool isWindowActive: true
         // Set by launcher_win.py when D3D11 falls back to the CPU rasterizer (VMs without a GPU driver)
@@ -43,7 +46,8 @@ Scope {
         // "background" shows nothing but the taskbar and tray icons while the music plays on
         property string closeBehavior: "widget"
         // The widget's own X hid it for this background stretch; reset when the window comes back
-        property bool widgetDismissed: false
+        // (a hidden sign-in launch counts as dismissed: no widget pops onto the desktop at login)
+        property bool widgetDismissed: win.startHidden
         // Closed or minimized. On Windows close only minimizes (keeps the taskbar button, issue #4)
         readonly property bool inBackground: !win.visible || (typeof win.minimized !== "undefined" && win.minimized)
         readonly property bool closeKeepsTaskbarButton: Qt.platform.os === "windows" && typeof win.showMinimized === "function"
