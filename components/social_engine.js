@@ -716,8 +716,35 @@ function _vidOf(trk) {
     return v.replace(/^yt_/, "");
 }
 
-function listenSyncData(win, position) {
-    return { videoId: _vidOf(win.currentTrack), position: Number(position !== undefined ? position : win.currentTime) || 0 };
+// `at` (sender's clock) lets the receiver add the time the event spent on the way while playing;
+// `sync` marks the host's catch-up for a joining guest: applied quietly, and only past the drift tolerance
+function listenSyncData(win, position, sync) {
+    var d = { videoId: _vidOf(win.currentTrack), position: Number(position !== undefined ? position : win.currentTime) || 0,
+              playing: Boolean(win.isPlaying), at: Date.now() };
+    if (sync) d.sync = true;
+    return d;
+}
+
+// Same key startListeningAlong and the now_playing poll use, so the clock samples stay in one filter
+function _followedHostKey(win) {
+    var f = win.listeningAlongFriend;
+    if (!f) return "";
+    return f.user_id || f.id || (f.user_email || f.tag || "").toLowerCase() || f.user_name || "";
+}
+
+function _isFromFollowedHost(win, ev) {
+    var f = win.listeningAlongFriend;
+    if (!f || !ev) return false;
+    var em = String(ev.from_email || "").toLowerCase();
+    var id = String(ev.from_id || "");
+    return Boolean((em && (em === String(f.user_email || "").toLowerCase() || em === String(f.tag || "").toLowerCase()))
+        || (id && (id === String(f.user_id || "") || id === String(f.id || ""))));
+}
+
+// Seconds the host's song moved on while the event was on its way (0 when paused or unknown)
+function _eventTransitSec(win, ev) {
+    if (!ev || !ev.data || !ev.data.playing || !ev.data.at || !_isFromFollowedHost(win, ev)) return 0;
+    return hostStampAgeSec(_followedHostKey(win), ev.data.at, 30);
 }
 
 // play/pause/seek name the song they were sent for (older builds send none: accept those)
@@ -731,7 +758,7 @@ function _eventPositionForMe(win, ev) {
     if (!ev || !ev.data || ev.data.position === undefined || _eventIsForOtherTrack(win, ev)) return -1;
     if (!ev.data.videoId || win.isLoadingAudio) return -1;
     var p = Number(ev.data.position);
-    return isNaN(p) ? -1 : p;
+    return isNaN(p) ? -1 : p + _eventTransitSec(win, ev);
 }
 
 // The host stamps now_playing with its own clock, and the guest's clock can be seconds apart.
@@ -794,8 +821,7 @@ function handleSocialEvents(win, events) {
                 win.syncNowPlaying(true);
                 var targetSender = ev.from_email || ev.from_id || "";
                 if (win.currentTrack && targetSender) {
-                    win.sendSocialEventFast(win.isPlaying ? "play" : "pause", targetSender, listenSyncData(win));
-                    win.sendSocialEventFast("seek", targetSender, listenSyncData(win));
+                    win.sendSocialEventFast(win.isPlaying ? "play" : "pause", targetSender, listenSyncData(win, undefined, true));
                     win.sendSocialEventFast("permission_update", targetSender, { allow_control: win.allowCoListenerControl });
                     hostFollowupSyncTimer.targetListenerEmail = targetSender;
                     hostFollowupSyncTimer.restart();
@@ -803,7 +829,10 @@ function handleSocialEvents(win, events) {
             }
         } else if (ev.event === "permission_update") {
             if (ev.data && ev.data.allow_control !== undefined) {
-                win.guestCanControlHost = Boolean(ev.data.allow_control);
+                var permNow = Boolean(ev.data.allow_control);
+                // The host repeats it on every join: only a change is news
+                if (permNow === win.guestCanControlHost) continue;
+                win.guestCanControlHost = permNow;
                 var hNamePerm = ev.from_name || I18n.tr("Host", "Host");
                 win.showToast(win.guestCanControlHost
                     ? I18n.tr(hNamePerm + " đã bật quyền điều khiển chung", hNamePerm + " enabled shared control")
@@ -855,7 +884,7 @@ function handleSocialEvents(win, events) {
                 win.seekLocalOnly(pPos);
             }
             var pName = ev.from_name || I18n.tr("Bạn bè", "Friend");
-            win.showToast(I18n.tr(pName + " đã tạm dừng bài hát", pName + " paused playback"));
+            if (!(ev.data && ev.data.sync)) win.showToast(I18n.tr(pName + " đã tạm dừng bài hát", pName + " paused playback"));
         } else if (ev.event === "play" || ev.event === "resume") {
             var role = sessionRole(win, ev);
             if (!role) continue;
@@ -869,7 +898,9 @@ function handleSocialEvents(win, events) {
             if (plPos >= 0 && Math.abs(win.currentTime - plPos) > DRIFT_TOLERANCE_SEC) {
                 win.seekLocalOnly(plPos);
             }
+            var plResumed = false;
             if (!win.isPlaying && win.currentTrack) {
+                plResumed = true;
                 win.isSyncingFromFriend = true;
                 win.isPlaying = true;
                 Quickshell.execDetached(["python3", win.appDir + "/backend/player_daemon.py", "resume", win.currentTrack.path || ""]);
@@ -877,7 +908,7 @@ function handleSocialEvents(win, events) {
                 win.isSyncingFromFriend = false;
             }
             var rName = ev.from_name || I18n.tr("Bạn bè", "Friend");
-            win.showToast(I18n.tr(rName + " đã tiếp tục phát bài hát", rName + " resumed playback"));
+            if (!(ev.data && ev.data.sync) || plResumed) win.showToast(I18n.tr(rName + " đã tiếp tục phát bài hát", rName + " resumed playback"));
         } else if (ev.event === "seek") {
             var role = sessionRole(win, ev);
             if (!role) continue;
@@ -888,6 +919,11 @@ function handleSocialEvents(win, events) {
             // A seek made on the previous song, arriving after the switch
             if (_eventIsForOtherTrack(win, ev)) continue;
             var sPos = (ev.data && ev.data.position !== undefined) ? Number(ev.data.position) : (ev.position !== undefined ? Number(ev.position) : -1);
+            if (sPos >= 0) sPos += _eventTransitSec(win, ev);
+            // A catch-up (or an older host's seek, which has no `at`) that lands where we already are:
+            // seeking would only pull the song back by the time the event spent on the way
+            var sQuiet = Boolean(ev.data && (ev.data.sync || !ev.data.at));
+            if (sQuiet && sPos >= 0 && !win.isLoadingAudio && Math.abs(win.currentTime - sPos) <= DRIFT_TOLERANCE_SEC) continue;
             if (sPos >= 0) {
                 win.lastLocalActionTimestamp = Date.now();
                 win.isSyncingFromFriend = true;

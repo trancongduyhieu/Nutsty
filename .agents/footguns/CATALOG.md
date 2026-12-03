@@ -24,8 +24,10 @@ Mỗi dòng: `tên` — bẫy là gì — bằng chứng — triệu chứng ng�
    của bản cũ không có id vẫn nhận; khách không tự chuyển bài khi hết bài — `listenSyncData`, `_eventIsForOtherTrack`, `isListenAlongGuest` — khách bị seek hoặc
    pause sai ngay sau khi host đổi bài; host bị đổi sang bài lạ dù không ai bấm.
 5. `position-on-every-transport-command` — mọi lệnh mang vị trí, pause chốt vị trí, một hằng số
-   `DRIFT_TOLERANCE_SEC` — receiver trong `social_engine.js` — phòng lệch dần sau mỗi lần pause/play,
-   khách giật vì seek liên tục.
+   `DRIFT_TOLERANCE_SEC`; lệnh mang `at` (giờ người gửi) để cộng thời gian đi đường, bản bù lúc khách
+   vào phòng là một play/pause `sync: true` chứ không thêm seek riêng — receiver trong `social_engine.js`,
+   `test_listen_along.mjs` — phòng lệch dần sau mỗi lần pause/play, khách giật vì seek liên tục, vừa
+   vào phòng đã bị tua lùi vài giây.
 6. `peer-clock-offset-min-filter` — relay lưu giờ của host, khách trừ offset bằng bộ lọc cực tiểu
    kiểu Cristian/NTP — `hostStampAgeSec`, test clock skew 7s — khách luôn lệch cố định vài giây
    giữa Linux và Windows.

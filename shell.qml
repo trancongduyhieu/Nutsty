@@ -1362,8 +1362,7 @@ Scope {
         repeat: false
         onTriggered: {
             if (targetListenerEmail && win.currentTrack) {
-                win.sendSocialEventFast(win.isPlaying ? "play" : "pause", targetListenerEmail, SocialEngine.listenSyncData(win));
-                win.sendSocialEventFast("seek", targetListenerEmail, SocialEngine.listenSyncData(win));
+                win.sendSocialEventFast(win.isPlaying ? "play" : "pause", targetListenerEmail, SocialEngine.listenSyncData(win, undefined, true));
             }
         }
     }

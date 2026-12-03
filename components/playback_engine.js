@@ -393,7 +393,8 @@ function maybeStartCrossfade(win, seekGrace) {
 // Listen Along payload for play/pause/seek: which song it is about and where it is, so a late
 // event for the previous song is not applied to the next one, and a pause leaves both at one spot
 function listenSyncData(win, position) {
-    return { videoId: extractTrackVideoId(win.currentTrack) || "", position: Number(position) || 0 };
+    return { videoId: extractTrackVideoId(win.currentTrack) || "", position: Number(position) || 0,
+             playing: Boolean(win.isPlaying), at: Date.now() };
 }
 
 function playOnlineTrack(win, trk, startRadio, radioProc, prewarmTimer, pollTimer) {

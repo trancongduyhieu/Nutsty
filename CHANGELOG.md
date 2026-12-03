@@ -22,6 +22,7 @@ Số phiên bản có dạng `A.B.C`, ví dụ `1.2.0`:
 - **Tên dài trên trang Thống kê không bị cắt nữa**: Tên bài, tên nghệ sĩ và thể loại dài giờ xuống dòng cho đủ thay vì bị cắt bằng dấu "...".
 
 ### Fixed
+- **Vào phòng Nghe Cùng không còn bị tua lùi**: Lúc mới vào nghe cùng, bài hát đã chạy đúng đoạn chủ phòng đang nghe nhưng ngay sau đó bị kéo lùi lại vài giây, kèm thông báo "... đã tua đến ...". Giờ bài hát chạy tiếp liền mạch từ chỗ đã vào, các lệnh tua và tạm dừng của chủ phòng cũng được bù thời gian truyền qua mạng. Thông báo "đã bật quyền điều khiển chung" chỉ hiện khi chủ phòng thật sự đổi quyền, không hiện lại mỗi lần vào phòng.
 - **Bài không phát được thì tự chuyển sang bài tiếp theo**: Gặp bài YouTube đã bị gỡ hoặc không mở được, Nutsty báo "Không phát được bài này" rồi chuyển sang bài kế sau khoảng 10 giây, thay vì đứng im mãi ở bài đó. Nếu nhiều bài liền nhau đều không mở được thì Nutsty dừng lại sau 3 bài, không chuyển bài vòng vòng. Khi đang Nghe Cùng với tư cách khách, Nutsty chờ chủ phòng chuyển bài.
 - **Chỉnh độ lệch lời bài hát có tác dụng cả ở panel Mochy**: Nút chỉnh lời sớm hay muộn giờ áp dụng cho cả tab Lời bài hát ở panel bên cạnh, giống trang Now Playing, lời trên tai thỏ và lời trên desktop.
 - **Lời bài hát không còn đè lên tai thỏ khi kéo bài vào**: Lúc kéo bài hát hay danh sách phát lên tai thỏ, và lúc tai thỏ báo "Đã thêm vào Sắp phát" kèm nút Hoàn tác, dòng lời tạm ẩn đi thay vì chồng chữ lên thông báo.
