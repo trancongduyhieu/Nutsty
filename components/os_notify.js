@@ -37,3 +37,21 @@ function niriWindowIdFor(windowsJson, title) {
     } catch (e) {}
     return -1;
 }
+
+// The sender's avatar as a local image notify-send can show: a local file is used as is, a web
+// address gets a cache file named by its hash (OsNotifier downloads it there), anything else "".
+function localImagePath(url) {
+    var u = String(url || "");
+    if (u.indexOf("file://") === 0) return decodeURIComponent(u.slice(7));
+    if (u.charAt(0) === "/") return u;
+    return "";
+}
+
+function isWebImage(url) { return /^https?:\/\//.test(String(url || "")); }
+
+function avatarCachePath(cacheDir, url) {
+    var h = 5381;
+    var s = String(url || "");
+    for (var i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0;
+    return cacheDir + "/notify-avatars/" + h.toString(16) + "-" + s.length + ".png";
+}

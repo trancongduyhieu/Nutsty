@@ -2049,9 +2049,9 @@ Scope {
         onOpenRequested: win.openFromNotification()
     }
 
-    function osNotify(kind, title, body) {
+    function osNotify(kind, title, body, avatar) {
         if (!OsNotify.shouldPost(win.isWindowEffectivelyActive)) return;
-        win.osNotifier.post(kind, title, body);
+        win.osNotifier.post(kind, title, body, avatar || "");
     }
 
     function openFromNotification() {
@@ -6776,6 +6776,8 @@ Scope {
         function testChatMessage(from: string, text: string) { if (!topHeader.notchChat(from, "", text)) floatingChatContainer.spawnBubble(from, "", text); win.notificationStore.addChat(from, "", text); win.osNotify("chat", from, text); }
         // System notification click check: what a click on a friend-event notification does
         function testOpenFromNotification() { win.openFromNotification(); }
+        // Same, with the sender's avatar (a web address or a local file)
+        function testNotifyAvatar(from: string, text: string, avatar: string) { win.osNotify("chat", from, text, avatar); }
         // your own message in the notch, without sending it anywhere
         function testMyChat(text: string) { topHeader.notchChat(topHeader.userName, topHeader.userAvatar, text, true); }
         // a pretend friend perched on the notch while not listening along ("" clears it)

@@ -933,6 +933,57 @@ class NutstyBridge(QObject):
         except Exception as e:
             sys.stderr.write(f"showTrayNotification error: {e}\n")
 
+    # A friend's event shows the sender's avatar: fetched off the UI thread into the cache
+    # (kept on disk by URL hash), then shown on the UI thread through trayAvatarReady.
+    trayAvatarReady = Signal(str, str, str)
+
+    @Slot(str, str, str)
+    def showTrayNotificationWithAvatar(self, title: str, message: str, avatar_url: str):
+        if not getattr(self, "_tray_avatar_wired", False):
+            self.trayAvatarReady.connect(self._showTrayWithIcon)
+            self._tray_avatar_wired = True
+        url = str(avatar_url or "")
+        if not url.startswith(("http://", "https://")):
+            local = url[7:] if url.startswith("file://") else url
+            self._showTrayWithIcon(title, message, local if local and os.path.isfile(local) else "")
+            return
+
+        def _fetch():
+            path = ""
+            try:
+                import hashlib
+                import urllib.request
+                folder = os.path.join(pc.get_cache_dir(), "notify-avatars")
+                os.makedirs(folder, exist_ok=True)
+                path = os.path.join(folder, hashlib.sha1(url.encode("utf-8")).hexdigest() + ".img")
+                if not os.path.isfile(path) or os.path.getsize(path) == 0:
+                    req = urllib.request.Request(url, headers={"User-Agent": "Nutsty"})
+                    with urllib.request.urlopen(req, timeout=4) as r:
+                        data = r.read(2 * 1024 * 1024)
+                    with open(path + ".tmp", "wb") as f:
+                        f.write(data)
+                    os.replace(path + ".tmp", path)
+            except Exception as e:
+                sys.stderr.write(f"tray avatar fetch failed: {e}\n")
+                path = ""
+            self.trayAvatarReady.emit(str(title), str(message), path)
+
+        threading.Thread(target=_fetch, daemon=True).start()
+
+    @Slot(str, str, str)
+    def _showTrayWithIcon(self, title: str, message: str, icon_path: str):
+        try:
+            tray = tray_icon_ref[0]
+            if not tray or not hasattr(tray, "showMessage"):
+                return
+            icon = QIcon(icon_path) if icon_path else QIcon()
+            if icon_path and not icon.isNull():
+                tray.showMessage(str(title), str(message), icon, 6000)
+            else:
+                tray.showMessage(str(title), str(message))
+        except Exception as e:
+            sys.stderr.write(f"showTrayNotificationWithAvatar error: {e}\n")
+
     @Slot(str)
     def openUrl(self, url: str):
         try:
