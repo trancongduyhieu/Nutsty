@@ -9,6 +9,11 @@ Số phiên bản có dạng `A.B.C`, ví dụ `1.2.0`:
 
 ## [Unreleased]
 
+## [3.1.1] - 2026-12-03
+
+### Added
+- **Bản tải sẵn cho Linux**: Mỗi bản phát hành giờ có thêm file `Nutsty_Linux.tar.gz` bên cạnh bản Windows. Giải nén rồi chạy `run.sh` là dùng được, không cần tự dựng gì thêm, và app tự cập nhật lên bản mới.
+
 ## [3.1.0] - 2026-12-03
 
 ### Added
@@ -24,7 +29,6 @@ Số phiên bản có dạng `A.B.C`, ví dụ `1.2.0`:
 - **Thông báo từ bạn bè khi bạn đang làm việc khác**: Khi cửa sổ Nutsty đang ẩn hay bạn đang dùng ứng dụng khác, tin nhắn lúc nghe cùng, lời mời kết bạn, lời mời nghe cùng và bài được bạn bè gợi ý sẽ hiện thành thông báo của máy, kèm ảnh đại diện của người gửi. Bấm vào thông báo là Nutsty mở lên ngay. Khi bạn đang ở trong Nutsty thì không có thông báo nào làm phiền. Có cả trên Linux và Windows.
 - **Bài tiếp theo hiện lên êm hơn**: Khi chuẩn bị sang bài kế, ảnh bìa rơi nhẹ xuống và chữ trượt vào chậm rãi hơn. Biểu tượng sóng âm cạnh tên bài giờ nhảy theo như đồng hồ đo âm lượng (đứng yên khi bật Chế độ nhẹ).
 
-- **Bản tải sẵn cho Linux**: Mỗi bản phát hành giờ có thêm file `Nutsty_Linux.zip` bên cạnh bản Windows. Giải nén rồi chạy `run.sh` là dùng được, không cần tự dựng gì thêm, và app tự cập nhật lên bản mới.
 
 ### Fixed
 - **Đổi bài trên Windows không còn phát lại bài cũ**: Trước đây khi chuyển sang bài khác trên Windows, trong lúc bài mới còn đang tải thì bài vừa nghe tự kêu lại vài giây, nghe như bị lag. Giờ bài cũ im hẳn cho tới khi bài mới bắt đầu phát.
