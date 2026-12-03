@@ -170,6 +170,10 @@ export MALLOC_CONF="background_thread:true,dirty_decay_ms:1000,muzzy_decay_ms:10
 export QML_IMPORT_PATH="$DIR${QML_IMPORT_PATH:+:$QML_IMPORT_PATH}"
 export QML_DISK_CACHE_PATH="${XDG_CACHE_HOME:-$HOME/.cache}/nutsty/qmlcache"
 
+# Wayland app_id "nutsty" (Quickshell's default is dev.noctalia.noctalia-qs): matches
+# StartupWMClass=nutsty, so launchers and docks show the open window as Nutsty, not a second entry
+export QS_APP_ID=nutsty
+
 # Own systemd scope for the UI: shell.qml trims it through memory.reclaim while hidden, which must not
 # touch the terminal, launcher or session that started us
 LAUNCH_PREFIX=()
