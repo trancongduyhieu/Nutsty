@@ -16,6 +16,7 @@ import "components/notch_idle.js" as IdleGag
 import "components/gacha_logic.js" as Gacha
 import "components/friend_peek.js" as FriendPeek
 import "components/shortcuts.js" as ShortcutKeys
+import "components/os_notify.js" as OsNotify
 
 Scope {
     id: appScope
@@ -2038,6 +2039,44 @@ Scope {
         if (!msg) return;
         win.showToast(msg, kind);
         win.notificationStore.add(kind, msg);
+    }
+
+    // Friend events (Listen Along chat, friend requests, listen invites, suggestions) also go to the
+    // system's notifications while the window is not in front; a click on one brings Nutsty back.
+    property OsNotifier osNotifier: OsNotifier {
+        appDir: win.appDir
+        isWindows: win.isWindowsPlatform
+        onOpenRequested: win.openFromNotification()
+    }
+
+    function osNotify(kind, title, body) {
+        if (!OsNotify.shouldPost(win.isWindowEffectivelyActive)) return;
+        win.osNotifier.post(kind, title, body);
+    }
+
+    function openFromNotification() {
+        frostifyIpc.openWindow();
+        if (typeof win.raise === "function") win.raise();
+        if (typeof win.requestActivate === "function") win.requestActivate();
+        // Niri does not let a window take focus by itself; ask the compositor
+        if (!win.isWindowsPlatform && Quickshell.env("NIRI_SOCKET") && !niriFocusProc.running) {
+            niriFocusProc.command = ["niri", "msg", "-j", "windows"];
+            niriFocusProc.running = true;
+        }
+    }
+
+    Process {
+        id: niriFocusProc
+        property string out: ""
+        stdout: SplitParser {
+            splitMarker: "\n"
+            onRead: data => niriFocusProc.out += data
+        }
+        onRunningChanged: {
+            if (running) { out = ""; return; }
+            var id = OsNotify.niriWindowIdFor(out, win.title);
+            if (id >= 0) Quickshell.execDetached(["niri", "msg", "action", "focus-window", "--id", String(id)]);
+        }
     }
 
     function openExternalUrl(targetUrl) {
@@ -6734,7 +6773,9 @@ Scope {
         function closeNowPlaying() { win.isNowPlayingOpen = false; }
         function setView(v: string) { win.currentView = v; }
         // Listen Along chat check: a message lands in the bell like one from a friend would
-        function testChatMessage(from: string, text: string) { if (!topHeader.notchChat(from, "", text)) floatingChatContainer.spawnBubble(from, "", text); win.notificationStore.addChat(from, "", text); }
+        function testChatMessage(from: string, text: string) { if (!topHeader.notchChat(from, "", text)) floatingChatContainer.spawnBubble(from, "", text); win.notificationStore.addChat(from, "", text); win.osNotify("chat", from, text); }
+        // System notification click check: what a click on a friend-event notification does
+        function testOpenFromNotification() { win.openFromNotification(); }
         // your own message in the notch, without sending it anywhere
         function testMyChat(text: string) { topHeader.notchChat(topHeader.userName, topHeader.userAvatar, text, true); }
         // a pretend friend perched on the notch while not listening along ("" clears it)

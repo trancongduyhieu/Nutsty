@@ -2037,6 +2037,9 @@ def main():
                 tray_menu.activateWindow()
 
         tray_icon.activated.connect(_on_tray_activated)
+        # A friend's message / invite / suggestion arrives as a tray balloon while the window is away;
+        # clicking it brings the window back (same as the Linux notification's click)
+        tray_icon.messageClicked.connect(_open_full_window)
         tray_icon.show()
 
     # Periodic Python GC & Qt Quick image cache cleanup (Runs every 45s without touching Win32 WorkingSet)

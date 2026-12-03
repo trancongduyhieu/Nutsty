@@ -954,6 +954,9 @@ function handleSocialEvents(win, events) {
                 var sTitle = ev.data.track.title || ev.data.track.name || "";
                 win.notificationStore.add("listen", I18n.tr(sFrom + " gợi ý bài " + sTitle, sFrom + " suggested " + sTitle));
                 suggestTrackToast.showSuggestion(sFrom, sAvatar, ev.data.track);
+                var sArtist = ev.data.track.artist || ev.data.track.artists || "";
+                if (Array.isArray(sArtist)) sArtist = sArtist.map(function(a) { return (a && a.name) ? a.name : a; }).join(", ");
+                win.osNotify("listen", sFrom, I18n.tr("Gợi ý bài ", "Suggested ") + sTitle + (sArtist ? " · " + sArtist : ""));
             }
         } else if (ev.event === "listen_invite") {
             handleListenInvite(win, ev);
@@ -974,11 +977,13 @@ function handleSocialEvents(win, events) {
                 if (!topHeader.notchChat(cFrom, cAvatar, cText)) floatingChatContainer.spawnBubble(cFrom, cAvatar, cText);
                 // the bubble floats away; the bell keeps the message to read later
                 if (win.notificationStore) win.notificationStore.addChat(cFrom, cAvatar, cText);
+                win.osNotify("chat", cFrom, cText);
             }
         } else if (ev.event === "friend_request") {
             win.fetchFriendsDataFast();
             var frName = ev.from_name || ev.from_email || I18n.tr("Ai đó", "Someone");
             win.notify("friend", I18n.tr(frName + " đã gửi lời mời kết bạn", frName + " sent a friend request"));
+            win.osNotify("friend", frName, I18n.tr("Đã gửi lời mời kết bạn", "Sent you a friend request"));
         } else if (ev.event === "friend_accepted") {
             win.fetchFriendsDataFast();
             win.fetchFriendsNotesFast();
@@ -1379,6 +1384,8 @@ function handleListenInvite(win, ev) {
     var busy = Boolean(win.listeningAlongFriend) || (win.activeCoListeners && win.activeCoListeners.length > 0);
     win.notificationStore.add("listen", I18n.tr(invite.user_name + " mời bạn nghe cùng", invite.user_name + " invited you to listen along"));
     listenInviteToast.showInvite(invite, busy);
+    win.osNotify("listen", invite.user_name, I18n.tr("Mời bạn nghe cùng", "Invited you to listen along")
+        + (trk && trk.title ? " · " + trk.title : ""));
 }
 
 function acceptListenInvite(win, invite) {

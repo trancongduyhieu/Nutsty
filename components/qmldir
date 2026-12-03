@@ -71,6 +71,7 @@ NowPlayingControls 1.0 NowPlayingControls.qml
 NowPlayingActionRow 1.0 NowPlayingActionRow.qml
 NotificationCenter 1.0 NotificationCenter.qml
 NotificationStore 1.0 NotificationStore.qml
+OsNotifier 1.0 OsNotifier.qml
 NavArrowButton 1.0 NavArrowButton.qml
 NavSidebar 1.0 NavSidebar.qml
 ParticleBackground 1.0 ParticleBackground.qml
