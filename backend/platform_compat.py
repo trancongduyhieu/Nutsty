@@ -484,6 +484,40 @@ def get_ssl_context():
     except Exception:
         return None
 
+def _linux_autostart_file() -> Path:
+    base = os.environ.get("XDG_CONFIG_HOME") or os.path.join(str(Path.home()), ".config")
+    return Path(base) / "autostart" / "nutsty.desktop"
+
+def linux_launch_at_login_supported() -> bool:
+    """Linux source checkout started by run.sh (XDG autostart: niri via systemd, GNOME, KDE...)."""
+    return IS_LINUX and os.path.isfile(os.path.join(APP_ROOT, "run.sh"))
+
+def get_linux_launch_at_login() -> bool:
+    return linux_launch_at_login_supported() and _linux_autostart_file().is_file()
+
+def set_linux_launch_at_login(enabled: bool) -> bool:
+    """Write or remove the XDG autostart entry that runs `run.sh --background` at sign-in.
+    Returns the state actually on disk afterwards."""
+    if not linux_launch_at_login_supported():
+        return False
+    entry = _linux_autostart_file()
+    try:
+        if enabled:
+            entry.parent.mkdir(parents=True, exist_ok=True)
+            run_sh = os.path.join(APP_ROOT, "run.sh").replace("\\", "\\\\").replace('"', '\\"')
+            entry.write_text(
+                "[Desktop Entry]\nType=Application\nName=Nutsty\n"
+                "Comment=Load Nutsty hidden so it opens instantly\n"
+                f'Exec="{run_sh}" --background\n'
+                "Terminal=false\nNoDisplay=true\nX-GNOME-Autostart-enabled=true\n",
+                encoding="utf-8",
+            )
+        elif entry.exists():
+            entry.unlink()
+    except OSError:
+        pass
+    return entry.is_file()
+
 def patch_gettext_translation():
     """Ensure gettext.translation does not crash if locale files are missing (common in PyInstaller bundles)."""
     try:

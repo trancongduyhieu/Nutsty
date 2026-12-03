@@ -4237,14 +4237,47 @@ Rectangle {
                 // =============================================================
                 Item {
                     id: launchAtLoginRow
-                    readonly property bool supported: typeof __NutstyBridge !== "undefined" && __NutstyBridge
-                                                      && typeof __NutstyBridge.launchAtLoginSupported === "function"
-                                                      && __NutstyBridge.launchAtLoginSupported()
+                    // Windows: launcher bridge (HKCU Run). Linux: XDG autostart entry for `run.sh --background`
+                    // through the backend (/api/launch_at_login), same instant open from the launcher or tray
+                    readonly property bool winSupported: typeof __NutstyBridge !== "undefined" && __NutstyBridge
+                                                         && typeof __NutstyBridge.launchAtLoginSupported === "function"
+                                                         && __NutstyBridge.launchAtLoginSupported()
+                    property bool linuxSupported: false
+                    readonly property bool supported: winSupported || linuxSupported
                     property bool enabled_: false
                     visible: supported
                     Layout.fillWidth: true
                     Layout.preferredHeight: supported ? 46 : 0
-                    Component.onCompleted: if (supported) enabled_ = __NutstyBridge.isLaunchAtLoginEnabled()
+
+                    function applyLinuxState(xhr) {
+                        if (xhr.readyState !== XMLHttpRequest.DONE || xhr.status !== 200) return;
+                        try {
+                            var res = JSON.parse(xhr.responseText);
+                            linuxSupported = !!res.supported;
+                            enabled_ = !!res.enabled;
+                        } catch (e) {}
+                    }
+                    function setLaunchAtLogin(on) {
+                        if (winSupported) {
+                            enabled_ = __NutstyBridge.setLaunchAtLogin(on);
+                            return;
+                        }
+                        var xhr = new XMLHttpRequest();
+                        xhr.open("POST", "http://127.0.0.1:17890/api/launch_at_login");
+                        xhr.setRequestHeader("Content-Type", "application/json");
+                        xhr.onreadystatechange = function() { launchAtLoginRow.applyLinuxState(xhr); };
+                        xhr.send(JSON.stringify({ enabled: on }));
+                    }
+                    Component.onCompleted: {
+                        if (winSupported) {
+                            enabled_ = __NutstyBridge.isLaunchAtLoginEnabled();
+                        } else if (Qt.platform.os === "linux") {
+                            var xhr = new XMLHttpRequest();
+                            xhr.open("GET", "http://127.0.0.1:17890/api/launch_at_login");
+                            xhr.onreadystatechange = function() { launchAtLoginRow.applyLinuxState(xhr); };
+                            xhr.send();
+                        }
+                    }
 
                     Column {
                         anchors.left: parent.left
@@ -4255,7 +4288,8 @@ Rectangle {
 
                         Text {
                             width: parent.width
-                            text: I18n.tr("Khởi động cùng Windows", "Start with Windows")
+                            text: launchAtLoginRow.winSupported ? I18n.tr("Khởi động cùng Windows", "Start with Windows")
+                                                                : I18n.tr("Khởi động cùng máy", "Start at login")
                             font.family: Theme.fontFamily
                             font.pixelSize: 13
                             font.bold: true
@@ -4265,7 +4299,9 @@ Rectangle {
 
                         Text {
                             width: parent.width
-                            text: I18n.tr("Nutsty chạy ẩn dưới khay hệ thống để mở ra ngay khi bấm", "Nutsty waits hidden in the system tray so it opens the moment you click it")
+                            text: launchAtLoginRow.winSupported
+                                  ? I18n.tr("Nutsty chạy ẩn dưới khay hệ thống để mở ra ngay khi bấm", "Nutsty waits hidden in the system tray so it opens the moment you click it")
+                                  : I18n.tr("Nutsty chạy ẩn từ lúc đăng nhập để mở ra ngay khi bấm", "Nutsty loads hidden at sign-in so it opens the moment you click it")
                             font.family: Theme.fontFamily
                             font.pixelSize: 11
                             color: Theme.textSecondary
@@ -4297,7 +4333,7 @@ Rectangle {
                             anchors.fill: parent
                             preventStealing: false
                             cursorShape: Qt.PointingHandCursor
-                            onClicked: launchAtLoginRow.enabled_ = __NutstyBridge.setLaunchAtLogin(!launchAtLoginRow.enabled_)
+                            onClicked: launchAtLoginRow.setLaunchAtLogin(!launchAtLoginRow.enabled_)
                         }
                     }
                 }

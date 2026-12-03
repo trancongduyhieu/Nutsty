@@ -4,14 +4,78 @@ set -e
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
+QS=/usr/bin/quickshell
+SHELL_QML="$DIR/shell.qml"
+
+# --background: the launch-at-login start (XDG autostart). The UI loads hidden, so the first
+# click from the launcher or tray only has to show an already built window.
+BACKGROUND=0
+for arg in "$@"; do
+    [ "$arg" = "--background" ] && BACKGROUND=1
+done
+
 CURRENT_COMMIT="$(git -C "$DIR" rev-parse HEAD 2>/dev/null || echo "unknown")"
 LAST_COMMIT="$(cat /tmp/nutsty_running_commit 2>/dev/null || echo "")"
 
-# Ensure required Python dependencies before starting backend or UI
-if ! python3 -c "import mutagen, ytmusicapi, syncedlyrics, pypinyin, websockets, tidalapi" >/dev/null 2>&1; then
-    echo "Installing missing Python dependencies (mutagen, ytmusicapi, syncedlyrics, pypinyin, websockets, tidalapi)..."
-    python3 -m pip install mutagen ytmusicapi syncedlyrics pypinyin websockets tidalapi==0.8.11 --quiet || \
-    python3 -m pip install --break-system-packages --user mutagen ytmusicapi syncedlyrics pypinyin websockets tidalapi==0.8.11 --quiet || true
+start_daemon() {
+    if [ -x "$DIR/bin/nutsty-daemon" ]; then
+        "$DIR/bin/nutsty-daemon" >/dev/null 2>&1 &
+    else
+        python3 "$DIR/backend/auth_server.py" >/dev/null 2>&1 &
+    fi
+}
+
+start_tray_indicator() {
+    # Terminate legacy heavy Python tray indicator if running
+    if pgrep -f "backend/tray_indicator.py" >/dev/null 2>&1; then
+        pkill -f "backend/tray_indicator.py" >/dev/null 2>&1 || true
+    fi
+
+    # Prefer ultra-lightweight Rust tray indicator (< 2MB RAM), fallback to Python if missing
+    if [ -x "$DIR/bin/nutsty-tray" ]; then
+        if ! pgrep -f "$DIR/bin/nutsty-tray" >/dev/null 2>&1; then
+            "$DIR/bin/nutsty-tray" >/dev/null 2>&1 &
+        fi
+    elif [ -f "$DIR/backend/tray_indicator.py" ]; then
+        if ! pgrep -f "backend/tray_indicator.py" >/dev/null 2>&1; then
+            python3 "$DIR/backend/tray_indicator.py" >/dev/null 2>&1 &
+        fi
+    fi
+}
+
+# Fast path: the same version is already running (closed to the background, or the hidden
+# sign-in launch), so only bring the window up. Everything below costs ~1 s and is skipped.
+if [ "$1" != "--restart" ] && [ "$1" != "--rescan" ] && { [ -z "$LAST_COMMIT" ] || [ "$CURRENT_COMMIT" = "$LAST_COMMIT" ]; }; then
+    if [ "$BACKGROUND" = 1 ]; then
+        RUNNING=0
+        "$QS" ipc -p "$SHELL_QML" show >/dev/null 2>&1 && RUNNING=1
+    else
+        RUNNING=0
+        { "$QS" ipc -p "$SHELL_QML" call nutsty openWindow 2>/dev/null || "$QS" ipc -p "$SHELL_QML" call frostify openWindow 2>/dev/null; } && RUNNING=1
+    fi
+    if [ "$RUNNING" = 1 ]; then
+        pgrep -f "$DIR/bin/nutsty-daemon" >/dev/null 2>&1 || start_daemon
+        python3 "$DIR/backend/palette_extractor.py" >/dev/null 2>&1 &
+        start_tray_indicator
+        echo "Nutsty is already running, brought window to front."
+        exit 0
+    fi
+fi
+
+# Ensure required Python dependencies before starting backend or UI. The import check alone costs
+# ~0.75 s, so it is remembered per Python build (a Python upgrade changes the stamp and rechecks).
+PY_DEPS="mutagen ytmusicapi syncedlyrics pypinyin websockets tidalapi"
+DEPS_STAMP="${XDG_CACHE_HOME:-$HOME/.cache}/nutsty/python_deps.ok"
+DEPS_KEY="$(command -v python3) $(stat -Lc %Y "$(command -v python3)" 2>/dev/null) $PY_DEPS"
+if [ "$(cat "$DEPS_STAMP" 2>/dev/null)" != "$DEPS_KEY" ]; then
+    if ! python3 -c "import ${PY_DEPS// /, }" >/dev/null 2>&1; then
+        echo "Installing missing Python dependencies ($PY_DEPS)..."
+        python3 -m pip install mutagen ytmusicapi syncedlyrics pypinyin websockets tidalapi==0.8.11 --quiet || \
+        python3 -m pip install --break-system-packages --user mutagen ytmusicapi syncedlyrics pypinyin websockets tidalapi==0.8.11 --quiet || true
+    fi
+    if python3 -c "import ${PY_DEPS// /, }" >/dev/null 2>&1; then
+        mkdir -p "$(dirname "$DEPS_STAMP")" && echo "$DEPS_KEY" > "$DEPS_STAMP"
+    fi
 fi
 
 # Terminate legacy heavy Python auth_server if running
@@ -20,11 +84,7 @@ pkill -f "backend/auth_server.py" >/dev/null 2>&1 || true
 # Always restart nutsty-daemon so backend updates take effect immediately
 pkill -f "$DIR/bin/nutsty-daemon" >/dev/null 2>&1 || true
 sleep 0.15
-if [ -x "$DIR/bin/nutsty-daemon" ]; then
-    "$DIR/bin/nutsty-daemon" >/dev/null 2>&1 &
-else
-    python3 "$DIR/backend/auth_server.py" >/dev/null 2>&1 &
-fi
+start_daemon
 
 # Automatically sync wallpaper palette for dynamic desktop atmosphere
 python3 "$DIR/backend/palette_extractor.py" >/dev/null 2>&1 &
@@ -73,29 +133,17 @@ if [ ! -f "$DIR/bin/nutsty-daemon" ] && [ -d "$DIR/nutsty-rs/crates/nutsty-daemo
     chmod +x "$DIR/bin/nutsty-daemon"
 fi
 
-start_tray_indicator() {
-    # Terminate legacy heavy Python tray indicator if running
-    if pgrep -f "backend/tray_indicator.py" >/dev/null 2>&1; then
-        pkill -f "backend/tray_indicator.py" >/dev/null 2>&1 || true
-    fi
-
-    # Prefer ultra-lightweight Rust tray indicator (< 2MB RAM), fallback to Python if missing
-    if [ -x "$DIR/bin/nutsty-tray" ]; then
-        if ! pgrep -f "$DIR/bin/nutsty-tray" >/dev/null 2>&1; then
-            "$DIR/bin/nutsty-tray" >/dev/null 2>&1 &
-        fi
-    elif [ -f "$DIR/backend/tray_indicator.py" ]; then
-        if ! pgrep -f "backend/tray_indicator.py" >/dev/null 2>&1; then
-            python3 "$DIR/backend/tray_indicator.py" >/dev/null 2>&1 &
-        fi
-    fi
-}
-
-# If an instance of Nutsty is already running (same commit), bring window to front via IPC
-if /usr/bin/quickshell ipc -p "$DIR/shell.qml" call nutsty openWindow 2>/dev/null || /usr/bin/quickshell ipc -p "$DIR/shell.qml" call frostify openWindow 2>/dev/null; then
+# Still running here (e.g. --rescan while open): bring the window up, or stay hidden for --background
+if "$QS" ipc -p "$SHELL_QML" show >/dev/null 2>&1; then
+    [ "$BACKGROUND" = 1 ] || "$QS" ipc -p "$SHELL_QML" call nutsty openWindow 2>/dev/null || "$QS" ipc -p "$SHELL_QML" call frostify openWindow 2>/dev/null || true
     echo "Nutsty is already running, brought window to front."
     start_tray_indicator
     exit 0
+fi
+
+# The sign-in launch builds the whole UI hidden (shell.qml reads NUTSTY_START_HIDDEN)
+if [ "$BACKGROUND" = 1 ]; then
+    export NUTSTY_START_HIDDEN=1
 fi
 
 # Ensure background tray indicator is running

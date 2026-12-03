@@ -162,6 +162,9 @@ def dispatch_request(method, path, query_dict, body_str):
             except Exception as e:
                 st = {"active": False, "status": "error", "error": str(e)}
             handler._send_json(st, 200)
+        elif clean_path == "/api/launch_at_login":
+            handler._send_json({"supported": pc.linux_launch_at_login_supported(),
+                                "enabled": pc.get_linux_launch_at_login()}, 200)
         else:
             handler._send_json({"error": f"Not found: {clean_path}"}, 404)
 
@@ -208,6 +211,10 @@ def dispatch_request(method, path, query_dict, body_str):
                 handler._send_json(res, 200 if res.get("success") else 400)
             except Exception as e:
                 handler._send_json({"success": False, "error": str(e)}, 500)
+        elif clean_path == "/api/launch_at_login":
+            want = bool(req_json.get("enabled")) if isinstance(req_json, dict) else False
+            handler._send_json({"supported": pc.linux_launch_at_login_supported(),
+                                "enabled": pc.set_linux_launch_at_login(want)}, 200)
         elif clean_path == "/api/comments/create":
             music_routes.handle_post_comment(handler, req_json)
         elif clean_path == "/api/comments/reply":
