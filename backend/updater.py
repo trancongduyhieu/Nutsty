@@ -13,6 +13,7 @@ import re
 import urllib.request
 import urllib.error
 import zipfile
+import tarfile
 import shutil
 import subprocess
 import threading
@@ -152,7 +153,7 @@ def check_for_updates(force=False, mock=False):
                                     atom_body = re.sub(r'<[^>]+>', '', content_elem.text).strip()
                                 
                                 assets = []
-                                asset_name = "Nutsty_Windows_Portable.zip" if getattr(pc, "IS_WINDOWS", False) else "Nutsty_Linux.zip"
+                                asset_name = "Nutsty_Windows_Portable.zip" if getattr(pc, "IS_WINDOWS", False) else "Nutsty_Linux.tar.gz"
                                 assets.append({"name": asset_name, "browser_download_url": f"https://github.com/{repo}/releases/download/{tag}/{asset_name}"})
                                 release_data = {
                                     "tag_name": tag,
@@ -229,17 +230,37 @@ def check_for_updates(force=False, mock=False):
 
 
 def pick_asset(assets, windows):
-    """The release file for this system. Releases carry Nutsty_Windows_Portable.zip and Nutsty_Linux.zip;
-    only a zip can be unpacked here, so a .tar.gz is never picked."""
-    other = "linux" if windows else "win"
-    zips = [a for a in assets if isinstance(a, dict) and str(a.get("name", "")).lower().endswith(".zip")
-            and other not in str(a.get("name", "")).lower()]
-    want = "windows" if windows else "linux"
-    for a in zips:
-        if want in str(a.get("name", "")).lower():
+    """The release file for this system: Nutsty_Windows_Portable.zip, or Nutsty_Linux.tar.gz.
+    The Linux build is a .tar.gz on purpose: Nutsty 3.0.x on Windows takes the first ".zip" in the
+    list GitHub returns, and that list is not in upload order."""
+    def name(a):
+        return str(a.get("name", "")).lower() if isinstance(a, dict) else ""
+    if windows:
+        zips = [a for a in assets if name(a).endswith(".zip") and "linux" not in name(a)]
+        for a in zips:
+            if "windows" in name(a):
+                return a
+        return zips[0] if zips else None   # an older release named its one zip differently
+    for a in assets:
+        if "linux" in name(a) and name(a).endswith((".tar.gz", ".zip")):
             return a
-    # an older release named its one Windows zip differently; Linux falls back to the source archive
-    return zips[0] if windows and zips else None
+    return None   # falls back to the tag's source archive
+
+
+def is_archive(url):
+    return str(url).lower().endswith((".zip", ".tar.gz"))
+
+
+def extract_archive(path, dest):
+    """Unpack a release .zip or .tar.gz. A tar keeps the run bit on bin/* and run.sh by itself."""
+    if path.lower().endswith(".tar.gz"):
+        with tarfile.open(path, "r:gz") as tf:
+            try:
+                tf.extractall(dest, filter="data")
+            except TypeError:   # Python before 3.11.4 has no extraction filters
+                tf.extractall(dest)
+        return
+    extract_zip(path, dest)
 
 
 def extract_zip(zip_path, dest):
@@ -485,7 +506,7 @@ class DirectUpdateManager:
                 if is_git_checkout(app_dir):
                     self._git_pull(app_dir)
                     return
-                if not str(download_url).lower().endswith(".zip") and target_version:
+                if not is_archive(download_url) and target_version:
                     download_url = source_archive_url(target_version)
 
             with self._lock:
@@ -557,7 +578,7 @@ class DirectUpdateManager:
             self.mode = "full"
         update_root = os.path.join(CONFIG_DIR, "updates")
         os.makedirs(update_root, exist_ok=True)
-        zip_dest = os.path.join(update_root, "update.zip")
+        zip_dest = os.path.join(update_root, "update.tar.gz" if str(download_url).lower().endswith(".tar.gz") else "update.zip")
         staged_dest = self._stage_dir()
 
         if os.path.exists(zip_dest):
@@ -587,7 +608,7 @@ class DirectUpdateManager:
             self.message = "Đang giải nén bản cập nhật..."
 
         os.makedirs(staged_dest, exist_ok=True)
-        extract_zip(zip_dest, staged_dest)
+        extract_archive(zip_dest, staged_dest)
         try:
             os.remove(zip_dest)
         except OSError:

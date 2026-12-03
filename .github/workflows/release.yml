@@ -1,5 +1,5 @@
 # Builds the Windows portable zip and the Linux zip, then (on a v* tag) publishes both to one release.
-# Windows goes up first: Nutsty 3.0.x and older on Windows take the first .zip of a release.
+# Linux ships as a .tar.gz: Nutsty 3.0.x on Windows takes the first ".zip" GitHub lists, in name order.
 name: Build Nutsty release
 
 on:
@@ -41,7 +41,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Nutsty_Linux
-          path: dist_linux/Nutsty_Linux.zip
+          path: dist_linux/Nutsty_Linux.tar.gz
           retention-days: 14
 
   build-windows:
@@ -174,7 +174,7 @@ jobs:
           footer = "\n\n---\n[Lịch sử thay đổi của mọi phiên bản](https://github.com/" + os.environ["GITHUB_REPOSITORY"] + "/blob/main/CHANGELOG.md)"
           open("release_notes.txt", "w", encoding="utf-8").write((header + "\n".join(notes)).strip() + footer)
 
-      - name: Publish to GitHub Releases (Windows first)
+      - name: Publish to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
           files: artifacts/Nutsty_Windows_Portable.zip
@@ -185,6 +185,6 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Add the Linux build
-        run: gh release upload "$GITHUB_REF_NAME" artifacts/Nutsty_Linux.zip --clobber
+        run: gh release upload "$GITHUB_REF_NAME" artifacts/Nutsty_Linux.tar.gz --clobber
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

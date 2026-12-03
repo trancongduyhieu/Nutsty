@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Builds Nutsty_Linux.zip: the app as run.sh runs it, with the Rust helpers built fresh.
+# Builds Nutsty_Linux.tar.gz: the app as run.sh runs it, with the Rust helpers built fresh.
 # Usage: scripts/package_linux.sh [out_dir]   (default: dist_linux)
-# The zip records Unix modes (zipfile.write does), and backend/updater.py puts them back on unpack.
+# A .tar.gz, not a .zip: it keeps the run bit, and Nutsty 3.0.x on Windows would take any .zip as its own update.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -33,6 +33,6 @@ done
 install -m 755 "$RS/crates/nutsty-tray/target/release/nutsty-tray" "$STAGE/bin/nutsty-tray"
 chmod 755 "$STAGE/run.sh"
 
-echo "== Zipping"
-python3 -c 'import shutil, sys; shutil.make_archive(sys.argv[1], "zip", root_dir=sys.argv[2])' "$OUT/Nutsty_Linux" "$STAGE"
-ls -lh "$OUT/Nutsty_Linux.zip"
+echo "== Packing"
+tar -czf "$OUT/Nutsty_Linux.tar.gz" -C "$STAGE" --owner=0 --group=0 .
+ls -lh "$OUT/Nutsty_Linux.tar.gz"
