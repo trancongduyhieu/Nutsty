@@ -19,6 +19,7 @@ Item {
     readonly property bool isGacha: gagId === "gacha"
     property string gachaLine: ""          // the invite's line, picked by the owner
     property var gachaCovers: []            // a few of the reel's covers, for the button's window
+    property bool quickStart: false         // called up by hand: the same beats, run in half a second
     property bool liteMode: false
     signal gachaRequested()
     // letters may be outside the notch: the owner lifts its clip while the notch is fully open
@@ -39,9 +40,15 @@ Item {
     readonly property real gap: 10
     property real t: 0
 
-    // text gag timeline (s)
-    readonly property real lineAt: 1.45
-    readonly property real marksAt: lineAt + lineChars.count * 0.035 + 0.3
+    // text gag timeline (s). Called up by hand (quickStart) the same beats run in about half a
+    // second: the call is already at the left, the line types in fast, the lever springs in last
+    readonly property bool quick: quickStart && !isNutsty
+    readonly property real callAt: quick ? 0.02 : 0.15
+    readonly property real slideAt: quick ? 0 : 1.2
+    readonly property real lineAt: quick ? 0.12 : 1.45
+    readonly property real charStep: quick ? 0.016 : 0.035
+    readonly property real charDur: quick ? 0.24 : 0.28
+    readonly property real marksAt: lineAt + lineChars.count * charStep + (quick ? 0.14 : 0.3)
     readonly property int marksShown: isNutsty || t < marksAt ? 0 : Math.min(nMarks, 1 + Math.floor((t - marksAt) / 0.32))
     function markScale(i) { return cur.fx === "qmarks" ? [1, 1.35, 1.75][i] : 1.25; }
     function markStep(i) { return cur.fx === "dots" ? 7 : 9 * markScale(i) * (i === nMarks - 1 ? 1.15 : 0.62); }
@@ -57,9 +64,9 @@ Item {
     readonly property real groupLeft: Math.max(pad, Math.round((width - lineFullW) / 2))
     readonly property real lineLeft: groupLeft + callText.implicitWidth + gap
     readonly property real wantW: isNutsty ? 6 * 19 + 2 * pad + 24
-        : (t < 1.2 ? callText.implicitWidth + 2 * pad + 20
+        : (t < slideAt ? callText.implicitWidth + 2 * pad + 20
                    : 2 * pad + callText.implicitWidth + gap + lineRow.implicitWidth + (nMarks > 0 ? 4 : 0) + marksW
-                     + (btnShown ? btnW : 0))
+                     + (btnShown || quick ? btnW : 0))
 
     // springs: notch width, call pop (es), call slide (ex: 0 center -> 1 left)
     property real w: 120; property real wv: 0
@@ -73,9 +80,13 @@ Item {
         var a = [];
         for (var i = 0; i < 6; i++) a.push({ x: 0, vx: 0, y: -50, vy: 0, r: 0, vr: 0, on: false, flash: 0 });
         letterState = a;
+        // the call starts at the left: the notch opens to its full width in one move, no second slide
+        if (quick) { ex = 1; w = callText.implicitWidth + 2 * pad + 20; }
     }
-    onTokenChanged: restart()
-    onGagIdChanged: restart()
+    // the payload's line and quick flag land with the token in no set order: restart once they all have
+    onTokenChanged: Qt.callLater(restart)
+    onGagIdChanged: Qt.callLater(restart)
+    onQuickStartChanged: Qt.callLater(restart)
     Component.onCompleted: restart()
 
     property var letterState: []
@@ -90,8 +101,8 @@ Item {
             var t = root.t;
             var s = Frame.springStep(root.w, root.wv, root.wantW, 0.42, 0.72, dt); root.w = s[0]; root.wv = s[1];
             if (!root.isNutsty) {
-                s = Frame.springStep(root.es, root.esv, t > 0.15 ? 1 : 0, 0.38, 0.55, dt); root.es = s[0]; root.esv = s[1];
-                s = Frame.springStep(root.ex, root.exv, t > 1.2 ? 1 : 0, 0.46, 0.78, dt); root.ex = s[0]; root.exv = s[1];
+                s = Frame.springStep(root.es, root.esv, t > root.callAt ? 1 : 0, root.quick ? 0.3 : 0.38, 0.55, dt); root.es = s[0]; root.esv = s[1];
+                s = Frame.springStep(root.ex, root.exv, t > root.slideAt ? 1 : 0, 0.46, 0.78, dt); root.ex = s[0]; root.exv = s[1];
                 return;
             }
             root.stepLetters(t, dt);
@@ -145,7 +156,7 @@ Item {
         readonly property real centerX: root.width / 2 + (root.groupLeft + implicitWidth / 2 - root.width / 2) * root.ex
         readonly property real stretch: 1 + Math.min(0.25, Math.abs(root.exv) * 0.06)
         // wobble while it calls out
-        readonly property real wobble: root.t > 0.25 && root.t < 1.15 ? Math.sin((root.t - 0.25) * 22) * 10 * Math.max(0, 1 - (root.t - 0.25) / 0.9) : 0
+        readonly property real wobble: !root.quick && root.t > 0.25 && root.t < 1.15 ? Math.sin((root.t - 0.25) * 22) * 10 * Math.max(0, 1 - (root.t - 0.25) / 0.9) : 0
         x: centerX - implicitWidth / 2
         anchors.verticalCenter: parent.verticalCenter
         opacity: Math.min(1, Math.max(0, root.es * 1.5))
@@ -167,7 +178,7 @@ Item {
             delegate: Text {
                 required property string modelData
                 required property int index
-                readonly property real p: Math.min(1, Math.max(0, (root.t - root.lineAt - index * 0.035) / 0.28))
+                readonly property real p: Math.min(1, Math.max(0, (root.t - root.lineAt - index * root.charStep) / root.charDur))
                 readonly property real e: 1 - Math.pow(1 - p, 3)
                 text: modelData
                 color: Qt.rgba(1, 1, 1, 0.75)
@@ -241,7 +252,7 @@ Item {
         onVisibleChanged: if (!visible) { s = 0; sv = 0; fly = 0; riffle = 0; flyAnim.stop(); riffleAnim.stop(); }
         // the notch makes room for it with a small bounce
         readonly property bool popped: root.btnShown
-        onPoppedChanged: if (popped) root.wv += 70
+        onPoppedChanged: if (popped && !root.quick) root.wv += 70
 
         // No frame, no capsule: three of the user's own covers in a loose stack beside a lever.
         // Every couple of seconds the stack riffles and a new cover comes to the top; under the

@@ -79,6 +79,7 @@ Rectangle {
     property bool notchLyricsEnabled: false
     property bool notchFriendPeeksEnabled: true
     property bool notchBassEnabled: true
+    property string gachaMode: "sometimes"
     property var kineticOptions: ({})
     property int lyricsPreset: 2 // id from LyricsPresets.qml (1-8)
     property int customX: -1
@@ -597,6 +598,7 @@ Rectangle {
     signal toggleNotchLyricsRequested(bool enabled)
     signal toggleNotchFriendPeeksRequested(bool enabled)
     signal toggleNotchBassRequested(bool enabled)
+    signal selectGachaModeRequested(string mode)
     signal changeKineticOptionRequested(string key, var value)
     signal selectLyricsPresetRequested(int preset)
     signal resetLyricsPositionRequested()
@@ -3899,6 +3901,116 @@ Rectangle {
                     }
                 }
 
+
+                // The song gacha on the notch: off, now and then, or always at hand (hover the notch)
+                Item {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 46
+
+                    Column {
+                        anchors.left: parent.left
+                        anchors.right: gachaModeChips.left
+                        anchors.rightMargin: 16
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 2
+
+                        Text {
+                            width: parent.width
+                            text: I18n.tr("Gacha bài hát", "Song gacha")
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 13
+                            font.bold: true
+                            color: Theme.textPrimary
+                            elide: Text.ElideRight
+                        }
+
+                        Text {
+                            width: parent.width
+                            text: root.gachaMode === "always"
+                                  ? I18n.tr("Rê chuột lên tai thỏ là có cần gạt quay bài", "Hover the notch for a lever that rolls a song")
+                                  : root.gachaMode === "off"
+                                  ? I18n.tr("Tai thỏ không rủ quay bài nữa", "The notch never offers a roll")
+                                  : I18n.tr("Nhạc dừng một lúc thì tai thỏ rủ quay bài", "After a quiet while, the notch offers a roll")
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 11
+                            color: Theme.textSecondary
+                            wrapMode: Text.WordWrap
+                            maximumLineCount: 2
+                            elide: Text.ElideRight
+                        }
+                    }
+
+                    Rectangle {
+                        id: gachaModeChips
+                        readonly property var choices: ["off", "sometimes", "always"]
+                        readonly property real segW: 96
+                        readonly property int selIndex: Math.max(0, choices.indexOf(root.gachaMode))
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: segW * choices.length + 6
+                        height: 32
+                        radius: 16
+                        color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.12)
+
+                        Rectangle {
+                            x: 3 + gachaModeChips.selIndex * gachaModeChips.segW
+                            y: 3
+                            width: gachaModeChips.segW
+                            height: parent.height - 6
+                            radius: height / 2
+                            color: root.accentColor
+                            Behavior on x { NumberAnimation { duration: 340; easing.type: Easing.OutCubic } }
+                        }
+
+                        Row {
+                            x: 3
+                            y: 3
+                            Repeater {
+                                model: gachaModeChips.choices
+                                delegate: Item {
+                                    required property string modelData
+                                    required property int index
+                                    readonly property bool selected: index === gachaModeChips.selIndex
+                                    width: gachaModeChips.segW
+                                    height: gachaModeChips.height - 6
+
+                                    Rectangle {
+                                        anchors.fill: parent
+                                        radius: height / 2
+                                        color: root.accentColor
+                                        opacity: !parent.selected && gachaSegMouse.containsMouse ? 0.16 : 0
+                                        Behavior on opacity { NumberAnimation { duration: 150 } }
+                                    }
+
+                                    Text {
+                                        anchors.centerIn: parent
+                                        text: parent.modelData === "off" ? I18n.tr("Tắt", "Off")
+                                              : parent.modelData === "sometimes" ? I18n.tr("Thỉnh thoảng", "Sometimes")
+                                              : I18n.tr("Luôn sẵn", "Always")
+                                        font.family: Theme.fontFamily
+                                        font.pixelSize: 12
+                                        font.weight: parent.selected ? Font.DemiBold : Font.Normal
+                                        color: "#ffffff"
+                                        opacity: parent.selected ? 1.0 : 0.72
+                                        Behavior on opacity { NumberAnimation { duration: 200 } }
+                                    }
+
+                                    MouseArea {
+                                        id: gachaSegMouse
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: {
+                                            if (root.gachaMode === parent.modelData) return;
+                                            root.gachaMode = parent.modelData;
+                                            root.selectGachaModeRequested(parent.modelData);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
 
                 // =============================================================
                 // Lite mode (Auto / On / Off): drops the effects that repaint the whole window

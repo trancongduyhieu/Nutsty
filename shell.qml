@@ -277,6 +277,9 @@ Scope {
     property bool bassPulseEnabled: true
     // the center notch breathing with the bass (Settings); reads the same measured "hit" channel
     property bool notchBassEnabled: true
+    // the song gacha: "off", "sometimes" (the notch offers a roll after a quiet while), or "always"
+    // (also resting the pointer on the center notch brings the lever)
+    property string gachaMode: "sometimes"
     // the bass is measured while either effect wants it
     readonly property bool bassWanted: bassPulseEnabled || notchBassEnabled
     property var bassSlotsByKey: ({})        // track key -> {hit, body}, 0..255 per 25 ms, the last few tracks only
@@ -2433,7 +2436,7 @@ Scope {
         return Gacha.buildPool([win.likedTracksList, win.homeQuickPicks, homeSongs, win.allTracks],
                                t => win.getTrackCoverUrl(t), t => PlaybackEngine.trackKeyOf(t));
     }
-    function inviteGacha(force) {
+    function inviteGacha(force, quick) {
         if (!topHeader.notchMode) return false;
         var lines = [I18n.tr("đang không biết chọn gì hả?", "can't decide what to play?"),
                      I18n.tr("bí rồi thì gacha nè!", "stuck? let fate pick!")];
@@ -2441,8 +2444,9 @@ Scope {
         if (force) topHeader.dismissActivity();
         // covers for the button's stack, which deals through them under the pointer
         var covers = Gacha.pickCandidates(win.gachaPool(), Math.random).map(function (t) { return win.getTrackCoverUrl(t); });
-        var shown = topHeader.pushGachaInvite(line, Gacha.INVITE_MS, covers);
-        if (shown) win.gachaLastInvite = Date.now();
+        var shown = topHeader.pushGachaInvite(line, quick ? Gacha.HOVER_INVITE_MS : Gacha.INVITE_MS, covers, quick);
+        // a lever called up by hand does not use up the notch's own half-hourly offer
+        if (shown && !quick) win.gachaLastInvite = Date.now();
         return shown;
     }
     function rollGacha() {
@@ -2462,7 +2466,7 @@ Scope {
         id: gachaInviteTimer
         interval: 5000
         repeat: true
-        running: !win.isPlaying && win.visible && !win.isCoListeningActive
+        running: !win.isPlaying && win.visible && !win.isCoListeningActive && win.gachaMode !== "off"
         onTriggered: {
             var now = Date.now();
             // the cheap checks first; the pool is only gathered once the time has come
@@ -3222,6 +3226,8 @@ Scope {
                 onUpNextMove: (from, to) => PlaybackEngine.moveUpNext(win, from, to)
                 onUpNextShuffle: win.lastUpNextOrder = PlaybackEngine.shuffleUpNext(win)
                 onGachaInviteAccepted: win.rollGacha()
+                gachaOnHover: win.gachaMode === "always" && !win.isCoListeningActive
+                onGachaHoverSummoned: if (win.gachaPool().length >= Gacha.MIN_POOL) win.inviteGacha(false, true)
                 onGachaWon: track => win.playGachaWinner(track)
                 onUpNextUnshuffle: { if (win.lastUpNextOrder) PlaybackEngine.orderUpNext(win, win.lastUpNextOrder); win.lastUpNextOrder = null; }
                 onUpNextPlay: key => {
@@ -4441,6 +4447,7 @@ Scope {
             notchLyricsEnabled: win.notchLyricsEnabled
             notchFriendPeeksEnabled: win.notchFriendPeeksEnabled
             notchBassEnabled: win.notchBassEnabled
+            gachaMode: win.gachaMode
             kineticOptions: win.kineticOptions
             animatedCoverEnabled: win.animatedCoverEnabled
             canvasPreference: win.canvasPreference
@@ -4607,6 +4614,10 @@ Scope {
             }
             onToggleNotchBassRequested: enabled => {
                 win.notchBassEnabled = enabled;
+                win.saveSettings();
+            }
+            onSelectGachaModeRequested: mode => {
+                win.gachaMode = mode;
                 win.saveSettings();
             }
             onToggleNotchFriendPeeksRequested: enabled => {
@@ -5312,6 +5323,7 @@ Scope {
             if (obj.lyricsRomanizationEnabled !== undefined) win.lyricsRomanizationEnabled = !!obj.lyricsRomanizationEnabled;
             if (obj.notchLyricsEnabled !== undefined) win.notchLyricsEnabled = !!obj.notchLyricsEnabled;
             if (obj.notchBassEnabled !== undefined) win.notchBassEnabled = !!obj.notchBassEnabled;
+            if (["off", "sometimes", "always"].indexOf(obj.gachaMode) >= 0) win.gachaMode = obj.gachaMode;
             if (obj.notchFriendPeeksEnabled !== undefined) win.notchFriendPeeksEnabled = !!obj.notchFriendPeeksEnabled;
             if (obj.kineticOptions && typeof obj.kineticOptions === "object")
                 win.kineticOptions = Object.assign({}, win.kineticOptions, obj.kineticOptions);
@@ -5432,6 +5444,7 @@ Scope {
             notchLyricsEnabled: win.notchLyricsEnabled,
             notchFriendPeeksEnabled: win.notchFriendPeeksEnabled,
             notchBassEnabled: win.notchBassEnabled,
+            gachaMode: win.gachaMode,
             kineticOptions: win.kineticOptions,
             animatedCoverEnabled: win.animatedCoverEnabled,
             canvasPreference: win.canvasPreference,
@@ -6700,6 +6713,7 @@ Scope {
         function closeNotchSearch() { topHeader.closeNotchSearch(); }
         function notchSourceMenu(open: bool) { topHeader.sourceMenuOpen = open; }
         function setNotchBass(on: bool) { win.notchBassEnabled = on; }
+        function setGachaMode(mode: string) { if (["off", "sometimes", "always"].indexOf(mode) >= 0) win.gachaMode = mode; }
         // dev: the notch's "beat comes back" moment now (it needs a song playing with its bass measured)
         function testNotchDrop() { topHeader.testNotchDrop(); }
         // dev: show a friend's peek (kind "song" or "note") from the first friend in the feed

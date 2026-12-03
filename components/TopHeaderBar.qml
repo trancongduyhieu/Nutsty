@@ -53,11 +53,14 @@ Rectangle {
     onActivityChanged: {
         if (activity) shownActivity = activity;
         actTimer.stop();
-        if (activity && !actHold) { actTimer.interval = activity.durationMs; actTimer.start(); }
+        if (activity && !holdNow) { actTimer.interval = activity.durationMs; actTimer.start(); }
         headerRoot.fpSync();
     }
     property bool actHold: false
-    onActHoldChanged: {
+    // the gacha invite also waits while the pointer is anywhere on the center notch (its icons too)
+    readonly property bool holdNow: actHold || (gachaInviting && centerHover.hovered)
+    onHoldNowChanged: {
+        var actHold = holdNow;
         // the gacha invite waits while the pointer is on it; the reel ends itself
         if (actHold && (!idleGagShowing || gachaInviting)) actTimer.stop();
         // the idle gag keeps its own timeline: leaving it does not cut it short
@@ -88,9 +91,26 @@ Rectangle {
     readonly property bool gachaInviting: idleGagShowing && activity.payload.gag === "gacha"
     readonly property bool gachaRolling: activity !== null && activity.type === "gacha"
     // true when the invite is up (it only plays on a free notch)
-    function pushGachaInvite(line, durationMs, covers) {
-        setAct(Act.request(actState, "idle", "idle", { gag: "gacha", line: line, covers: covers || [], durationMs: durationMs }, Date.now(), actBlocked));
+    // quick: called up by hand (hover), so the line and lever are there at once
+    function pushGachaInvite(line, durationMs, covers, quick) {
+        setAct(Act.request(actState, "idle", "idle", { gag: "gacha", line: line, covers: covers || [], durationMs: durationMs, quick: !!quick }, Date.now(), actBlocked));
         return gachaInviting;
+    }
+    // Gacha "always ready" (Settings): resting the pointer on a free center notch brings the lever
+    property bool gachaOnHover: false
+    signal gachaHoverSummoned()
+    // once per visit: after a roll the pointer has to leave the notch before the lever comes back
+    property bool gachaHoverArmed: true
+    Connections {
+        target: centerHover
+        function onHoveredChanged() { if (!centerHover.hovered) headerRoot.gachaHoverArmed = true; }
+    }
+    Timer {
+        // a short rest, so passing over the notch on the way to its icons does not call it up
+        interval: 550
+        running: headerRoot.gachaOnHover && headerRoot.gachaHoverArmed && headerRoot.notchMode && centerHover.hovered
+                 && headerRoot.activity === null && !headerRoot.actBlocked
+        onTriggered: { headerRoot.gachaHoverArmed = false; headerRoot.gachaHoverSummoned(); }
     }
     function startGacha(candidates) {
         setAct(Act.request(actState, "gacha", "gacha", { candidates: candidates, durationMs: 30000 }, Date.now(), false));
@@ -989,6 +1009,18 @@ Rectangle {
         fade: headerRoot.fpPhase !== "out" ? 1
             : headerRoot.liteMode ? 1 - headerRoot.fpOutCubic(headerRoot.fpSinceOut / 110) : 1 - headerRoot.fpHome * 0.6
         landed: headerRoot.fpPhase === "in" && headerRoot.fpNow >= headerRoot.fpLandAt
+    }
+
+    // the center notch's whole body, for gacha-on-hover. On top so the icons' own hover does not
+    // hide it from the pointer; a HoverHandler neither blocks their hover nor takes clicks
+    Item {
+        z: 100
+        visible: headerRoot.notchMode && notchFrame.centerVisible
+        x: Math.round(notchFrame.centerMid - width / 2)
+        y: 0
+        width: Math.max(0, notchFrame.centerContentWidth + 8)
+        height: notchFrame.band + notchFrame.contentHeight + Math.max(0, notchFrame.centerExtraHeight)
+        HoverHandler { id: centerHover }
     }
 
     // Center notch activity (toast / track peek): a window onto the notch as it grows, like the

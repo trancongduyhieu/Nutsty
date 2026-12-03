@@ -218,6 +218,7 @@ Item {
         liteMode: root.liteMode
         gachaLine: root.type === "idle" ? (root.payload.line || "") : ""
         gachaCovers: root.type === "idle" ? (root.payload.covers || []) : []
+        quickStart: root.type === "idle" && !!root.payload.quick
         onImpact: force => root.idleImpact(force)
         onGachaRequested: root.gachaRequested()
     }

@@ -16,6 +16,8 @@ var ROLL_BEZIER = [0.15, 0.45, 0.2, 1, 1, 1];
 var INVITE_AFTER_MS = 45 * 1000;
 var INVITE_COOLDOWN_MS = 30 * 60 * 1000;
 var INVITE_MS = 9000;
+// the lever called up by resting the pointer on the notch: it stays while the pointer does
+var HOVER_INVITE_MS = 2500;
 
 // The reel's songs: every source flattened, songs without a cover dropped (the reel never shows
 // a blank), each song once. coverOf(track) -> url or "", keyOf(track) -> identity.
