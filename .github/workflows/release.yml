@@ -53,26 +53,12 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Install build tools, Qt and mpv
+      # Quickshell from Arch's own repo (upstream, built against Arch's current Qt)
+      - name: Install build tools, Quickshell, Qt and mpv
         run: |
           pacman -Syu --noconfirm --needed base-devel git curl file binutils zsync \
-            cmake ninja cli11 qt6-shadertools spirv-tools wayland-protocols vulkan-headers \
-            jemalloc libdrm libglvnd libpipewire libxcb mesa pam polkit wayland \
-            qt6-base qt6-declarative qt6-svg qt6-wayland qt6-multimedia qt6-multimedia-ffmpeg \
-            qt6-imageformats mpv
-
-      # noctalia-qs (the Quickshell fork Nutsty runs on) is not in Arch's repos: build the pinned release
-      - name: Build noctalia-qs
-        run: |
-          ver=0.0.12
-          curl -fsSL "https://github.com/noctalia-dev/noctalia-qs/archive/v$ver.tar.gz" -o qs.tar.gz
-          echo "5de37541537307d141618aa0d782d3c34e42a6ad21c73533cce80c0e71ee9693  qs.tar.gz" | sha256sum -c
-          tar -xzf qs.tar.gz
-          cd "noctalia-qs-$ver"
-          cmake -G Ninja -B build -Wno-dev -D CMAKE_BUILD_TYPE=Release -D DISTRIBUTOR="Nutsty AppImage" \
-            -D CRASH_REPORTER=Off -D CMAKE_INSTALL_PREFIX=/usr -D INSTALL_QML_PREFIX=lib/qt6/qml
-          cmake --build build
-          cmake --install build
+            quickshell qt6-multimedia qt6-multimedia-ffmpeg qt6-imageformats qt6-svg qt6-wayland mpv
+          quickshell --version
 
       - uses: actions/download-artifact@v4
         with:

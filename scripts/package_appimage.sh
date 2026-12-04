@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Builds Nutsty-x86_64.AppImage on Arch Linux from the staged Linux build of scripts/package_linux.sh.
-#   Quickshell (noctalia-qs) and mpv: taken from the system and made portable with quick-sharun
+#   Quickshell (upstream, Arch's quickshell package) and mpv: taken from the system and made portable with quick-sharun
 #     (bundles their libraries, Qt plugins, QML modules and the loader; runs on any glibc).
 #   Python: python-build-standalone with Nutsty's packages and yt-dlp installed into it.
 #   The app itself: share/nutsty/app; packaging/appimage/nutsty copies it to a writable folder at launch.
 # Usage: scripts/package_appimage.sh <staged Nutsty dir> [out_dir]   (default out: dist_appimage)
-# Needs: noctalia-qs (Quickshell), mpv, qt6-multimedia, curl. CI builds it in an Arch container (release.yml).
+# Needs: quickshell, mpv, qt6-multimedia, curl. CI builds it in an Arch container (release.yml).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
