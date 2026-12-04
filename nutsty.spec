@@ -4,15 +4,29 @@ import sys
 
 block_cipher = None
 
+import re
+
+# assets/ minus the reference art and not-yet-used scenes listed in packaging/unshipped-assets.txt
+_unshipped = [l.strip() for l in open(os.path.join('packaging', 'unshipped-assets.txt'), encoding='utf-8')
+              if l.strip() and not l.startswith('#')]
+def _asset_datas():
+    out = []
+    for root, _dirs, files in os.walk('assets'):
+        for name in files:
+            rel = os.path.join(root, name).replace(os.sep, '/')
+            if any(rel == u or (u.endswith('/') and rel.startswith(u)) for u in _unshipped):
+                continue
+            out.append((rel, root))
+    return out
+
 added_datas = [
     ('compat', 'compat'),
     ('components', 'components'),
-    ('assets', 'assets'),
     ('backend', 'backend'),
     ('shell.qml', '.'),
     ('VERSION', '.'),
     ('bin', 'bin'),
-]
+] + _asset_datas()
 if os.path.exists('CHANGELOG.md'):
     added_datas.append(('CHANGELOG.md', '.'))
 
@@ -139,6 +153,18 @@ a = Analysis(
     cipher=block_cipher,
     noarchive=False,
 )
+
+# Qt pieces PySide6's hooks drag in that Nutsty never loads (about 100 MB): a whole Chromium (WebEngine),
+# 3D, PDF, charts and maps, the Controls styles other than Basic (launcher_win.py forces Basic), the QML
+# debugger and Qt's own translations. Only paths under PySide6 are matched (assets/icons/material stays).
+_UNUSED_QT = re.compile(
+    r'^PySide6.*('
+    r'WebEngine|WebChannel|WebView|WebSockets|Pdf|Quick3D|Qt63D|Qt3D|[\\/]QtQuick[\\/]Scene[23]D|Graphs|Charts|DataVisualization|'
+    r'Location|Positioning|SpatialAudio|RemoteObjects|VirtualKeyboard|Scxml|StateMachine|Sensors|TextToSpeech|'
+    r'StyleKit|Imagine|FluentWinUI3|Material|Universal|Fusion|qmltooling|Bluetooth|Nfc|SerialPort|HttpServer|'
+    r'[\\/]translations[\\/])', re.IGNORECASE)
+a.binaries = [b for b in a.binaries if not _UNUSED_QT.search(b[0])]
+a.datas = [d for d in a.datas if not _UNUSED_QT.search(d[0])]
 
 pyz = PYZ(a.pure, a.zipped_data, cipher=block_cipher)
 

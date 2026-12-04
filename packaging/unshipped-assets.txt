@@ -1,0 +1,8 @@
+# Files under assets/ kept in the repo but left out of every release (Windows zip, Linux tar.gz, AppImage):
+# mascot reference art and drafts, and finished scenes the app does not show yet.
+# Read by nutsty.spec and scripts/package_linux.sh. A trailing / means a whole folder.
+assets/mascot/stickers/
+assets/mascot/stickers-sheet.png
+assets/mascot/welcome-halfbody.png
+assets/mascot/empty-playlist.png
+assets/mascot/no-results.png

@@ -25,6 +25,8 @@ for d in components backend assets; do
     (cd "$ROOT" && git ls-files -z "$d" | xargs -0 -I{} cp --parents {} "$STAGE/")
 done
 rm -f "$STAGE/assets/nutsty_palette.json"
+# reference art and not-yet-used scenes stay in the repo only (packaging/unshipped-assets.txt)
+grep -v '^#' "$ROOT/packaging/unshipped-assets.txt" | while read -r p; do [ -n "$p" ] && rm -rf "${STAGE:?}/$p"; done
 # the AppImage runtime this code expects; the updater swaps the whole AppImage when it changes
 cp "$ROOT/packaging/appimage/runtime.txt" "$STAGE/appimage-runtime.txt"
 find "$STAGE" -name '__pycache__' -prune -exec rm -rf {} +

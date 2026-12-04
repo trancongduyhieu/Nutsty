@@ -151,17 +151,28 @@ jobs:
           if (Test-Path "start.bat") { Copy-Item "start.bat" -Destination "dist\Nutsty\" }
           if (Test-Path "Nutsty_SafeMode_OpenGL.bat") { Copy-Item "Nutsty_SafeMode_OpenGL.bat" -Destination "dist\Nutsty\" }
           if (Test-Path "run_debug.bat") { Copy-Item "run_debug.bat" -Destination "dist\Nutsty\" }
-          if (Test-Path "bin") {
-            New-Item -ItemType Directory -Force -Path "dist\Nutsty\bin"
-            Copy-Item -Path "bin\*" -Destination "dist\Nutsty\bin\" -Recurse -Force
+          # Everything else (bin, assets, components, backend, compat, shell.qml, VERSION, CHANGELOG.md)
+          # is inside _internal, which is where the frozen launcher reads it from (resolve_app_root)
+
+      - name: Smoke test the frozen app
+        shell: pwsh
+        env:
+          NUTSTY_PROFILE: citest
+        run: |
+          $log = Join-Path $env:TEMP "nutsty\launcher.log"
+          Remove-Item $log -ErrorAction SilentlyContinue
+          $p = Start-Process -FilePath "dist\Nutsty\Nutsty.exe" -PassThru
+          Start-Sleep -Seconds 30
+          $alive = -not $p.HasExited
+          Get-Process | Where-Object { $_.Path -like "*dist\Nutsty*" } | Stop-Process -Force -ErrorAction SilentlyContinue
+          Start-Sleep -Seconds 3
+          # files the run wrote into its own folder must not ship
+          Remove-Item "dist\Nutsty\library.json", "dist\Nutsty\_internal\library.json" -Force -ErrorAction SilentlyContinue
+          if (Test-Path $log) { Get-Content $log -Tail 80 } else { Write-Host "no launcher.log" }
+          if (-not $alive) { Write-Error "Nutsty.exe exited within 30 s (code $($p.ExitCode))"; exit 1 }
+          if ((Test-Path $log) -and (Select-String -Path $log -Pattern "Failed to load QML|is not installed|Cannot load library|module .* not found" -Quiet)) {
+            Write-Error "launcher.log reports a missing QML module or library"; exit 1
           }
-          Copy-Item "shell.qml" -Destination "dist\Nutsty\" -Force
-          Copy-Item "VERSION" -Destination "dist\Nutsty\" -Force
-          if (Test-Path "CHANGELOG.md") { Copy-Item "CHANGELOG.md" -Destination "dist\Nutsty\" -Force }
-          Copy-Item "compat" -Destination "dist\Nutsty\" -Recurse -Force
-          Copy-Item "components" -Destination "dist\Nutsty\" -Recurse -Force
-          Copy-Item "backend" -Destination "dist\Nutsty\" -Recurse -Force
-          Copy-Item "assets" -Destination "dist\Nutsty\" -Recurse -Force
 
       - name: Archive Distribution Package
         shell: pwsh
