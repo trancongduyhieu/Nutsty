@@ -1428,6 +1428,12 @@ Scope {
 
     // Listener card: stamped once in the welcome overlay, then lives on the profile page
     property double listenerCardStampedAt: 0
+    // Milk-tea support sheet: asked after enough real listening, at most twice, never again once answered
+    property int supportListenSeconds: 0
+    property string supportState: ""            // "" | "later" | "done"
+    property double supportNextAt: 0             // epoch ms; "Not today" pushes this 30 days out
+    property int supportAsks: 0
+    readonly property int supportAfterSeconds: 5 * 3600
     property bool settingsEverParsed: false
     property bool welcomeDecided: false
     property bool pendingWhatsNew: false
@@ -2135,6 +2141,18 @@ Scope {
             var id = OsNotify.niriWindowIdFor(out, win.title);
             if (id >= 0) Quickshell.execDetached(["niri", "msg", "action", "focus-window", "--id", String(id)]);
         }
+    }
+
+    function maybeAskForSupport() {
+        if (win.supportState === "done" || win.supportAsks >= 2) return;
+        if (win.supportListenSeconds < win.supportAfterSeconds || Date.now() < win.supportNextAt) return;
+        if (!win.homeRevealed || win.isAnyModalOpen || win.isNowPlayingOpen || welcomeOverlayLoader.active
+                || notchCoach.active || updateModalLoader.shown || whatsNewModalLoader.shown || supportSheetLoader.shown) return;
+        win.supportAsks += 1;
+        // if the app closes without an answer, the next ask still waits a while
+        win.supportNextAt = Date.now() + 30 * 24 * 3600 * 1000;
+        win.saveSettings();
+        supportSheetLoader.ensure().openModal();
     }
 
     function openExternalUrl(targetUrl) {
@@ -5056,6 +5074,39 @@ Scope {
         }
 
         LazyModalLoader {
+            id: supportSheetLoader
+            anchors.fill: parent
+            z: 9998
+            sourceComponent: SupportSheet {
+                backgroundSourceItem: masterBackdropStack
+                accentColor: win.accentColor
+                onLaterRequested: {
+                    win.supportState = "later";
+                    win.supportNextAt = Date.now() + 30 * 24 * 3600 * 1000;
+                    win.saveSettings();
+                }
+                onDonatedRequested: {
+                    win.supportState = "done";
+                    win.saveSettings();
+                }
+                onStarRequested: win.openExternalUrl("https://github.com/trancongduyhieu/Nutsty")
+            }
+        }
+
+        // Counts a minute of listening while music plays; past the threshold it asks once the screen is quiet
+        Timer {
+            id: supportListenTimer
+            interval: 60000
+            repeat: true
+            running: win.isPlaying && win.supportState !== "done" && win.supportAsks < 2
+            onTriggered: {
+                win.supportListenSeconds += 60;
+                if (win.supportListenSeconds % 600 === 0) win.saveSettings();
+                win.maybeAskForSupport();
+            }
+        }
+
+        LazyModalLoader {
             id: friendStoryModalLoader
             anchors.fill: parent
             z: 9999
@@ -5407,6 +5458,11 @@ Scope {
             win.settingsEverParsed = true;
             Qt.callLater(win.decideWelcome);
             if (obj.listenerCardStampedAt !== undefined) win.listenerCardStampedAt = Number(obj.listenerCardStampedAt) || 0;
+            // max(): a read-back of an older file must never drop minutes counted since
+            if (obj.supportListenSeconds !== undefined) win.supportListenSeconds = Math.max(win.supportListenSeconds, Number(obj.supportListenSeconds) || 0);
+            if (typeof obj.supportState === "string") win.supportState = obj.supportState;
+            if (obj.supportNextAt !== undefined) win.supportNextAt = Number(obj.supportNextAt) || 0;
+            if (obj.supportAsks !== undefined) win.supportAsks = Math.max(win.supportAsks, Number(obj.supportAsks) || 0);
             if (typeof obj.localUserName === "string") win.localUserName = obj.localUserName;
             if (typeof obj.localUserAvatar === "string") win.localUserAvatar = obj.localUserAvatar;
             if (obj.isShuffle !== undefined) win.isShuffle = !!obj.isShuffle;
@@ -5534,6 +5590,10 @@ Scope {
             repeatMode: win.repeatMode,
             lastSeenVersion: win.lastSeenVersion,
             listenerCardStampedAt: win.listenerCardStampedAt,
+            supportListenSeconds: win.supportListenSeconds,
+            supportState: win.supportState,
+            supportNextAt: win.supportNextAt,
+            supportAsks: win.supportAsks,
             localUserName: win.localUserName,
             localUserAvatar: win.localUserAvatar,
             syncHistoryToGoogle: win.syncHistoryToGoogle,

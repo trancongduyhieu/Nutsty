@@ -106,6 +106,7 @@ TrackRow 1.0 TrackRow.qml
 UserNoteDetailModal 1.0 UserNoteDetailModal.qml
 WhatsNewModal 1.0 WhatsNewModal.qml
 UpdateModal 1.0 UpdateModal.qml
+SupportSheet 1.0 SupportSheet.qml
 WindowsTaskbarLyrics 1.0 WindowsTaskbarLyrics.qml
 YTMusicNowPlayingView 1.0 YTMusicNowPlayingView.qml
 NowPlayingModeButton 1.0 NowPlayingModeButton.qml
