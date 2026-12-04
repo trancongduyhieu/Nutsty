@@ -60,7 +60,7 @@ Rectangle {
     }
     Timer { id: cacheDoneTimer; interval: 2400; onTriggered: root.cacheJustCleaned = false }
     property string canvasPreference: "apple_first"
-    property int currentTab: 0 // 0: Account, 1: Desktop Lyrics, 2: Playback, 3: Appearance, 4: Shortcuts (header order 0, 2, 3, 1, 4)
+    property int currentTab: 0 // 0: Account, 1: Desktop Lyrics, 2: Playback, 3: Appearance, 4: Shortcuts, 5: App (header order 0, 2, 3, 1, 4, 5)
     onCurrentTabChanged: if (typeof settingsFlickable !== "undefined") settingsFlickable.contentY = 0
     property bool desktopLyricsEnabled: true
     property bool taskbarLyricsEnabled: true
@@ -150,6 +150,7 @@ Rectangle {
     signal applyUpdateRequested()
     signal openWhatsNewRequested()
     signal openSupportRequested()
+    signal starOnGithubRequested()
 
     onVisibleChanged: {
         if (visible) root.refreshCacheUsageRequested();
@@ -863,7 +864,8 @@ Rectangle {
 
                 Row {
                     id: tabsRow
-                    spacing: 24
+                    readonly property real labelsWidth: tab0Btn.width + tab1Btn.width + tab2Btn.width + tab3Btn.width + tab4Btn.width + tab5Btn.width
+                    spacing: Math.max(14, Math.min(24, Math.floor((tabSwitcherRow.width - labelsWidth - 8) / 5)))
                     anchors.verticalCenter: parent.verticalCenter
 
                     // Tab 0: Tài khoản
@@ -1010,6 +1012,35 @@ Rectangle {
                             }
                         }
                     }
+
+                    // Tab 5: Ứng dụng
+                    Item {
+                        id: tab5Btn
+                        width: tab5Txt.implicitWidth
+                        height: 32
+
+                        Text {
+                            id: tab5Txt
+                            anchors.centerIn: parent
+                            text: I18n.tr("Ứng dụng", "App")
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 14
+                            font.bold: root.currentTab === 5
+                            color: root.currentTab === 5 ? "#ffffff" : (tab5H.hovered ? "#ffffff" : Qt.rgba(255, 255, 255, 0.60))
+                            Behavior on color { ColorAnimation { duration: 120 } }
+                        }
+
+                        HoverHandler { id: tab5H }
+
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                root.closeAllDropdowns();
+                                root.currentTab = 5;
+                            }
+                        }
+                    }
                 }
 
                 // Sliding Underline Indicator (___) - The only active underline indicator
@@ -1019,7 +1050,7 @@ Rectangle {
                     height: 2
                     radius: 1
                     color: "#ffffff"
-                    readonly property Item activeBtn: [tab0Btn, tab1Btn, tab2Btn, tab3Btn, tab4Btn][root.currentTab] || tab0Btn
+                    readonly property Item activeBtn: [tab0Btn, tab1Btn, tab2Btn, tab3Btn, tab4Btn, tab5Btn][root.currentTab] || tab0Btn
                     x: activeBtn.x
                     width: activeBtn.width
 
@@ -1060,6 +1091,8 @@ Rectangle {
                                          ? tab3Content.implicitHeight + (langRowItem.menuOpen || canvasPrefRowItem.menuOpen ? 240 : 30)
                                          : root.currentTab === 4
                                            ? tab4Content.implicitHeight + 30
+                                         : root.currentTab === 5
+                                           ? tab5Content.implicitHeight + 30
                                          : tab0Content.implicitHeight + 30) + 8
 
                     // TAB 4: every keyboard shortcut, plus a button for the floating "?" panel
@@ -3478,7 +3511,7 @@ Rectangle {
             } // Close tab2Content
 
                     // =========================================================
-                    // TAB 3: Appearance (language, effects, window, version)
+                    // TAB 3: Appearance (language, effects, layout)
                     // =========================================================
                     ColumnLayout {
                         id: tab3Content
@@ -4125,221 +4158,6 @@ Rectangle {
                 }
 
                 // =============================================================
-                // When the window closes: mini player on the desktop, or music only
-                // =============================================================
-                Item {
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 46
-
-                    Column {
-                        anchors.left: parent.left
-                        anchors.right: closeBehaviorChips.left
-                        anchors.rightMargin: 16
-                        anchors.verticalCenter: parent.verticalCenter
-                        spacing: 2
-
-                        Text {
-                            width: parent.width
-                            text: I18n.tr("Khi đóng cửa sổ", "When you close the window")
-                            font.family: Theme.fontFamily
-                            font.pixelSize: 13
-                            font.bold: true
-                            color: Theme.textPrimary
-                            elide: Text.ElideRight
-                        }
-
-                        Text {
-                            width: parent.width
-                            text: root.closeBehavior === "background"
-                                  ? I18n.tr("Không hiện gì, nhạc vẫn phát. Bấm icon Nutsty để mở lại", "Nothing stays on screen and the music keeps playing. Click the Nutsty icon to open it again")
-                                  : I18n.tr("Hiện trình phát nhỏ trên màn hình nền, nhạc vẫn phát", "A small player stays on the desktop and the music keeps playing")
-                            font.family: Theme.fontFamily
-                            font.pixelSize: 11
-                            color: Theme.textSecondary
-                            elide: Text.ElideRight
-                        }
-                    }
-
-                    // Segmented selector, same look as the Lite mode picker above
-                    Rectangle {
-                        id: closeBehaviorChips
-                        readonly property var choices: ["widget", "background"]
-                        readonly property real segW: 108
-                        readonly property int selIndex: Math.max(0, choices.indexOf(root.closeBehavior))
-                        anchors.right: parent.right
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: segW * choices.length + 6
-                        height: 32
-                        radius: 16
-                        color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.12)
-
-                        Rectangle {
-                            x: 3 + closeBehaviorChips.selIndex * closeBehaviorChips.segW
-                            y: 3
-                            width: closeBehaviorChips.segW
-                            height: parent.height - 6
-                            radius: height / 2
-                            color: root.accentColor
-                            Behavior on x { NumberAnimation { duration: 340; easing.type: Easing.OutCubic } }
-                        }
-
-                        Row {
-                            x: 3
-                            y: 3
-                            Repeater {
-                                model: closeBehaviorChips.choices
-                                delegate: Item {
-                                    required property string modelData
-                                    required property int index
-                                    readonly property bool selected: index === closeBehaviorChips.selIndex
-                                    width: closeBehaviorChips.segW
-                                    height: closeBehaviorChips.height - 6
-
-                                    Rectangle {
-                                        anchors.fill: parent
-                                        radius: height / 2
-                                        color: root.accentColor
-                                        opacity: !parent.selected && closeSegMouse.containsMouse ? 0.16 : 0
-                                        Behavior on opacity { NumberAnimation { duration: 150 } }
-                                    }
-
-                                    Text {
-                                        anchors.centerIn: parent
-                                        text: parent.modelData === "widget" ? I18n.tr("Trình phát nhỏ", "Mini player")
-                                              : I18n.tr("Chỉ phát nhạc", "Music only")
-                                        font.family: Theme.fontFamily
-                                        font.pixelSize: 12
-                                        font.weight: parent.selected ? Font.DemiBold : Font.Normal
-                                        color: "#ffffff"
-                                        opacity: parent.selected ? 1.0 : 0.72
-                                        Behavior on opacity { NumberAnimation { duration: 200 } }
-                                    }
-
-                                    MouseArea {
-                                        id: closeSegMouse
-                                        anchors.fill: parent
-                                        hoverEnabled: true
-                                        cursorShape: Qt.PointingHandCursor
-                                        onClicked: {
-                                            if (root.closeBehavior === parent.modelData) return;
-                                            root.closeBehavior = parent.modelData;
-                                            root.selectCloseBehaviorRequested(parent.modelData);
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // =============================================================
-                // Start with Windows: the app loads hidden in the tray at sign-in, so opening
-                // it later is instant (launcher_win.py, HKCU Run entry). Installed builds only.
-                // =============================================================
-                Item {
-                    id: launchAtLoginRow
-                    // Windows: launcher bridge (HKCU Run). Linux: XDG autostart entry for `run.sh --background`
-                    // through the backend (/api/launch_at_login), same instant open from the launcher or tray
-                    readonly property bool winSupported: typeof __NutstyBridge !== "undefined" && __NutstyBridge
-                                                         && typeof __NutstyBridge.launchAtLoginSupported === "function"
-                                                         && __NutstyBridge.launchAtLoginSupported()
-                    property bool linuxSupported: false
-                    readonly property bool supported: winSupported || linuxSupported
-                    property bool enabled_: false
-                    visible: supported
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: supported ? 46 : 0
-
-                    function applyLinuxState(xhr) {
-                        if (xhr.readyState !== XMLHttpRequest.DONE || xhr.status !== 200) return;
-                        try {
-                            var res = JSON.parse(xhr.responseText);
-                            linuxSupported = !!res.supported;
-                            enabled_ = !!res.enabled;
-                        } catch (e) {}
-                    }
-                    function setLaunchAtLogin(on) {
-                        if (winSupported) {
-                            enabled_ = __NutstyBridge.setLaunchAtLogin(on);
-                            return;
-                        }
-                        var xhr = new XMLHttpRequest();
-                        xhr.open("POST", "http://127.0.0.1:17890/api/launch_at_login");
-                        xhr.setRequestHeader("Content-Type", "application/json");
-                        xhr.onreadystatechange = function() { launchAtLoginRow.applyLinuxState(xhr); };
-                        xhr.send(JSON.stringify({ enabled: on }));
-                    }
-                    Component.onCompleted: {
-                        if (winSupported) {
-                            enabled_ = __NutstyBridge.isLaunchAtLoginEnabled();
-                        } else if (Qt.platform.os === "linux") {
-                            var xhr = new XMLHttpRequest();
-                            xhr.open("GET", "http://127.0.0.1:17890/api/launch_at_login");
-                            xhr.onreadystatechange = function() { launchAtLoginRow.applyLinuxState(xhr); };
-                            xhr.send();
-                        }
-                    }
-
-                    Column {
-                        anchors.left: parent.left
-                        anchors.right: toggleLaunchAtLogin.left
-                        anchors.rightMargin: 16
-                        anchors.verticalCenter: parent.verticalCenter
-                        spacing: 2
-
-                        Text {
-                            width: parent.width
-                            text: launchAtLoginRow.winSupported ? I18n.tr("Khởi động cùng Windows", "Start with Windows")
-                                                                : I18n.tr("Khởi động cùng máy", "Start at login")
-                            font.family: Theme.fontFamily
-                            font.pixelSize: 13
-                            font.bold: true
-                            color: Theme.textPrimary
-                            elide: Text.ElideRight
-                        }
-
-                        Text {
-                            width: parent.width
-                            text: launchAtLoginRow.winSupported
-                                  ? I18n.tr("Nutsty chạy ẩn dưới khay hệ thống để mở ra ngay khi bấm", "Nutsty waits hidden in the system tray so it opens the moment you click it")
-                                  : I18n.tr("Nutsty chạy ẩn từ lúc đăng nhập để mở ra ngay khi bấm", "Nutsty loads hidden at sign-in so it opens the moment you click it")
-                            font.family: Theme.fontFamily
-                            font.pixelSize: 11
-                            color: Theme.textSecondary
-                            elide: Text.ElideRight
-                        }
-                    }
-
-                    Rectangle {
-                        id: toggleLaunchAtLogin
-                        anchors.right: parent.right
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: 44
-                        height: 24
-                        radius: 12
-                        color: launchAtLoginRow.enabled_ ? root.accentColor : Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.18)
-                        Behavior on color { ColorAnimation { duration: 150 } }
-
-                        Rectangle {
-                            width: 18
-                            height: 18
-                            radius: 9
-                            color: "#ffffff"
-                            anchors.verticalCenter: parent.verticalCenter
-                            x: launchAtLoginRow.enabled_ ? parent.width - width - 3 : 3
-                            Behavior on x { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
-                        }
-
-                        MouseArea {
-                            anchors.fill: parent
-                            preventStealing: false
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: launchAtLoginRow.setLaunchAtLogin(!launchAtLoginRow.enabled_)
-                        }
-                    }
-                }
-
-                // =============================================================
                 // Scroll edge fade (lists fade out at the edges they can scroll past)
                 // =============================================================
                 Item {
@@ -4805,6 +4623,19 @@ Rectangle {
                     }
                 }
 
+            } // Close tab3Content
+
+            // =================================================================
+            // TAB 5: App (version and updates, support, how the app behaves on this system)
+            // =================================================================
+                    ColumnLayout {
+                        id: tab5Content
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        spacing: 14
+                        visible: root.currentTab === 5
+
                 // =============================================================
                 // Application & Updates Card (Concentric Dark Glass / Frameless)
                 // =============================================================
@@ -5131,53 +4962,315 @@ Rectangle {
                         }
                     }
 
-                    Rectangle {
+                    Row {
                         anchors.left: parent.left
                         anchors.top: supportText.bottom
                         anchors.topMargin: 10
-                        height: 28
-                        width: supportBtnRow.implicitWidth + 16
-                        radius: 6
-                        color: supportBtnMouse.containsMouse
-                               ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.22)
-                               : Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.12)
-                        border.width: 1
-                        border.color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.35)
-                        Behavior on color { ColorAnimation { duration: 120 } }
+                        spacing: 8
 
-                        Row {
-                            id: supportBtnRow
-                            anchors.centerIn: parent
-                            spacing: 6
+                        Rectangle {
+                            height: 28
+                            width: supportBtnRow.implicitWidth + 16
+                            radius: 6
+                            color: supportBtnMouse.containsMouse
+                                   ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.22)
+                                   : Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.12)
+                            border.width: 1
+                            border.color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.35)
+                            Behavior on color { ColorAnimation { duration: 120 } }
 
-                            AppIcon {
-                                anchors.verticalCenter: parent.verticalCenter
-                                source: "../assets/icons/milk-tea-symbolic.svg"
-                                iconSize: 12
-                                color: root.accentColor
+                            Row {
+                                id: supportBtnRow
+                                anchors.centerIn: parent
+                                spacing: 6
+
+                                AppIcon {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    source: "../assets/icons/milk-tea-symbolic.svg"
+                                    iconSize: 12
+                                    color: root.accentColor
+                                }
+
+                                Text {
+                                    text: I18n.tr("Mời Nutsty ly trà sữa", "Buy Nutsty a milk tea")
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: 12
+                                    font.bold: true
+                                    color: supportBtnMouse.containsMouse ? "#ffffff" : Qt.rgba(255, 255, 255, 0.85)
+                                    Behavior on color { ColorAnimation { duration: 120 } }
+                                }
                             }
 
-                            Text {
-                                text: I18n.tr("Mời Nutsty ly trà sữa", "Buy Nutsty a milk tea")
-                                font.family: Theme.fontFamily
-                                font.pixelSize: 12
-                                font.bold: true
-                                color: supportBtnMouse.containsMouse ? "#ffffff" : Qt.rgba(255, 255, 255, 0.85)
-                                Behavior on color { ColorAnimation { duration: 120 } }
+                            MouseArea {
+                                id: supportBtnMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: root.openSupportRequested()
                             }
                         }
 
-                        MouseArea {
-                            id: supportBtnMouse
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: root.openSupportRequested()
+                        Rectangle {
+                            height: 28
+                            width: starBtnRow.implicitWidth + 16
+                            radius: 6
+                            color: starBtnMouse.containsMouse
+                                   ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.22)
+                                   : Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.12)
+                            border.width: 1
+                            border.color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.35)
+                            Behavior on color { ColorAnimation { duration: 120 } }
+
+                            Row {
+                                id: starBtnRow
+                                anchors.centerIn: parent
+                                spacing: 6
+
+                                AppIcon {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    source: "../assets/icons/starred-symbolic.svg"
+                                    iconSize: 12
+                                    color: root.accentColor
+                                }
+
+                                Text {
+                                    text: I18n.tr("Tặng sao GitHub", "Star on GitHub")
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: 12
+                                    font.bold: true
+                                    color: starBtnMouse.containsMouse ? "#ffffff" : Qt.rgba(255, 255, 255, 0.85)
+                                    Behavior on color { ColorAnimation { duration: 120 } }
+                                }
+                            }
+
+                            MouseArea {
+                                id: starBtnMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: root.starOnGithubRequested()
+                            }
                         }
                     }
                 }
 
-            } // Close tab3Content
+                // =============================================================
+                // When the window closes: mini player on the desktop, or music only
+                // =============================================================
+                Item {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: Math.max(46, closeBehaviorText.implicitHeight)
+
+                    Column {
+                        id: closeBehaviorText
+                        anchors.left: parent.left
+                        anchors.right: closeBehaviorChips.left
+                        anchors.rightMargin: 16
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 2
+
+                        Text {
+                            width: parent.width
+                            text: I18n.tr("Khi đóng cửa sổ", "When you close the window")
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 13
+                            font.bold: true
+                            color: Theme.textPrimary
+                            elide: Text.ElideRight
+                        }
+
+                        Text {
+                            width: parent.width
+                            text: root.closeBehavior === "background"
+                                  ? I18n.tr("Không hiện gì, nhạc vẫn phát. Bấm icon Nutsty để mở lại", "Nothing stays on screen and the music keeps playing. Click the Nutsty icon to open it again")
+                                  : I18n.tr("Hiện trình phát nhỏ trên màn hình nền, nhạc vẫn phát", "A small player stays on the desktop and the music keeps playing")
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 11
+                            color: Theme.textSecondary
+                            wrapMode: Text.WordWrap
+                        }
+                    }
+
+                    // Segmented selector, same look as the Lite mode picker above
+                    Rectangle {
+                        id: closeBehaviorChips
+                        readonly property var choices: ["widget", "background"]
+                        readonly property real segW: 108
+                        readonly property int selIndex: Math.max(0, choices.indexOf(root.closeBehavior))
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: segW * choices.length + 6
+                        height: 32
+                        radius: 16
+                        color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.12)
+
+                        Rectangle {
+                            x: 3 + closeBehaviorChips.selIndex * closeBehaviorChips.segW
+                            y: 3
+                            width: closeBehaviorChips.segW
+                            height: parent.height - 6
+                            radius: height / 2
+                            color: root.accentColor
+                            Behavior on x { NumberAnimation { duration: 340; easing.type: Easing.OutCubic } }
+                        }
+
+                        Row {
+                            x: 3
+                            y: 3
+                            Repeater {
+                                model: closeBehaviorChips.choices
+                                delegate: Item {
+                                    required property string modelData
+                                    required property int index
+                                    readonly property bool selected: index === closeBehaviorChips.selIndex
+                                    width: closeBehaviorChips.segW
+                                    height: closeBehaviorChips.height - 6
+
+                                    Rectangle {
+                                        anchors.fill: parent
+                                        radius: height / 2
+                                        color: root.accentColor
+                                        opacity: !parent.selected && closeSegMouse.containsMouse ? 0.16 : 0
+                                        Behavior on opacity { NumberAnimation { duration: 150 } }
+                                    }
+
+                                    Text {
+                                        anchors.centerIn: parent
+                                        text: parent.modelData === "widget" ? I18n.tr("Trình phát nhỏ", "Mini player")
+                                              : I18n.tr("Chỉ phát nhạc", "Music only")
+                                        font.family: Theme.fontFamily
+                                        font.pixelSize: 12
+                                        font.weight: parent.selected ? Font.DemiBold : Font.Normal
+                                        color: "#ffffff"
+                                        opacity: parent.selected ? 1.0 : 0.72
+                                        Behavior on opacity { NumberAnimation { duration: 200 } }
+                                    }
+
+                                    MouseArea {
+                                        id: closeSegMouse
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: {
+                                            if (root.closeBehavior === parent.modelData) return;
+                                            root.closeBehavior = parent.modelData;
+                                            root.selectCloseBehaviorRequested(parent.modelData);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // =============================================================
+                // Start with Windows: the app loads hidden in the tray at sign-in, so opening
+                // it later is instant (launcher_win.py, HKCU Run entry). Installed builds only.
+                // =============================================================
+                Item {
+                    id: launchAtLoginRow
+                    // Windows: launcher bridge (HKCU Run). Linux: XDG autostart entry for `run.sh --background`
+                    // through the backend (/api/launch_at_login), same instant open from the launcher or tray
+                    readonly property bool winSupported: typeof __NutstyBridge !== "undefined" && __NutstyBridge
+                                                         && typeof __NutstyBridge.launchAtLoginSupported === "function"
+                                                         && __NutstyBridge.launchAtLoginSupported()
+                    property bool linuxSupported: false
+                    readonly property bool supported: winSupported || linuxSupported
+                    property bool enabled_: false
+                    visible: supported
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: supported ? 46 : 0
+
+                    function applyLinuxState(xhr) {
+                        if (xhr.readyState !== XMLHttpRequest.DONE || xhr.status !== 200) return;
+                        try {
+                            var res = JSON.parse(xhr.responseText);
+                            linuxSupported = !!res.supported;
+                            enabled_ = !!res.enabled;
+                        } catch (e) {}
+                    }
+                    function setLaunchAtLogin(on) {
+                        if (winSupported) {
+                            enabled_ = __NutstyBridge.setLaunchAtLogin(on);
+                            return;
+                        }
+                        var xhr = new XMLHttpRequest();
+                        xhr.open("POST", "http://127.0.0.1:17890/api/launch_at_login");
+                        xhr.setRequestHeader("Content-Type", "application/json");
+                        xhr.onreadystatechange = function() { launchAtLoginRow.applyLinuxState(xhr); };
+                        xhr.send(JSON.stringify({ enabled: on }));
+                    }
+                    Component.onCompleted: {
+                        if (winSupported) {
+                            enabled_ = __NutstyBridge.isLaunchAtLoginEnabled();
+                        } else if (Qt.platform.os === "linux") {
+                            var xhr = new XMLHttpRequest();
+                            xhr.open("GET", "http://127.0.0.1:17890/api/launch_at_login");
+                            xhr.onreadystatechange = function() { launchAtLoginRow.applyLinuxState(xhr); };
+                            xhr.send();
+                        }
+                    }
+
+                    Column {
+                        anchors.left: parent.left
+                        anchors.right: toggleLaunchAtLogin.left
+                        anchors.rightMargin: 16
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 2
+
+                        Text {
+                            width: parent.width
+                            text: launchAtLoginRow.winSupported ? I18n.tr("Khởi động cùng Windows", "Start with Windows")
+                                                                : I18n.tr("Khởi động cùng máy", "Start at login")
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 13
+                            font.bold: true
+                            color: Theme.textPrimary
+                            elide: Text.ElideRight
+                        }
+
+                        Text {
+                            width: parent.width
+                            text: launchAtLoginRow.winSupported
+                                  ? I18n.tr("Nutsty chạy ẩn dưới khay hệ thống để mở ra ngay khi bấm", "Nutsty waits hidden in the system tray so it opens the moment you click it")
+                                  : I18n.tr("Nutsty chạy ẩn từ lúc đăng nhập để mở ra ngay khi bấm", "Nutsty loads hidden at sign-in so it opens the moment you click it")
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 11
+                            color: Theme.textSecondary
+                            elide: Text.ElideRight
+                        }
+                    }
+
+                    Rectangle {
+                        id: toggleLaunchAtLogin
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 44
+                        height: 24
+                        radius: 12
+                        color: launchAtLoginRow.enabled_ ? root.accentColor : Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.18)
+                        Behavior on color { ColorAnimation { duration: 150 } }
+
+                        Rectangle {
+                            width: 18
+                            height: 18
+                            radius: 9
+                            color: "#ffffff"
+                            anchors.verticalCenter: parent.verticalCenter
+                            x: launchAtLoginRow.enabled_ ? parent.width - width - 3 : 3
+                            Behavior on x { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                        }
+
+                        MouseArea {
+                            anchors.fill: parent
+                            preventStealing: false
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: launchAtLoginRow.setLaunchAtLogin(!launchAtLoginRow.enabled_)
+                        }
+                    }
+                }
+
+            } // Close tab5Content
 
             // =================================================================
             // TAB 1: Desktop Lyrics Settings Content (100% Frameless)

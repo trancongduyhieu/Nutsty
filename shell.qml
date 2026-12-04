@@ -4574,6 +4574,7 @@ Scope {
             onCloseRequested: settingsModal.visible = false
             onOpenWhatsNewRequested: whatsNewModalLoader.ensure().openModal(win.updateReleaseNotes)
             onOpenSupportRequested: { settingsModal.visible = false; supportSheetLoader.ensure().openModal(); }
+            onStarOnGithubRequested: win.openExternalUrl("https://github.com/trancongduyhieu/Nutsty")
             onCheckUpdateRequested: win.checkForUpdates(true, true)
             onOpenUpdateUrlRequested: win.openExternalUrl(win.updateUrl)
             onStartDirectUpdateRequested: { settingsModal.visible = false; win.openUpdateModal(); }
