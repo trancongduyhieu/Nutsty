@@ -9,6 +9,8 @@ Số phiên bản có dạng `A.B.C`, ví dụ `1.2.0`:
 
 ## [Unreleased]
 
+## [3.3.0] - 2026-12-04
+
 ### Added
 - **Nutsty cho Linux dạng AppImage**: Mỗi bản phát hành giờ có thêm file `Nutsty-x86_64.AppImage`. Tải về, cho phép chạy (chuột phải, Thuộc tính, hoặc `chmod +x`) rồi mở là dùng được trên hầu hết các bản Linux, không cần tự cài Quickshell, mpv, yt-dlp hay Python vì mọi thứ đã có sẵn bên trong. Bài hát, playlist và cài đặt vẫn nằm ở chỗ cũ trong máy bạn. Cập nhật trong app vẫn chỉ tải phần nhỏ thay đổi như trước; chỉ khi bản mới cần bộ chạy mới thì Nutsty mới tải nguyên file AppImage và tự thay vào chỗ cũ. Bật "Khởi động cùng máy" khi dùng AppImage thì Nutsty mở đúng file AppImage đó. Bản nén `Nutsty_Linux.tar.gz` vẫn có cho ai thích cài kiểu cũ.
 - **Tab Ứng dụng trong Cài đặt**: Phiên bản và cập nhật, "Điểm mới", "Ủng hộ Nutsty", "Khi đóng cửa sổ" và "Khởi động cùng máy" giờ nằm chung một tab riêng ở cuối, không còn chìm dưới đáy tab Giao diện. Tab Giao diện chỉ còn những gì bạn nhìn thấy. Dòng giải thích của "Khi đóng cửa sổ" giờ xuống dòng thay vì bị cắt.
