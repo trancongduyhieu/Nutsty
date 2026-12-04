@@ -135,37 +135,40 @@ Item {
             }
         }
 
-        // the record she stands on: painted once, turned by the frame clock
+        // record and mascot are flattened into one layer before the fade, so her
+        // fading body still covers the record instead of letting it show through
         Item {
-            id: record
-            readonly property real p: root.ease(root.phase(0.05, 0.9))
-            width: root.mascotHeight * 0.92
-            height: width
-            x: root.stageX - width / 2 - root.lookX * 26
-            y: root.height * 0.44 - height / 2 - root.lookY * 18
-            opacity: p
-            scale: 0.86 + 0.14 * p
+            id: stage
+            anchors.fill: parent
+            visible: false
+            layer.enabled: true
 
-            VinylDisc {
-                anchors.fill: parent
-                rotation: root.spin
+            // the record she stands on: painted once, turned by the frame clock
+            Item {
+                id: record
+                readonly property real p: root.ease(root.phase(0.05, 0.9))
+                width: root.mascotHeight * 0.92
+                height: width
+                x: root.stageX - width / 2 - root.lookX * 26
+                y: root.height * 0.44 - height / 2 - root.lookY * 18
+                opacity: p
+                scale: 0.86 + 0.14 * p
+
+                VinylDisc {
+                    anchors.fill: parent
+                    rotation: root.spin
+                }
             }
-        }
 
-        // she stands on the bottom edge; the lowest part melts into the backdrop
-        Item {
-            id: mascot
-            readonly property real p: root.ease(root.phase(0.15, 0.8))
-            width: root.mascotWidth
-            height: root.mascotHeight
-            x: root.width - width - Math.max(8, root.width * 0.05) - root.lookX * 12
-            y: root.height - height + Math.round(height * 0.04) - root.lookY * 8 + (1 - p) * 34
-            opacity: mascotImage.status === Image.Ready ? p : 0
-
+            // she stands on the bottom edge
             Image {
-                id: mascotImage
-                anchors.fill: parent
-                visible: false
+                id: mascot
+                readonly property real p: root.ease(root.phase(0.15, 0.8))
+                width: root.mascotWidth
+                height: root.mascotHeight
+                x: root.width - width - Math.max(8, root.width * 0.05) - root.lookX * 12
+                y: root.height - height + Math.round(height * 0.04) - root.lookY * 8 + (1 - p) * 34
+                opacity: status === Image.Ready ? p : 0
                 source: Qt.resolvedUrl("../assets/mascot/welcome.png")
                 sourceSize.width: 800
                 fillMode: Image.PreserveAspectFit
@@ -173,26 +176,29 @@ Item {
                 smooth: true
                 mipmap: true
             }
-            Rectangle {
-                id: mascotFade
-                anchors.fill: parent
-                visible: false
-                layer.enabled: true
-                gradient: Gradient {
-                    GradientStop { position: 0.0; color: "white" }
-                    GradientStop { position: 0.74; color: "white" }
-                    GradientStop { position: 0.96; color: "transparent" }
-                }
+        }
+
+        // the lowest part of her (and the record behind) melts into the backdrop
+        Rectangle {
+            id: stageFade
+            anchors.fill: parent
+            visible: false
+            layer.enabled: true
+            readonly property real restTop: root.height - root.mascotHeight * 0.96
+            gradient: Gradient {
+                GradientStop { position: 0.0; color: "white" }
+                GradientStop { position: Math.max(0, Math.min(1, (stageFade.restTop + root.mascotHeight * 0.74) / Math.max(1, root.height))); color: "white" }
+                GradientStop { position: Math.max(0, Math.min(1, (stageFade.restTop + root.mascotHeight * 0.96) / Math.max(1, root.height))); color: "transparent" }
             }
-            MultiEffect {
-                anchors.fill: parent
-                source: mascotImage
-                autoPaddingEnabled: false
-                maskEnabled: true
-                maskSource: mascotFade
-                maskThresholdMin: 0.0
-                maskSpreadAtMin: 1.0
-            }
+        }
+        MultiEffect {
+            anchors.fill: parent
+            source: stage
+            autoPaddingEnabled: false
+            maskEnabled: true
+            maskSource: stageFade
+            maskThresholdMin: 0.5
+            maskSpreadAtMin: 1.0
         }
 
         Column {
