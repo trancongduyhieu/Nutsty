@@ -72,8 +72,6 @@ Item {
         minSpin = hasAppUpdate && !busy && stateName !== "ready";
         minSpinTimer.restart();
         planWait.restart();
-        ringFwd.stop(); ringBack.stop();
-        ringMotion.p = ringMoved ? 1 : 0;
         badge.replay();
         forceActiveFocus();
         if (hasAppUpdate && !busy && stateName !== "ready") root.planRequested();
@@ -87,23 +85,12 @@ Item {
         root.closeRequested();
     }
 
-    readonly property bool ringMoved: busy || phase === "ready"
-    onRingMovedChanged: {
-        if (ringMoved) { ringBack.stop(); ringFwd.restart(); }
-        else { ringFwd.stop(); ringBack.restart(); }
-    }
-    // Out and back both overshoot a little and settle, like a cartoon landing
-    NumberAnimation {
-        id: ringFwd
-        target: ringMotion; property: "p"; to: 1
-        duration: 1100 * root.motion
-        easing.type: Easing.OutBack; easing.overshoot: 1.7
-    }
-    NumberAnimation {
-        id: ringBack
-        target: ringMotion; property: "p"; to: 0
-        duration: 900 * root.motion
-        easing.type: Easing.OutBack; easing.overshoot: 1.2
+    // pressing Update: she flicks the ring into gear, then its speed follows the download
+    onBusyChanged: if (busy && isOpen) flickRing(0)
+    function flickRing(delay) {
+        if (liteMode) return;
+        heroStage.flickDelay = delay;
+        flick.restart();
     }
 
     Timer { id: closeTimer; interval: 200; onTriggered: root.closingGuard = false }
@@ -243,65 +230,187 @@ Item {
         }
         MouseArea { anchors.fill: parent; z: 2; onClicked: mouse => { mouse.accepted = true; } }
 
-        // Version ring. At rest it sits in the top-right corner, cropped by the dialog edge. When the update starts
-        // that ring swells and leaves up and to the left, fading out, while a second one arrives from beyond the
-        // bottom-left corner, overshoots a little and settles back, like a cartoon landing.
-        QtObject { id: ringMotion; property real p: 0 }
-
-        Repeater {
-            model: 2
-            delegate: Item {
-                id: band
-                required property int index
-                readonly property bool isEnter: index === 1
-                readonly property real p: ringMotion.p
-                // Both rings travel the same distance upward, like a strip that wraps: whatever leaves through the
-                // top edge of the dialog re-enters from the bottom edge, so the two crops always add up to one ring.
-                readonly property real travel: 190
-                width: 210; height: 210
-                x: (isEnter ? 24 + 0.3 * travel * (1 - p) : dialog.width - 24 - 0.3 * travel * p) - width / 2
-                y: (isEnter ? (dialog.height - 16 + travel * (1 - p)) : (16 - travel * p)) - height / 2
-                scale: 1 + (isEnter ? 0.82 : 0.5) * p
-                visible: isEnter ? p > 0.001 : p < 0.999
-                z: 3
-                readonly property real mid: 88
-                readonly property string unit: "NUTSTY  " + (root.cleanLatest || root.cleanCurrent) + "  "
-                // Whole repeats of the unit, so the text meets itself at the seam
-                readonly property int cells: unit.length * Math.max(1, Math.round(48 / unit.length))
-
-                Rectangle {
-                    anchors.centerIn: parent
-                    width: 2 * (band.mid + 14); height: width; radius: width / 2
-                    color: "transparent"
-                    border.width: 28
-                    border.color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, root.phase === "ready" ? 0.24 : 0.10)
-                    Behavior on border.color { ColorAnimation { duration: 400 * root.motion } }
+        // Version ring, cropped by the dialog's top-right corner. It never leaves: while the update downloads it
+        // spins faster or slower with the real download speed, like a record picking up. The mascot points
+        // straight up at it, so it is hoisted a little while she is up so her face clears it.
+        QtObject {
+            id: heroStage
+            property real lift: hero.on ? 36 : 0
+            Behavior on lift { NumberAnimation { duration: 420 * root.motion; easing.type: Easing.OutCubic } }
+            property real kickBase: 0
+            property real kick: 0
+            property real glow: 0
+            property real hop: 0                  // her little jump when she flicks the ring
+            property int flickDelay: 360          // on arrival her finger reaches up first; a click flicks at once
+            // spin in degrees per second: a slow drift at rest, up to half a turn a second on a fast download.
+            // Log scale, so 100 KB/s and 10 MB/s look clearly different.
+            readonly property real spinTarget: {
+                if (!root.busy) return 9;
+                var bps = Number(root.updateState.speed || 0);
+                if (bps < 1) return root.stateName === "extracting" ? 40 : 9;
+                var t = Math.log(bps / 32768) / Math.log(1000);
+                return 9 + 171 * Math.max(0, Math.min(1, t));
+            }
+            property real spinSpeed: 9
+            property real spin: 0
+        }
+        FrameAnimation {
+            running: root.isOpen && !root.liteMode
+            onTriggered: {
+                var dt = Math.min(frameTime, 0.1);
+                // ease toward the new speed over about half a second, so speed reports do not jolt it
+                heroStage.spinSpeed += (heroStage.spinTarget - heroStage.spinSpeed) * Math.min(1, dt * 2.2);
+                heroStage.spin = (heroStage.spin + heroStage.spinSpeed * dt) % 360;
+            }
+        }
+        // her fingertip flicks the ring: it spins ahead, the version lights up for a beat, she hops a little
+        SequentialAnimation {
+            id: flick
+            ScriptAction { script: { heroStage.kickBase = (heroStage.kickBase + heroStage.kick) % 360; heroStage.kick = 0; } }
+            PauseAnimation { duration: heroStage.flickDelay }
+            ParallelAnimation {
+                NumberAnimation { target: heroStage; property: "kick"; from: 0; to: 48; duration: 1100; easing.type: Easing.OutExpo }
+                SequentialAnimation {
+                    NumberAnimation { target: heroStage; property: "glow"; to: 1; duration: 120; easing.type: Easing.OutCubic }
+                    NumberAnimation { target: heroStage; property: "glow"; to: 0; duration: 1200; easing.type: Easing.InOutSine }
                 }
-                Item {
-                    id: spinner
-                    anchors.fill: parent
-                    NumberAnimation on rotation {
-                        from: 0; to: 360; duration: 40000
-                        loops: Animation.Infinite
-                        running: root.isOpen && !root.liteMode && band.visible
-                    }
-                    Repeater {
-                        model: band.cells
-                        delegate: Item {
-                            required property int index
-                            width: 0; height: 0
-                            x: spinner.width / 2; y: spinner.height / 2
-                            rotation: index * 360 / band.cells
-                            Text {
-                                x: -width / 2
-                                y: -band.mid - height / 2
-                                text: band.unit.charAt(index % band.unit.length)
-                                font.family: Theme.fontFamily
-                                font.pixelSize: 12; font.bold: true
-                                color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.62)
-                            }
+                SequentialAnimation {
+                    NumberAnimation { target: heroStage; property: "hop"; to: -7; duration: 130; easing.type: Easing.OutCubic }
+                    NumberAnimation { target: heroStage; property: "hop"; to: 0; duration: 420; easing.type: Easing.OutBounce }
+                }
+            }
+        }
+        Item {
+            id: band
+            width: 210; height: 210
+            x: dialog.width - 24 - width / 2
+            y: 16 - heroStage.lift - height / 2
+            z: 3
+            readonly property real mid: 88
+            readonly property string unit: "NUTSTY  " + (root.cleanLatest || root.cleanCurrent) + "  "
+            // Whole repeats of the unit, so the text meets itself at the seam
+            readonly property int cells: unit.length * Math.max(1, Math.round(48 / unit.length))
+
+            Rectangle {
+                anchors.centerIn: parent
+                width: 2 * (band.mid + 14); height: width; radius: width / 2
+                color: "transparent"
+                border.width: 28
+                border.color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, root.phase === "ready" ? 0.24 : (0.10 + 0.10 * heroStage.glow))
+                Behavior on border.color { ColorAnimation { duration: 400 * root.motion } }
+            }
+            Item {
+                id: spinner
+                anchors.fill: parent
+                rotation: heroStage.spin + heroStage.kickBase + heroStage.kick
+                Repeater {
+                    model: band.cells
+                    delegate: Item {
+                        required property int index
+                        width: 0; height: 0
+                        x: spinner.width / 2; y: spinner.height / 2
+                        rotation: index * 360 / band.cells
+                        Text {
+                            x: -width / 2
+                            y: -band.mid - height / 2
+                            text: band.unit.charAt(index % band.unit.length)
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 12; font.bold: true
+                            color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.62 + 0.38 * heroStage.glow)
                         }
                     }
+                }
+            }
+        }
+
+        // The mascot with the new version's gift, the way Mochy runs art into a sheet: she stands in the top
+        // band with her fingertip right under the version ring, and her cut-off body fades into the surface
+        // above the title, which steps down by `room` to clear her. Pops up when an update shows up (and flicks
+        // the ring), bobs while it waits (higher under the pointer, a click flicks the ring) and stays through the download.
+        Item {
+            id: hero
+            // she stays through the download too (the dialog felt empty without her), pointing at the new ring
+            readonly property bool on: root.isOpen && (root.phase === "available" || root.phase === "planning"
+                                                       || root.phase === "downloading" || root.phase === "ready"
+                                                       || root.phase === "upToDate")
+            // all done (downloaded, or already on the latest): the gift is handed over, she winks a thumbs-up
+            readonly property bool done: root.phase === "ready" || root.phase === "upToDate"
+            onDoneChanged: if (done && on) root.flickRing(120)
+            // the band she needs: the title moves down by `room` while she is up
+            readonly property real room: on ? 86 : 0
+            readonly property real fadeTo: 240         // fully surface here, above the title's text
+            // the fingertip sits at (0.795, 0.21) of the art: put it under the ring's centre, 18px below its text
+            readonly property real tipX: 0.795
+            readonly property real tipY: 0.21
+            width: 220; height: fadeTo
+            x: dialog.width - 24 - tipX * width
+            onOnChanged: if (on) root.flickRing(360)
+            y: 0
+            z: 4
+            clip: true
+            visible: opacity > 0.01
+            opacity: on ? 1 : 0
+            Behavior on opacity { NumberAnimation { duration: 260 * root.motion; easing.type: Easing.OutCubic } }
+
+            property real rise: on ? 0 : 26
+            Behavior on rise { NumberAnimation { duration: 520 * root.motion; easing.type: Easing.OutBack; easing.overshoot: 1.6 } }
+            // She bobs while she waits; with the pointer on her she bounces higher and quicker, and a click has
+            // her flick the ring. Amplitude and pace ease between the two, so the change never jumps.
+            readonly property bool hovered: herHover.hovered && on
+            property real bobAmp: hovered ? 5 : 3
+            Behavior on bobAmp { NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
+            property real bobRate: hovered ? 1.1 : 0.38     // bounces per second
+            Behavior on bobRate { NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
+            property real bobPhase: 0
+            readonly property real bob: -bobAmp * (0.5 - 0.5 * Math.cos(bobPhase)) + heroStage.hop
+            FrameAnimation {
+                running: hero.on && hero.visible && !root.liteMode
+                onTriggered: hero.bobPhase = (hero.bobPhase + 2 * Math.PI * hero.bobRate * Math.min(frameTime, 0.1)) % (2 * Math.PI)
+            }
+            // only her upper body takes the pointer: the faded lower part sits over the title
+            Item {
+                width: parent.width; height: 184
+                HoverHandler { id: herHover; enabled: hero.on; cursorShape: Qt.PointingHandCursor }
+                TapHandler { enabled: hero.on; onTapped: root.flickRing(0) }
+            }
+
+            Image {
+                id: heroArt
+                width: hero.width; height: width
+                y: (16 - 36 + 88 + 18) - hero.tipY * width + hero.rise + hero.bob
+                source: "../assets/mascot/update-available.png"
+                sourceSize.width: 428; sourceSize.height: 428
+                fillMode: Image.PreserveAspectFit
+                smooth: true; mipmap: true
+                asynchronous: true
+                opacity: hero.done ? 0 : 1
+                Behavior on opacity { NumberAnimation { duration: 180 * root.motion } }
+            }
+            // the thumbs-up swaps in with a small pop, her crown just under the ring
+            Image {
+                id: doneArt
+                width: hero.width; height: width
+                x: -24
+                y: 22 + hero.rise + hero.bob
+                source: "../assets/mascot/update-done.png"
+                sourceSize.width: 428; sourceSize.height: 428
+                fillMode: Image.PreserveAspectFit
+                smooth: true; mipmap: true
+                asynchronous: true
+                transformOrigin: Item.Bottom
+                opacity: hero.done ? 1 : 0
+                scale: hero.done ? 1 : 0.88
+                Behavior on opacity { NumberAnimation { duration: 180 * root.motion } }
+                Behavior on scale { NumberAnimation { duration: 460 * root.motion; easing.type: Easing.OutBack; easing.overshoot: 2.2 } }
+            }
+            // the surface rising over her lower half, so the title reads on top of it
+            Rectangle {
+                width: parent.width
+                y: 184; height: hero.fadeTo - y
+                gradient: Gradient {
+                    GradientStop { position: 0.0; color: Qt.rgba(0.04, 0.05, 0.08, 0) }
+                    GradientStop { position: 0.55; color: Qt.rgba(0.04, 0.05, 0.08, 0.82) }
+                    GradientStop { position: 1.0; color: Qt.rgba(0.04, 0.05, 0.08, 1) }
                 }
             }
         }
@@ -343,6 +452,12 @@ Item {
                 Layout.preferredWidth: 64; Layout.preferredHeight: 64
                 source: "../assets/icons/nutsty-outline-symbolic.svg"
                 iconSize: 64
+                Layout.bottomMargin: heroRoom.v
+                QtObject {
+                    id: heroRoom
+                    property real v: hero.room
+                    Behavior on v { NumberAnimation { duration: 420 * root.motion; easing.type: Easing.OutCubic } }
+                }
                 color: "#ffffff"
             }
 
