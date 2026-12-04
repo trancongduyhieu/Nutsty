@@ -9,6 +9,8 @@ Số phiên bản có dạng `A.B.C`, ví dụ `1.2.0`:
 
 ## [Unreleased]
 
+## [3.3.1] - 2026-12-04
+
 ### Changed
 - **Bản Windows nhẹ hơn hẳn**: file zip tải về chỉ còn khoảng một nửa so với trước, vì bỏ các tệp bị chép hai lần và những phần của Qt mà Nutsty không dùng tới. Ứng dụng chạy y như cũ.
 
