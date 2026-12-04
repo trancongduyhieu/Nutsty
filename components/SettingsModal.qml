@@ -149,6 +149,7 @@ Rectangle {
     signal startDirectUpdateRequested()
     signal applyUpdateRequested()
     signal openWhatsNewRequested()
+    signal openSupportRequested()
 
     onVisibleChanged: {
         if (visible) root.refreshCacheUsageRequested();
@@ -5093,6 +5094,85 @@ Rectangle {
                                     }
                                 }
                             }
+                        }
+                    }
+                }
+
+                // Support: opens the milk-tea sheet on demand, for anyone who wants to give without waiting to be asked
+                Item {
+                    id: supportRowItem
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: supportText.implicitHeight + 10 + 28
+                    Layout.bottomMargin: 16
+
+                    Column {
+                        id: supportText
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        spacing: 4
+
+                        Text {
+                            text: I18n.tr("Ủng hộ Nutsty", "Support Nutsty")
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 13
+                            font.bold: true
+                            color: Theme.textPrimary
+                        }
+
+                        Text {
+                            text: I18n.tr("Nutsty miễn phí. Nếu thích app, bạn có thể mời mình một ly trà sữa hoặc tặng sao trên GitHub.",
+                                          "Nutsty is free. If you like it, you can buy me a milk tea or star it on GitHub.")
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 12
+                            color: Theme.textSecondary
+                            wrapMode: Text.WordWrap
+                            width: parent.width
+                        }
+                    }
+
+                    Rectangle {
+                        anchors.left: parent.left
+                        anchors.top: supportText.bottom
+                        anchors.topMargin: 10
+                        height: 28
+                        width: supportBtnRow.implicitWidth + 16
+                        radius: 6
+                        color: supportBtnMouse.containsMouse
+                               ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.22)
+                               : Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.12)
+                        border.width: 1
+                        border.color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.35)
+                        Behavior on color { ColorAnimation { duration: 120 } }
+
+                        Row {
+                            id: supportBtnRow
+                            anchors.centerIn: parent
+                            spacing: 6
+
+                            AppIcon {
+                                anchors.verticalCenter: parent.verticalCenter
+                                source: "../assets/icons/milk-tea-symbolic.svg"
+                                iconSize: 12
+                                color: root.accentColor
+                            }
+
+                            Text {
+                                text: I18n.tr("Mời Nutsty ly trà sữa", "Buy Nutsty a milk tea")
+                                font.family: Theme.fontFamily
+                                font.pixelSize: 12
+                                font.bold: true
+                                color: supportBtnMouse.containsMouse ? "#ffffff" : Qt.rgba(255, 255, 255, 0.85)
+                                Behavior on color { ColorAnimation { duration: 120 } }
+                            }
+                        }
+
+                        MouseArea {
+                            id: supportBtnMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: root.openSupportRequested()
                         }
                     }
                 }

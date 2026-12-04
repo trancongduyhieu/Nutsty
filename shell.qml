@@ -4573,6 +4573,7 @@ Scope {
 
             onCloseRequested: settingsModal.visible = false
             onOpenWhatsNewRequested: whatsNewModalLoader.ensure().openModal(win.updateReleaseNotes)
+            onOpenSupportRequested: { settingsModal.visible = false; supportSheetLoader.ensure().openModal(); }
             onCheckUpdateRequested: win.checkForUpdates(true, true)
             onOpenUpdateUrlRequested: win.openExternalUrl(win.updateUrl)
             onStartDirectUpdateRequested: { settingsModal.visible = false; win.openUpdateModal(); }
@@ -5081,6 +5082,8 @@ Scope {
                 backgroundSourceItem: masterBackdropStack
                 accentColor: win.accentColor
                 onLaterRequested: {
+                    // opened from Settings after already giving: closing it must not start asking again
+                    if (win.supportState === "done") return;
                     win.supportState = "later";
                     win.supportNextAt = Date.now() + 30 * 24 * 3600 * 1000;
                     win.saveSettings();
