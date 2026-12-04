@@ -56,7 +56,7 @@ jobs:
       # Quickshell from Arch's own repo (upstream, built against Arch's current Qt)
       - name: Install build tools, Quickshell, Qt and mpv
         run: |
-          pacman -Syu --noconfirm --needed base-devel git curl file binutils zsync \
+          pacman -Syu --noconfirm --needed base-devel git curl file binutils patchelf zsync \
             quickshell qt6-multimedia qt6-multimedia-ffmpeg qt6-imageformats qt6-svg qt6-wayland mpv
           quickshell --version
 
