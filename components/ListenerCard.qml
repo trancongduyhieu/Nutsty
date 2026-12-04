@@ -27,6 +27,30 @@ Item {
     property bool partsHidden: false
     signal openRequested()
 
+    // --- Onboarding: the name is typed straight onto the card ---------------------------------
+    // stampLetters: each new letter slams onto the card on its own and the card gives under it
+    property bool stampLetters: false
+    property bool caretVisible: false
+    property string namePlaceholder: ""
+    property bool photoEditable: false
+    property real typeKick: 0
+    ListModel { id: letterModel }
+    onUserNameChanged: if (stampLetters) syncLetters()
+    onStampLettersChanged: if (stampLetters) syncLetters()
+    // keep the letters that did not change, so only new ones animate in
+    function syncLetters() {
+        var s = root.userName, n = letterModel.count, i = 0;
+        while (i < n && i < s.length && letterModel.get(i).ch === s.charAt(i)) i++;
+        if (i < n) letterModel.remove(i, n - i);
+        for (var j = i; j < s.length; j++) letterModel.append({ ch: s.charAt(j), tilt: (Math.random() - 0.5) * 24 });
+        if (s.length > i && !root.liteMode) typeKickAnim.restart();
+    }
+    SequentialAnimation {
+        id: typeKickAnim
+        NumberAnimation { target: root; property: "typeKick"; to: 1; duration: 55; easing.type: Easing.OutQuad }
+        NumberAnimation { target: root; property: "typeKick"; to: 0; duration: 360; easing.type: Easing.OutBack; easing.overshoot: 2.4 }
+    }
+
     // --- Recap: pull, scratch, scan --------------------------------------------------------
     // pullable: a vertical drag also reports itself, so the profile header can stretch with it
     property bool pullable: false
@@ -264,7 +288,7 @@ Item {
                 angle: root.angleX
             },
             // a coin rubbing foil: the card gives a little under it and shivers
-            Scale { origin.x: body.width / 2; origin.y: body.height / 2; xScale: 1 - 0.018 * root.press - 0.035 * root.stampKick; yScale: xScale },
+            Scale { origin.x: body.width / 2; origin.y: body.height / 2; xScale: 1 - 0.018 * root.press - 0.035 * root.stampKick - 0.022 * root.typeKick; yScale: xScale },
             Translate { x: root.rubShakeX; y: root.rubShakeY }
         ]
 
@@ -384,9 +408,24 @@ Item {
                         radius: width / 2
                         source: root.avatarUrl
                         initialsText: root.userName
+                        // ink on gold instead of the Google-style colour, so the initial belongs to the card
+                        initialsBackground: "#2A1D0E"
+                        initialsForeground: "#F3D9A4"
+                        placeholderColor: "#2A1D0E"
                         fallbackIconColor: "#8A6127"
                         borderColor: Qt.rgba(0.14, 0.09, 0.03, 0.35)
                         borderWidth: 1
+                        // onboarding: a small honey "+" badge says the photo can be changed
+                        Rectangle {
+                            visible: root.photoEditable
+                            width: 28 * root.unit; height: width; radius: width / 2
+                            anchors.right: parent.right; anchors.bottom: parent.bottom
+                            color: "#24180A"
+                            border.width: 2 * root.unit
+                            border.color: "#F3D9A4"
+                            Rectangle { anchors.centerIn: parent; width: 12 * root.unit; height: 2.4 * root.unit; radius: height / 2; color: "#F3D9A4" }
+                            Rectangle { anchors.centerIn: parent; width: 2.4 * root.unit; height: 12 * root.unit; radius: width / 2; color: "#F3D9A4" }
+                        }
                     }
 
                     Column {
@@ -405,10 +444,59 @@ Item {
                             elide: Text.ElideRight
                             opacity: root.partsHidden ? 0 : 1
                             text: root.userName
-                            color: root.inkStrong
+                            color: root.stampLetters ? "transparent" : root.inkStrong
                             font.family: Theme.fontFamily
                             font.pixelSize: 21 * root.unit
                             font.weight: Font.Bold
+                            // onboarding: the name is drawn letter by letter on top instead, so new letters can slam in
+                            Item {
+                                visible: root.stampLetters
+                                anchors.fill: parent
+                                clip: true
+                                Text {
+                                    visible: letterModel.count === 0
+                                    text: root.namePlaceholder
+                                    x: 6 * root.unit
+                                    color: Qt.rgba(0.14, 0.09, 0.04, 0.32)
+                                    font: nameText.font
+                                }
+                                Row {
+                                    id: stampRow
+                                    Repeater {
+                                        model: letterModel
+                                        Text {
+                                            property real p: 0
+                                            text: model.ch
+                                            color: root.inkStrong
+                                            font: nameText.font
+                                            opacity: Math.min(1, p * 2)
+                                            scale: 1 + (1 - p) * 1.1
+                                            rotation: (1 - p) * model.tilt
+                                            NumberAnimation on p {
+                                                running: !root.liteMode
+                                                from: 0; to: 1; duration: 300
+                                                easing.type: Easing.OutBack; easing.overshoot: 1.6
+                                            }
+                                            Component.onCompleted: if (root.liteMode) p = 1
+                                        }
+                                    }
+                                }
+                                Rectangle {
+                                    visible: root.caretVisible
+                                    x: letterModel.count === 0 ? 2 * root.unit : stampRow.width + 2 * root.unit
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: 2.5 * root.unit
+                                    height: nameText.font.pixelSize * 1.05
+                                    radius: width / 2
+                                    color: root.inkStrong
+                                    SequentialAnimation on opacity {
+                                        running: root.caretVisible && !root.liteMode
+                                        loops: Animation.Infinite
+                                        NumberAnimation { to: 0; duration: 480; easing.type: Easing.InOutQuad }
+                                        NumberAnimation { to: 1; duration: 480; easing.type: Easing.InOutQuad }
+                                    }
+                                }
+                            }
                         }
                         Text {
                             width: parent.width

@@ -1390,6 +1390,7 @@ Scope {
 
     function getCurrentUserName() {
         if (win.currentUserName) return win.currentUserName;
+        if (win.localUserName) return win.localUserName;
         if (win.authAccountName) return win.authAccountName;
         var profile = (Quickshell.env("NUTSTY_PROFILE") || "").toLowerCase();
         if (profile === "user2") return "Hiếu Trần";
@@ -1397,6 +1398,9 @@ Scope {
     }
 
     readonly property string currentUserAvatar: {
+        // picked on the onboarding profile page: "none" means the initial on purpose
+        if (win.localUserAvatar === "none") return "";
+        if (win.localUserAvatar) return win.localUserAvatar;
         if (win.authAccountThumb && !win.authAccountThumb.includes("ui-avatars.com")) {
             return win.authAccountThumb;
         }
@@ -1413,6 +1417,10 @@ Scope {
 
 
     property string currentUserName: ""
+    // name and picture from the onboarding profile page; they stand in until (or alongside) the cloud
+    // profile. The picture is a local file, so only this machine shows it.
+    property string localUserName: ""
+    property string localUserAvatar: ""
     property string currentUserPin: ""
     property string currentUserTag: ""
     property string currentUserCloudId: ""
@@ -1451,8 +1459,14 @@ Scope {
     function finishWelcome() {
         win.homeRevealed = true;
         win.listenerCardStampedAt = Date.now();
+        // a fresh install starts on this version: no What's New for it, the notch tour instead
+        if (win.firstRun) {
+            win.pendingWhatsNew = false;
+            win.lastSeenVersion = win.appVersion;
+        }
         win.saveSettings();
         welcomeOverlayLoader.active = false;
+        if (topHeader.notchMode && win.firstRun) notchCoach.start();
         if (win.pendingWhatsNew) {
             win.pendingWhatsNew = false;
             Qt.callLater(win.requestWhatsNew);
@@ -1465,6 +1479,10 @@ Scope {
     // or are known to be missing; the timer is only a safety net for a slow disk.
     property bool homeRevealed: false
     property bool settingsMissing: false
+    // A first run is decided by the settings file being absent at startup. settingsEverParsed cannot tell:
+    // the app writes its settings a few seconds in, the watcher reads them back, and that lands before the
+    // welcome decision (which waits for the identity), so a brand-new user looked like a returning one.
+    readonly property bool firstRun: win.settingsMissing
     property bool legacySettingsMissing: false
     function settingsSettled() {
         if (win.settingsMissing && (win.legacySettingsMissing || legacySettingsFileView.loaded)) Qt.callLater(win.decideWelcome);
@@ -1506,7 +1524,7 @@ Scope {
             return;
         }
         welcomeOverlayLoader.active = true;
-        welcomeOverlayLoader.item.open(win.settingsEverParsed);
+        welcomeOverlayLoader.item.open(!win.firstRun);
     }
 
     DiscordPresence {
@@ -1554,6 +1572,16 @@ Scope {
     }
 
     function fetchCurrentUserProfile() { SocialEngine.fetchCurrentUserProfile(win); }
+    // Onboarding profile page: keep the name and picture here; once a cloud profile exists, rename it too
+    function applyOnboardingProfile(name, avatar) {
+        win.localUserName = name;
+        win.localUserAvatar = avatar;
+        win.saveSettings();
+        if (win.currentUserCloudId && name !== win.currentUserName) {
+            win.currentUserName = name;
+            win.updateUserProfile(name, win.currentUserPin || undefined, null);
+        }
+    }
     function updateUserProfile(newUsername, newDiscriminator, callback) { SocialEngine.updateUserProfile(win, newUsername, newDiscriminator, callback); }
     function regenerateUserPin() { SocialEngine.regenerateUserPin(win); }
     function fetchFriendsDataFast(callback) { SocialEngine.fetchFriendsDataFast(win, callback); }
@@ -2814,7 +2842,7 @@ Scope {
         context: Qt.ApplicationShortcut
         // the recap story closes itself on Esc (claimsKeys)
         enabled: win.shortcutsPanelOpen || topHeader.searchOpen
-                 || (!ShortcutKeys.claimsKeys(win.activeFocusItem) && (win.isMochySidePanelOpen || win.isNowPlayingOpen))
+                 || (!ShortcutKeys.claimsKeys(win.activeFocusItem) && (win.isMochySidePanelOpen || win.isNowPlayingOpen || notchCoach.active))
         onActivated: {
             if (win.shortcutsPanelOpen) {
                 shortcutsPanelLoader.item.closeModal();
@@ -2824,6 +2852,8 @@ Scope {
                 win.isMochySidePanelOpen = false;
             } else if (win.isNowPlayingOpen) {
                 win.isNowPlayingOpen = false;
+            } else if (notchCoach.active) {
+                notchCoach.skip();
             }
         }
     }
@@ -4947,6 +4977,28 @@ Scope {
                 userName: win.getCurrentUserName()
                 userTag: win.currentUserTag
                 avatarUrl: win.currentUserAvatar
+                suggestedName: win.currentUserName || win.localUserName || win.authAccountName
+                googleAvatar: (win.authAccountThumb && !win.authAccountThumb.includes("ui-avatars.com")) ? win.authAccountThumb : ""
+                onProfileChosen: (name, avatar) => win.applyOnboardingProfile(name, avatar)
+                // the music step signs in through the same flows as Settings
+                services: QtObject {
+                    readonly property string googleState: settingsModal.isProcessing ? "busy"
+                        : (win.isAuthLoggedIn ? "ok" : (settingsModal.statusIsError ? "error" : ""))
+                    readonly property string googleName: win.authAccountName
+                    readonly property string googleAvatar: (win.authAccountThumb && !win.authAccountThumb.includes("ui-avatars.com")) ? win.authAccountThumb : ""
+                    readonly property string spotifyState: settingsModal.spotifyAutoSyncing ? "busy"
+                        : (win.spotifySpdc.length > 10 ? "ok"
+                           : (settingsModal.spotifyStatusMessage !== "" && !settingsModal.spotifyStatusSuccess ? "error" : ""))
+                    readonly property bool tidalLoggedIn: !!(win.tidalStatus && win.tidalStatus.logged_in)
+                    readonly property string apiUrl: win.localApiUrl
+                    readonly property var sync: spotifySync
+                    function connectGoogle() { settingsModal.startBrowserLoginFlow(); }
+                    function cancelGoogle() { settingsModal.cancelBrowserLoginRequested(); }
+                    function connectSpotify() { settingsModal.startSpotifyBrowserLoginFlow(); }
+                    function cancelSpotify() { settingsModal.cancelSpotifyBrowserLoginRequested(); }
+                    function openUrl(url) { win.openExternalUrl(url); }
+                    function refreshTidal() { win.refreshTidalStatus(); }
+                }
                 joinedAt: win.listenerCardJoinedAt
                 cardNumber: win.listenerCardNumber
                 liteMode: win.liteMode
@@ -5196,6 +5248,18 @@ Scope {
             z: 9999
             liteMode: win.liteMode
         }
+
+        // first-run notch tour, started by finishWelcome()
+        NotchCoachMarks {
+            id: notchCoach
+            z: 9998
+            liteMode: win.liteMode
+            header: topHeader
+            playing: !!win.currentTrack
+            onFinished: completed => {
+                if (completed) win.showToast(I18n.tr("Xong rồi, tai thỏ giờ là của bạn.", "All set. The notch is yours."), "success");
+            }
+        }
     }
 
     Timer {
@@ -5343,6 +5407,8 @@ Scope {
             win.settingsEverParsed = true;
             Qt.callLater(win.decideWelcome);
             if (obj.listenerCardStampedAt !== undefined) win.listenerCardStampedAt = Number(obj.listenerCardStampedAt) || 0;
+            if (typeof obj.localUserName === "string") win.localUserName = obj.localUserName;
+            if (typeof obj.localUserAvatar === "string") win.localUserAvatar = obj.localUserAvatar;
             if (obj.isShuffle !== undefined) win.isShuffle = !!obj.isShuffle;
             if (obj.repeatMode === "off" || obj.repeatMode === "all" || obj.repeatMode === "one") win.repeatMode = obj.repeatMode;
             else if (obj.isRepeat !== undefined) win.repeatMode = obj.isRepeat ? "one" : "off";
@@ -5468,6 +5534,8 @@ Scope {
             repeatMode: win.repeatMode,
             lastSeenVersion: win.lastSeenVersion,
             listenerCardStampedAt: win.listenerCardStampedAt,
+            localUserName: win.localUserName,
+            localUserAvatar: win.localUserAvatar,
             syncHistoryToGoogle: win.syncHistoryToGoogle,
             followedArtists: win.followedArtists,
             widgetX: win.widgetX,

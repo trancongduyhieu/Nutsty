@@ -124,6 +124,7 @@ StatsPage 1.0 StatsPage.qml
 DotGrid 1.0 DotGrid.qml
 RecapStory 1.0 RecapStory.qml
 WelcomeCardOverlay 1.0 WelcomeCardOverlay.qml
+WelcomeIntro 1.0 WelcomeIntro.qml
 VerifiedStamp 1.0 VerifiedStamp.qml
 FadeText 1.0 FadeText.qml
 AccountSync 1.0 AccountSync.qml
@@ -168,7 +169,14 @@ NotchTrebleGlint 1.0 NotchTrebleGlint.qml
 singleton NotchDrop 1.0 NotchDrop.qml
 NotchDragArea 1.0 NotchDragArea.qml
 NotchDragGhost 1.0 NotchDragGhost.qml
+NotchCoachMarks 1.0 NotchCoachMarks.qml
 NotchUpNext 1.0 NotchUpNext.qml
 NotchSleepChip 1.0 NotchSleepChip.qml
 NotchSleepBubble 1.0 NotchSleepBubble.qml
 NotchHiResBadge 1.0 NotchHiResBadge.qml
+WelcomeProfile 1.0 WelcomeProfile.qml
+WelcomeImport 1.0 WelcomeImport.qml
+HoneyCurtain 1.0 HoneyCurtain.qml
+HoneySlabButton 1.0 HoneySlabButton.qml
+VinylDisc 1.0 VinylDisc.qml
+CrookedCrown 1.0 CrookedCrown.qml

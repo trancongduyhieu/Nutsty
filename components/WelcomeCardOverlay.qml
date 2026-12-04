@@ -22,8 +22,22 @@ Item {
     property int lineIndex: 0
     property bool leaving: false
     property real time: 0
+    // fresh installs first meet the mascot on WelcomeIntro; the card waits until they press start
+    property bool intro: false
+    // second onboarding page: bring music in from Spotify, YouTube Music and Tidal (WelcomeImport)
+    property bool importStep: false
+    // the shell's sign-in flows for that page (see WelcomeImport.services)
+    property var services: null
+    // third onboarding page: name and picture for the card (WelcomeProfile)
+    property bool profileStep: false
+    // the profile page glided its card into place: the card screen starts with it already there
+    property bool cardPlaced: false
+    property string suggestedName: ""
+    property string googleAvatar: ""
 
     signal finished()
+    // the profile page was confirmed; avatar is "" for the Google photo, "none" for the initial
+    signal profileChosen(string name, string avatar)
     // the card starts to leave: the home underneath should be there to land on
     signal departing()
     // the card reached the avatar (not emitted when it had nowhere to fly and shrank in place)
@@ -76,13 +90,41 @@ Item {
         backdrop.opacity = 1;
         card.flipped = false;
         confetti.seed();
+        root.intro = !isReturning;
+        root.importStep = false;
+        root.profileStep = false;
+        root.cardPlaced = false;
         root.opacity = 1;
+        if (root.intro) introPage.show();
     }
 
-    function skip() { root.flyAway(); }
+    // the intro hands over: the card's own entrance starts from zero now
+    function beginCard(placed) {
+        root.cardPlaced = !!placed;
+        root.time = 0;
+        confetti.seed();
+        root.intro = false;
+        root.importStep = false;
+        root.profileStep = false;
+    }
+
+    function skip() { root.intro = false; root.importStep = false; root.profileStep = false; root.flyAway(); }
+
+    // the mascot's curtain covers: the music page waits under it
+    function beginImport() {
+        root.importStep = true;
+        importPage.show();
+    }
+
+    // the music page's curtain covers: the profile page waits under it
+    function beginProfile() {
+        root.importStep = false;
+        root.profileStep = true;
+        profilePage.show();
+    }
 
     function flyAway() {
-        if (root.leaving || root.opacity < 0.5) return;
+        if (root.intro || root.leaving || root.opacity < 0.5) return;
         root.leaving = true;
         root.departing();
         var tx = 0, ty = 0, ts = 0.12;
@@ -107,7 +149,7 @@ Item {
     }
 
     FrameAnimation {
-        running: root.visible
+        running: root.visible && !root.intro
         onTriggered: root.time += frameTime
     }
 
@@ -282,7 +324,7 @@ Item {
         property real flyX: 0
         property real flyY: 0
         property real flyScale: 1
-        readonly property real enter: root.easeOutBack(root.clamp(root.time / 0.75, 0, 1))
+        readonly property real enter: root.cardPlaced ? 1 : root.easeOutBack(root.clamp(root.time / 0.75, 0, 1))
 
         scale: (0.6 + 0.4 * enter) * flyScale
         rotation: -8 * enter * flyScale
@@ -295,7 +337,7 @@ Item {
         ListenerCard {
             id: card
             anchors.fill: parent
-            opacity: root.clamp(root.time / 0.25, 0, 1)
+            opacity: root.cardPlaced ? 1 : root.clamp(root.time / 0.25, 0, 1)
             userName: root.userName
             userTag: root.userTag
             avatarUrl: root.avatarUrl
@@ -303,8 +345,43 @@ Item {
             cardNumber: root.cardNumber
             liteMode: root.liteMode
             interactive: false
-            swayAmount: root.leaving ? 0 : 1
+            // a card handed over by the profile page eases into its drift instead of jumping to it
+            swayAmount: root.leaving ? 0 : (root.cardPlaced ? root.clamp(root.time / 1.2, 0, 1) : 1)
         }
+    }
+
+    WelcomeProfile {
+        id: profilePage
+        visible: root.profileStep
+        liteMode: root.liteMode
+        suggestedName: root.suggestedName
+        googleAvatar: root.googleAvatar
+        cardNumber: root.cardNumber
+        joinedAt: root.joinedAt
+        // the card screen's own spot for its card, so the glide lands on it exactly
+        handX: root.width / 2
+        handY: root.centerY
+        handWidth: root.cardWidth
+        handRotation: -8
+        onChosen: (name, avatar) => root.profileChosen(name, avatar)
+        onHandedOver: root.beginCard(true)
+    }
+
+    WelcomeImport {
+        id: importPage
+        // stays up while its curtain sweeps off, so the profile page is revealed under it
+        visible: root.importStep || importPage.sweeping
+        liteMode: root.liteMode
+        services: root.services
+        onFinished: root.beginProfile()
+    }
+
+    WelcomeIntro {
+        id: introPage
+        // stays up while its curtain sweeps off, so the music page is revealed under it
+        visible: (root.intro && !root.importStep && !root.profileStep) || introPage.sweeping
+        liteMode: root.liteMode
+        onStarted: root.beginImport()
     }
 
     SequentialAnimation {

@@ -18,6 +18,9 @@ Item {
 
     // Fallback & Placeholder Properties
     property string initialsText: ""
+    // optional: paint the initial in these instead of the Google-style colour picked from the name
+    property color initialsBackground: "transparent"
+    property color initialsForeground: "#ffffff"
     property bool useInitialsFallback: true
     property string fallbackIcon: ""
     property color fallbackIconColor: Theme.accent
@@ -125,7 +128,8 @@ Item {
         id: placeholder
         anchors.fill: parent
         radius: root.radius
-        color: root.hasInitials ? root.getGoogleColor(root.initialsText) : root.placeholderColor
+        color: !root.hasInitials ? root.placeholderColor
+             : (root.initialsBackground.a > 0 ? root.initialsBackground : root.getGoogleColor(root.initialsText))
         visible: img.status !== Image.Ready
     }
 
@@ -134,7 +138,7 @@ Item {
         id: initialsLabel
         anchors.centerIn: parent
         text: root.getInitialLetter(root.initialsText)
-        color: "#ffffff"
+        color: root.initialsForeground
         font.family: Theme.fontFamily
         font.pixelSize: Math.max(10, Math.round(Math.min(root.width > 0 ? root.width : root.implicitWidth, root.height > 0 ? root.height : root.implicitHeight) * 0.48))
         font.bold: true

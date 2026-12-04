@@ -277,7 +277,7 @@ function fetchCurrentUserProfile(win) {
     // The auth status check calls this again once the real account is in.
     if (!win.authAccountEmail && !profile) return;
     var email = win.getCurrentUserEmail();
-    var preferredName = (!win.currentUserName && win.authAccountName) ? win.authAccountName : "";
+    var preferredName = !win.currentUserName ? (win.localUserName || win.authAccountName || "") : "";
     var apiUrl = (win.notesApiUrl || "http://127.0.0.1:17890") + "/api/users/me?user_email=" + encodeURIComponent(email) + "&profile=" + encodeURIComponent(profile) + "&name=" + encodeURIComponent(preferredName);
     var xhr = new XMLHttpRequest();
     xhr.open("GET", apiUrl, true);
@@ -294,9 +294,10 @@ function fetchCurrentUserProfile(win) {
                     if (res.profile.username && res.profile.username !== "Nutsty User") {
                         win.currentUserName = res.profile.username;
                         win.currentUserTag = res.profile.tag || (res.profile.username + "#" + win.currentUserPin);
-                    } else if (win.authAccountName) {
-                        win.currentUserName = win.authAccountName;
-                        win.currentUserTag = win.authAccountName + "#" + win.currentUserPin;
+                    } else if (win.localUserName || win.authAccountName) {
+                        var fallbackName = win.localUserName || win.authAccountName;
+                        win.currentUserName = fallbackName;
+                        win.currentUserTag = fallbackName + "#" + win.currentUserPin;
                     }
                 }
             } catch(e) {}
