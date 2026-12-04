@@ -79,14 +79,20 @@ Cũng trong mục Lossless, chọn một trong các cách sau. Các chế độ 
 
 ### Linux (Wayland, thử chính trên Niri / CachyOS)
 
-Cần có:
-- `quickshell` (Nutsty chạy giao diện qua `/usr/bin/quickshell`)
+Dễ nhất: tải `Nutsty-x86_64.AppImage` ở mục [Releases](https://github.com/trancongduyhieu/Nutsty/releases/latest), cho phép chạy rồi mở. Quickshell, mpv, yt-dlp và Python đã có sẵn bên trong, không cần cài thêm gì; app tự cập nhật như bản thường. Có `ffmpeg` trên máy thì nhạc tải về được gắn ảnh bìa.
+
+```bash
+chmod +x Nutsty-x86_64.AppImage && ./Nutsty-x86_64.AppImage
+```
+
+Tự cài từ bản nén hoặc mã nguồn thì cần có:
+- `quickshell` (Nutsty dùng bản `quickshell` có trên PATH)
 - `python3` 3.10 trở lên và `pip`
 - `mpv`
 - `ffmpeg` (nên có, dùng khi tải nhạc về)
 - `cargo` chỉ cần khi thư mục `bin/` thiếu các chương trình Rust dựng sẵn; `run.sh` sẽ tự dựng chúng
 
-Cách nhanh nhất: tải `Nutsty_Linux.tar.gz` ở mục [Releases](https://github.com/trancongduyhieu/Nutsty/releases/latest), giải nén vào một thư mục rồi chạy `./run.sh` trong đó. Bản này có sẵn các chương trình Rust và tự cập nhật trong app. Hoặc lấy mã nguồn bằng git (cập nhật bằng `git pull`):
+Bản nén: tải `Nutsty_Linux.tar.gz` ở mục [Releases](https://github.com/trancongduyhieu/Nutsty/releases/latest), giải nén vào một thư mục rồi chạy `./run.sh` trong đó. Bản này có sẵn các chương trình Rust và tự cập nhật trong app. Hoặc lấy mã nguồn bằng git (cập nhật bằng `git pull`):
 
 ```bash
 git clone https://github.com/trancongduyhieu/Nutsty.git

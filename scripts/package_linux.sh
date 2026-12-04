@@ -25,6 +25,8 @@ for d in components backend assets; do
     (cd "$ROOT" && git ls-files -z "$d" | xargs -0 -I{} cp --parents {} "$STAGE/")
 done
 rm -f "$STAGE/assets/nutsty_palette.json"
+# the AppImage runtime this code expects; the updater swaps the whole AppImage when it changes
+cp "$ROOT/packaging/appimage/runtime.txt" "$STAGE/appimage-runtime.txt"
 find "$STAGE" -name '__pycache__' -prune -exec rm -rf {} +
 
 for b in nutsty-bridge nutsty-daemon nutsty-library nutsty-discord; do

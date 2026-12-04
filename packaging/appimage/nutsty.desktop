@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Nutsty
+Comment=Music player for your own files, YouTube Music, Spotify and Tidal
+Exec=nutsty
+Icon=nutsty
+Terminal=false
+Categories=AudioVideo;Audio;Player;
+StartupWMClass=nutsty

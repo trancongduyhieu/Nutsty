@@ -213,6 +213,9 @@ def check_for_updates(force=False, mock=False):
 
     has_update = is_newer_version(latest_tag, current_ver)
 
+    # The AppImage itself: only fetched when a code update needs a newer runtime (see _maybe_fetch_appimage)
+    appimage = pick_appimage(assets) if isinstance(assets, list) and not pc.IS_WINDOWS else None
+
     res = {
         "has_update": has_update,
         "current_version": current_ver,
@@ -222,6 +225,8 @@ def check_for_updates(force=False, mock=False):
         "release_url": html_url,
         "download_url": download_url,
         "download_size": download_size,
+        "appimage_url": (appimage or {}).get("browser_download_url", ""),
+        "appimage_size": int((appimage or {}).get("size") or 0),
         "checked_at": int(time.time())
     }
 
@@ -245,6 +250,30 @@ def pick_asset(assets, windows):
         if "linux" in name(a) and name(a).endswith((".tar.gz", ".zip")):
             return a
     return None   # falls back to the tag's source archive
+
+
+def pick_appimage(assets):
+    for a in assets:
+        if isinstance(a, dict) and str(a.get("name", "")).endswith(".AppImage"):
+            return a
+    return None
+
+
+def running_appimage():
+    """The .AppImage file this copy was started from (set by packaging/appimage/nutsty), or ""."""
+    path = os.environ.get("NUTSTY_APPIMAGE", "")
+    return path if path and os.path.isfile(path) else ""
+
+
+def appimage_runtime_needed(stage, app_dir):
+    """The AppImage runtime the new code expects: staged copy first, a delta update may not carry the file."""
+    for base in (stage, app_dir):
+        try:
+            with open(os.path.join(base, "appimage-runtime.txt"), encoding="utf-8") as f:
+                return f.read().strip()
+        except (OSError, TypeError):
+            continue
+    return ""
 
 
 def is_archive(url):
@@ -621,13 +650,14 @@ class DirectUpdateManager:
             self.status = "downloading"
         if todo:
             ud.download(url, todo, stage, self._on_bytes, cancelled=self._is_cancelled)
+        self._maybe_fetch_appimage(stage)
         with self._lock:
             self.active = False
             self.status = "ready"
             self.staged_dir = stage
             self.progress = 1.0
             self.percent = 100
-            self.bytes_done = total
+            self.bytes_done = max(self.bytes_done, total)
             self.message = "Bản cập nhật đã tải xong! Bấm để áp dụng và khởi động lại."
 
     def _download_full(self, download_url):
@@ -678,6 +708,7 @@ class DirectUpdateManager:
                     os.remove(os.path.join(final_stage, rel))
                 except OSError:
                     pass
+            self._maybe_fetch_appimage(final_stage)
 
         with self._lock:
             self.active = False
@@ -686,6 +717,40 @@ class DirectUpdateManager:
             self.progress = 1.0
             self.percent = 100
             self.message = "Bản cập nhật đã tải xong! Bấm để áp dụng và khởi động lại."
+
+    def _maybe_fetch_appimage(self, stage):
+        """AppImage install whose new code needs a newer runtime (Qt, Quickshell, mpv, Python): download the
+        release's .AppImage next to the running one as <name>.part; applying the update moves it into place.
+        Otherwise the small code update is all that is needed."""
+        appimage = running_appimage()
+        if not appimage:
+            return
+        needed = appimage_runtime_needed(stage, source_app_dir())
+        if not needed or needed == os.environ.get("NUTSTY_APPIMAGE_RUNTIME", ""):
+            return
+        try:
+            url = (check_for_updates() or {}).get("appimage_url", "")   # cached for 6 h, else asks GitHub
+        except Exception:
+            url = ""
+        if not url:
+            return   # an older release without the AppImage: the code update still applies
+        part = appimage + ".part"
+        with self._lock:
+            self.status = "downloading"
+            self.message = "Đang tải bản ứng dụng mới..."
+        req = urllib.request.Request(url, headers={"User-Agent": "Nutsty-Desktop-App/1.0"})
+        with urllib.request.urlopen(req, timeout=60.0) as resp:
+            size = int(resp.headers.get("Content-Length", 0))
+            with self._lock:
+                self.bytes_total = self.bytes_done + size
+            with open(part, "wb") as f_out:
+                while True:
+                    chunk = resp.read(262144)
+                    if not chunk:
+                        break
+                    f_out.write(chunk)
+                    self._on_bytes(len(chunk))
+        os.chmod(part, 0o755)
 
     def _git_plan(self, app_dir):
         """Linux git checkout: fetch now (usually well under a second) and report the size of the new objects,
@@ -739,12 +804,18 @@ class DirectUpdateManager:
         sh_path = os.path.join(CONFIG_DIR, "updates", "apply_update.sh")
         os.makedirs(os.path.dirname(sh_path), exist_ok=True)
         copy_line = f'cp -rf "{copy_from}"/. "{app_dir}"/\n' if copy_from else ""
+        appimage = running_appimage()
+        if appimage:
+            # The AppImage's mount ends with this process, so restart through the AppImage itself
+            # (swapping in a newer one first when the update downloaded it), never run.sh inside the mount
+            swap_line = f'[ -f "{appimage}.part" ] && mv -f "{appimage}.part" "{appimage}"\n'
+            start_line = f'"{appimage}" --restart >/dev/null 2>&1 &\n'
+        else:
+            swap_line = ""
+            start_line = f'[ -f "{app_dir}/run.sh" ] && bash "{app_dir}/run.sh" --restart &\n'
         sh_content = f"""#!/bin/sh
 sleep 1
-{copy_line}if [ -f "{app_dir}/run.sh" ]; then
-    bash "{app_dir}/run.sh" --restart &
-fi
-"""
+{copy_line}{swap_line}{start_line}"""
         with open(sh_path, "w", encoding="utf-8") as f:
             f.write(sh_content)
         os.chmod(sh_path, 0o755)

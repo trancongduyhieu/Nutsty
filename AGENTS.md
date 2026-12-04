@@ -56,7 +56,7 @@ Tài liệu đặc tả "Hiến pháp kiến trúc", quy chuẩn kỹ thuật c�
 
 ```
 /home/apple/Applications/FrostifyLocal/
-├── run.sh / start.bat              # Script khởi chạy 1-chạm trên Linux (run.sh) & Windows (start.bat)
+├── run.sh / start.bat              # Khởi chạy Linux (run.sh) & Windows (start.bat); AppImage: packaging/appimage + scripts/package_appimage.sh
 ├── launcher_win.py                 # Entry point PySide6 + System Tray + Win32 bridge trên Windows
 ├── shell.qml                       # Entry point QML chính (FloatingWindow Nutsty + DesktopLyricsWidget)
 ├── compat/Quickshell/              # Lớp tương thích Quickshell QML cho Windows (FloatingWindow, Process)

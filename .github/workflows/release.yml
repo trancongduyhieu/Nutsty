@@ -1,4 +1,4 @@
-# Builds the Windows portable zip and the Linux zip, then (on a v* tag) publishes both to one release.
+# Builds the Windows portable zip, the Linux tar.gz and the Linux AppImage, then (on a v* tag) publishes them to one release.
 # Linux ships as a .tar.gz: Nutsty 3.0.x on Windows takes the first ".zip" GitHub lists, in name order.
 name: Build Nutsty release
 
@@ -42,6 +42,55 @@ jobs:
         with:
           name: Nutsty_Linux
           path: dist_linux/Nutsty_Linux.tar.gz
+          retention-days: 14
+
+  build-appimage:
+    # Arch: current Qt and mpv; quick-sharun bundles them with glibc, so the AppImage runs on any distro
+    needs: build-linux
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Install build tools, Qt and mpv
+        run: |
+          pacman -Syu --noconfirm --needed base-devel git curl file binutils zsync \
+            cmake ninja cli11 qt6-shadertools spirv-tools wayland-protocols vulkan-headers \
+            jemalloc libdrm libglvnd libpipewire libxcb mesa pam polkit wayland \
+            qt6-base qt6-declarative qt6-svg qt6-wayland qt6-multimedia qt6-multimedia-ffmpeg \
+            qt6-imageformats mpv
+
+      # noctalia-qs (the Quickshell fork Nutsty runs on) is not in Arch's repos: build the pinned release
+      - name: Build noctalia-qs
+        run: |
+          ver=0.0.12
+          curl -fsSL "https://github.com/noctalia-dev/noctalia-qs/archive/v$ver.tar.gz" -o qs.tar.gz
+          echo "5de37541537307d141618aa0d782d3c34e42a6ad21c73533cce80c0e71ee9693  qs.tar.gz" | sha256sum -c
+          tar -xzf qs.tar.gz
+          cd "noctalia-qs-$ver"
+          cmake -G Ninja -B build -Wno-dev -D CMAKE_BUILD_TYPE=Release -D DISTRIBUTOR="Nutsty AppImage" \
+            -D CRASH_REPORTER=Off -D CMAKE_INSTALL_PREFIX=/usr -D INSTALL_QML_PREFIX=lib/qt6/qml
+          cmake --build build
+          cmake --install build
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: Nutsty_Linux
+          path: linux
+
+      - name: Build the AppImage
+        run: |
+          mkdir -p linux/Nutsty && tar -xzf linux/Nutsty_Linux.tar.gz -C linux/Nutsty
+          bash scripts/package_appimage.sh linux/Nutsty dist_appimage
+
+      - name: Upload Build Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Nutsty_AppImage
+          path: |
+            dist_appimage/Nutsty-x86_64.AppImage
+            dist_appimage/Nutsty-x86_64.AppImage.zsync
           retention-days: 14
 
   build-windows:
@@ -142,7 +191,7 @@ jobs:
 
   release:
     if: startsWith(github.ref, 'refs/tags/')
-    needs: [build-linux, build-windows]
+    needs: [build-linux, build-appimage, build-windows]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Repository
@@ -185,7 +234,9 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Add the Linux build
-        run: gh release upload "$GITHUB_REF_NAME" artifacts/Nutsty_Linux.tar.gz --clobber
+      - name: Add the Linux builds
+        run: |
+          gh release upload "$GITHUB_REF_NAME" artifacts/Nutsty_Linux.tar.gz \
+            artifacts/Nutsty-x86_64.AppImage artifacts/Nutsty-x86_64.AppImage.zsync --clobber
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

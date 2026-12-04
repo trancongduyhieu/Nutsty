@@ -1,0 +1,24 @@
+#!/bin/sh
+# AppImage entry point. The AppImage is read-only, while Nutsty writes library.json, its palette
+# and in-app updates into its own folder, so the app code is copied to a writable folder and run
+# from there. Quickshell, mpv, Python and yt-dlp stay inside the AppImage ($APPDIR/bin is on PATH).
+set -e
+
+PAYLOAD="$APPDIR/share/nutsty/app"
+TARGET="${XDG_DATA_HOME:-$HOME/.local/share}/nutsty/app"
+
+bundled="$(cat "$PAYLOAD/VERSION" 2>/dev/null || echo 0)"
+installed="$(cat "$TARGET/VERSION" 2>/dev/null || echo)"
+# Copy when nothing is there yet, or when this AppImage carries a newer version than the copy.
+# An in-app update makes the copy newer than the AppImage, and then it is left alone.
+if [ -z "$installed" ] || [ "$(printf '%s\n%s\n' "$installed" "$bundled" | sort -V | tail -n1)" != "$installed" ]; then
+    mkdir -p "$TARGET"
+    cp -rf "$PAYLOAD"/. "$TARGET"/
+fi
+
+export NUTSTY_APPIMAGE="${APPIMAGE:-}"
+export NUTSTY_APPIMAGE_RUNTIME="$(cat "$APPDIR/share/nutsty/runtime.txt" 2>/dev/null || echo 0)"
+export NUTSTY_QS="$APPDIR/bin/quickshell"
+# the bundled mpv (glibc inside the AppImage) refuses to start with a non-C numeric locale such as vi_VN
+export LC_NUMERIC=C
+exec bash "$TARGET/run.sh" "$@"

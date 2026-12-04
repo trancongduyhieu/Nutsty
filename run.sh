@@ -4,8 +4,11 @@ set -e
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-QS=/usr/bin/quickshell
+# Quickshell: the copy bundled in the AppImage (NUTSTY_QS), else the one on PATH, else Arch's path
+QS="${NUTSTY_QS:-$(command -v quickshell 2>/dev/null || echo /usr/bin/quickshell)}"
 SHELL_QML="$DIR/shell.qml"
+# shell.qml and the backend find the app through this; without it they fall back to ~/Applications/FrostifyLocal
+export NUTSTY_APP_DIR="$DIR"
 
 # --background: the launch-at-login start (XDG autostart). The UI loads hidden, so the first
 # click from the launcher or tray only has to show an already built window.
@@ -14,7 +17,8 @@ for arg in "$@"; do
     [ "$arg" = "--background" ] && BACKGROUND=1
 done
 
-CURRENT_COMMIT="$(git -C "$DIR" rev-parse HEAD 2>/dev/null || echo "unknown")"
+# a git checkout is identified by its commit; a release copy (tar.gz, AppImage) by its VERSION file
+CURRENT_COMMIT="$(git -C "$DIR" rev-parse HEAD 2>/dev/null || cat "$DIR/VERSION" 2>/dev/null || echo "unknown")"
 LAST_COMMIT="$(cat /tmp/nutsty_running_commit 2>/dev/null || echo "")"
 
 start_daemon() {
@@ -190,5 +194,5 @@ try:
     ctypes.CDLL(None).prctl(41, 1, 0, 0, 0)
 except Exception:
     pass
-os.execvp("/usr/bin/quickshell", ["/usr/bin/quickshell", "-p", sys.argv[1]])
-' "$DIR/shell.qml"
+os.execvp(sys.argv[2], [sys.argv[2], "-p", sys.argv[1]])
+' "$DIR/shell.qml" "$QS"

@@ -504,7 +504,9 @@ def set_linux_launch_at_login(enabled: bool) -> bool:
     try:
         if enabled:
             entry.parent.mkdir(parents=True, exist_ok=True)
-            run_sh = os.path.join(APP_ROOT, "run.sh").replace("\\", "\\\\").replace('"', '\\"')
+            # An AppImage install starts through the .AppImage (its mount is gone after sign-out), else run.sh
+            target = os.environ.get("NUTSTY_APPIMAGE") or os.path.join(APP_ROOT, "run.sh")
+            run_sh = target.replace("\\", "\\\\").replace('"', '\\"')
             entry.write_text(
                 "[Desktop Entry]\nType=Application\nName=Nutsty\n"
                 "Comment=Load Nutsty hidden so it opens instantly\n"
