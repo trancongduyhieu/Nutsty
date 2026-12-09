@@ -189,7 +189,8 @@ def dismiss_slip(payload: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def trigger_clip_playback(payload: Dict[str, Any]) -> Dict[str, Any]:
-    """Invoke player_daemon.py play_clip for trimmed mixtape tracks or pin/clip previews."""
+    """Start a trimmed clip on the room's tape deck (player_daemon.py tape_play, mixtape_deck.py):
+    tape listening and the record desk's clip / pin previews all play there, never on the main mpv."""
     media = str(payload.get("path") or "").strip()
     vid = str(payload.get("videoId") or "").strip()
     if not media and vid:
@@ -205,13 +206,14 @@ def trigger_clip_playback(payload: Dict[str, Any]) -> Dict[str, Any]:
     cmd = [
         sys.executable,
         str(daemon_py),
-        "play_clip",
+        "tape_play",
         media,
         f"{start_s:.2f}",
         f"{end_s:.2f}",
         f"{fade_s:.2f}",
         title,
         artist,
+        str(payload.get("token") or ""),
     ]
     try:
         subprocess.Popen(
@@ -254,6 +256,24 @@ def handle_http_path(handler, method: str, clean_path: str, query_dict=None, req
         suffix, _ = _caller(profile, email)
         meta = save_shelf_meta(suffix, order=body.get("order"), first_run_seen=body.get("first_run_seen"))
         handler._send_json({"success": True, "shelf": meta}, 200)
+        return True
+    if clean_path == "/api/mixtapes/deck":
+        try:
+            from . import mixtape_deck as deck
+        except (ImportError, ValueError):
+            import mixtape_deck as deck
+        if method == "GET":
+            handler._send_json({"success": True, "deck": deck.status()}, 200)
+            return True
+        act = str(body.get("action") or "")
+        if act in ("pause", "resume"):
+            deck.command(["set_property", "pause", act == "pause"])
+        elif act == "stop":
+            deck.stop()
+        else:
+            handler._send_json({"success": False, "error": "unknown action"}, 400)
+            return True
+        handler._send_json({"success": True}, 200)
         return True
     if method == "POST" and clean_path == "/api/mixtapes/play_clip":
         res = trigger_clip_playback(body)

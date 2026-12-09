@@ -393,7 +393,7 @@ Item {
 
     // ---- nội dung cuộn đang nghe (giả) ----
     // một cuộn băng 5 đến 10 bài (dưới 5 thì không gửi được, đủ 10 thì không thêm được)
-    readonly property var tracks: [
+    readonly property var demoTracks: [
         { title: "Mưa Đầu Ngõ", artist: "Gió Bấc", dur: 24 },
         { title: "Trà Sữa Lúc Mười Giờ", artist: "Tổ Khúc Đêm", dur: 20 },
         { title: "Đèn Đường Vàng", artist: "Hạ Vy", dur: 22 },
@@ -414,7 +414,38 @@ Item {
         long: "Hey, I actually made this tape last week and kept putting off sending it. Every song in here is something I listened to on the way to work, stuck at the crossroads, waiting out rain that would not stop, suddenly missing the days we shared a row of desks. The first song is the very first one you ever sent me. You have probably forgotten, but I have not, because I was having a bad day and it made everything feel lighter. The second one I only found recently, and one listen to the chorus told me you would love it, because it sounds exactly like what you play while cleaning your room. The last one you will have to guess why I picked it. No need to hear it all in one go. Save it for a free evening, make something warm to drink and take your time. When you are done, send me one line, which song was best and which was worst. I will be waiting. Thank you for always being there, even when I was at my most difficult."
     })
     property var noteAfter: ({ 1: "medium", 4: "long" })
-    readonly property var pinned: ({ track: 0, at: 9, vi: "nghe đoạn này nè, mình nổi da gà luôn", en: "listen to this part, it gives me chills" })
+    readonly property var demoPinned: ({ track: 0, at: 9, vi: "nghe đoạn này nè, mình nổi da gà luôn", en: "listen to this part, it gives me chills" })
+
+    // the tape a friend really sent: each song is its trimmed clip, with the letter tucked after it
+    // and the note pinned to a second inside it. Without one (the room opened with no backend) the
+    // demo tape above plays on a clock instead of the deck.
+    readonly property var realTracks: {
+        var rev = shelfRev;
+        var t = curTape;
+        var a = t && t.mixId && realTracksByTape ? realTracksByTape[t.mixId] : null;
+        if (!a || !a.length) return null;
+        return a.map(function(r) {
+            var cs = Math.max(0, Number(r.clipStart || 0));
+            var ce = Number(r.clipEnd || r.dur || 0);
+            if (!(ce > cs)) ce = cs + Math.max(1, Number(r.dur || 1));
+            return {
+                title: String(r.title || ""), artist: String(r.artist || ""),
+                dur: Math.max(1, ce - cs), clipStart: cs, clipEnd: ce,
+                videoId: String(r.videoId || ""), path: String(r.path || ""),
+                letter: String(r.letter || ""),
+                pinAt: r.pinAt !== undefined && r.pinAt !== null ? Number(r.pinAt) : -1,
+                pinText: String(r.pinText || "")
+            };
+        });
+    }
+    readonly property bool realTape: realTracks !== null
+    readonly property var tracks: realTape ? realTracks : demoTracks
+    readonly property var pinned: {
+        if (!realTape) return demoPinned;
+        var t = tracks[trackIdx];
+        if (!t || t.pinAt < 0 || t.pinText === "") return { track: -1, at: 0, vi: "", en: "" };
+        return { track: trackIdx, at: t.pinAt - t.clipStart, vi: t.pinText, en: t.pinText };
+    }
 
     // ---- trạng thái ----
     readonly property var lay: LJ.L
@@ -424,6 +455,51 @@ Item {
     property string mode: "shelf"          // shelf | listen
     property int flyIdx: -1                 // cuộn đang rời kệ (-1: tất cả nằm trên kệ)
     property int hoverIdx: -1
+    // keyboard: which shelf slot the arrows/Tab are on (shelf.count = the blank tape kit, -1 = none);
+    // a slot on it is drawn exactly like one under the pointer
+    property int kbdIdx: -1
+    // keys the room answers before the view (Esc closes the room only from the shelf)
+    function handleKey(key) {
+        var go = key === Qt.Key_Return || key === Qt.Key_Enter || key === Qt.Key_Space;
+        if (mode === "listen") {
+            if (fly < 1) return key === Qt.Key_Escape || go;
+            if (key === Qt.Key_Escape || key === Qt.Key_Backspace) { backToShelf(); return true; }
+            if (go) {
+                if (reading) continueAfterNote();
+                else if (finished) restart();
+                else playing = !playing;
+                return true;
+            }
+            if (canSeek && (key === Qt.Key_Left || key === Qt.Key_Right)) {
+                var idx = trackIdx, p = pos + (key === Qt.Key_Left ? -5 : 5);
+                if (p < 0 && idx > 0) { idx -= 1; p = Math.max(0, tracks[idx].dur + p); }
+                else if (p >= tracks[idx].dur && idx + 1 < tracks.length) { p -= tracks[idx].dur; idx += 1; }
+                seekTrack(idx, Math.max(0, p));
+                return true;
+            }
+            return false;
+        }
+        if (mode === "record") {
+            if (key !== Qt.Key_Escape) return false;     // sending stays a deliberate click on the case
+            if (recPanel !== "") recPanel = ""; else leaveRecord();
+            return true;
+        }
+        if (mode !== "shelf" || boxOpen || dragKind !== "" || flyIdx !== -1) return false;
+        var n = shelf.count;
+        var fwd = key === Qt.Key_Right || key === Qt.Key_Down || key === Qt.Key_Tab;
+        var back = key === Qt.Key_Left || key === Qt.Key_Up || key === Qt.Key_Backtab;
+        if (fwd || back) {
+            kbdIdx = kbdIdx < 0 ? (fwd ? 0 : n) : (kbdIdx + (fwd ? 1 : n) ) % (n + 1);
+            hoverIdx = kbdIdx < n ? kbdIdx : -1;
+            return true;
+        }
+        if (go && kbdIdx >= 0) {
+            if (kbdIdx === n) startRecord();
+            else if (!shelf.get(kbdIdx).returned) openTape(kbdIdx);
+            return true;
+        }
+        return false;
+    }
     readonly property int tipFrames: 6       // số khung hộp ngả render sẵn (TIP_FRAMES trong render_assets.py)
     property real fly: 0                    // 0 = trong ô kệ, 1 = nằm trên bàn
     property real hubAngle: 0
@@ -454,6 +530,7 @@ Item {
         reading = false;
         noteKey = "";
         playing = true;
+        deckCue();
     }
     readonly property real totalDur: tracks.reduce((a, t) => a + t.dur, 0)
     readonly property real elapsed: {
@@ -462,7 +539,9 @@ Item {
         return Math.min(totalDur, s + pos);
     }
     readonly property real progress: totalDur > 0 ? elapsed / totalDur : 0
-    readonly property string noteText: noteKey === "" ? "" : (locale === "vi" ? notesVi : notesEn)[noteKey]
+    readonly property string noteText: noteKey === "" ? ""
+        : noteKey === "letter" ? (tracks[trackIdx] ? tracks[trackIdx].letter : "")
+        : (locale === "vi" ? notesVi : notesEn)[noteKey]
     readonly property bool showPinned: mode === "listen" && playing && !reading && trackIdx === pinned.track && pos >= pinned.at && pos < pinned.at + 7
 
     function fmt(s) {
@@ -480,6 +559,7 @@ Item {
     }
     function backToShelf() {
         playing = false; reading = false; mode = "shelf";
+        stopDeck();
         flyAnim.stop(); flyAnim.from = fly; flyAnim.to = 0; flyAnim.duration = lite ? 0 : 1000; flyAnim.start();
     }
     NumberAnimation {
@@ -488,11 +568,11 @@ Item {
         easing.type: Easing.Linear
         onFinished: {
             if (win.fly <= 0) { win.flyIdx = -1; win.boxPick = -1; }
-            else if (!win.finished && !win.reading) win.playing = true;   // đặt xuống bàn rồi mới chạy
+            else if (!win.finished && !win.reading) { win.playing = true; win.deckCue(); }   // đặt xuống bàn rồi mới chạy
         }
     }
     FrameAnimation {
-        running: win.playing && !win.reading && !win.lite && win.mode === "listen"
+        running: win.playing && !win.reading && !win.lite && win.mode === "listen" && (!win.realTape || win.deckStarted)
         onTriggered: {
             win.hubAngle = (win.hubAngle + frameTime * 140) % 360;
             win.hubAngleL = (win.hubAngleL - frameTime * win.demoSpeed * 238 / win.packL) % 360;
@@ -500,6 +580,11 @@ Item {
         }
     }
     function endOfTrack() {
+        if (realTape) {
+            if (tracks[trackIdx] && tracks[trackIdx].letter !== "") { noteKey = "letter"; reading = true; return; }
+            advance();
+            return;
+        }
         var key = noteAfter[trackIdx];
         if (key !== undefined) { noteKey = key; reading = true; return; }
         advance();
@@ -511,6 +596,7 @@ Item {
             return;
         }
         trackIdx += 1; pos = 0;
+        if (playing) deckCue();
     }
     function continueAfterNote() { reading = false; advance(); }
     function demoNote(key) { if (mode !== "listen") openTape(tapeIdx); noteKey = key; reading = true; }
@@ -571,16 +657,30 @@ Item {
         { title: "Ly Cà Phê Thứ Hai", artist: "Gió Bấc", dur: 200, yt: true },
         { title: "Đường Về Nhà", artist: "Hạ Vy", dur: 270, yt: true }
     ]
-    readonly property var friends: {
-        var out = [];
-        if (win.realFriends && win.realFriends.length > 0) {
-            for (var i = 0; i < win.realFriends.length; i++) {
-                var f = win.realFriends[i];
-                var n = String(f.user_name || f.name || f.username || "").trim();
-                if (n && out.indexOf(n) < 0) out.push(n);
-            }
+    // [{ label, id }]: the name shown on the label; two friends with one name get their tag after it,
+    // so picking one never sends to the other
+    readonly property var friendEntries: {
+        var src = win.realFriends || [], seen = {}, out = [], i;
+        for (i = 0; i < src.length; i++) {
+            var n0 = String(src[i].user_name || src[i].name || src[i].username || "").trim();
+            if (n0) seen[n0] = (seen[n0] || 0) + 1;
+        }
+        for (i = 0; i < src.length; i++) {
+            var f = src[i];
+            var n = String(f.user_name || f.name || f.username || "").trim();
+            var id = String(f.user_id || f.id || "");
+            if (!n || !id) continue;
+            var tag = String(f.tag || f.username || id.slice(0, 4));
+            out.push({ label: seen[n] > 1 ? n + " (" + tag + ")" : n, id: id });
         }
         return out;
+    }
+    readonly property var friends: friendEntries.map(function(e) { return e.label; })
+    function friendLabelFor(obj) {
+        var id = String(obj ? (obj.user_id || obj.id || "") : "");
+        for (var i = 0; i < friendEntries.length; i++)
+            if (id !== "" && friendEntries[i].id === id) return friendEntries[i].label;
+        return String(obj ? (obj.user_name || obj.name || obj.username || "") : "");
     }
     readonly property int recMin: 5
     readonly property int recMax: 10
@@ -839,10 +939,67 @@ Item {
 
     Timer {
         interval: 50; repeat: true
-        running: win.playing && !win.reading && win.mode === "listen"
+        running: win.playing && !win.reading && win.mode === "listen" && (!win.realTape || win.deckStarted)
         onTriggered: {
+            if (win.realTape) {
+                win.pos = Math.min(win.tracks[win.trackIdx].dur - 0.05, win.pos + 0.05);
+                return;
+            }
             win.pos += 0.05 * win.demoSpeed;
             if (win.pos >= win.tracks[win.trackIdx].dur) win.endOfTrack();
+        }
+    }
+
+    // ---- the tape deck (backend/mixtape_deck.py): its own mpv, so the player bar keeps its song ----
+    property string deckToken: ""          // the clip asked for last; the deck echoes it back
+    property bool deckStarted: false       // that clip is audible (false while it loads)
+    property real deckAskedAt: 0
+    function deckCue() {
+        if (!realTape || mode !== "listen" || reading || finished) return;
+        var t = tracks[trackIdx];
+        if (!t) return;
+        deckToken = (curTape ? curTape.mixId : "tape") + ":" + trackIdx + ":" + Date.now();
+        deckStarted = false;
+        deckAskedAt = Date.now();
+        playRealAudio(t, t.clipStart + pos, t.clipEnd, pos > 0.5 ? 0.3 : 1.2, deckToken);
+    }
+    function stopDeck() {
+        if (deckToken === "" && !realTape) return;
+        deckToken = ""; deckStarted = false;
+        apiPost("/api/mixtapes/deck", { action: "stop" });
+    }
+    onPlayingChanged: {
+        if (!realTape || deckToken === "" || mode !== "listen") return;
+        if (!playing) apiPost("/api/mixtapes/deck", { action: "pause" });
+        else if (deckStarted) apiPost("/api/mixtapes/deck", { action: "resume" });
+        else deckCue();
+    }
+    Timer {
+        interval: 250; repeat: true
+        running: win.realTape && win.mode === "listen" && win.playing && !win.reading && win.deckToken !== ""
+        onTriggered: {
+            var asked = win.deckToken;
+            win.apiGet("/api/mixtapes/deck", function(st, res) {
+                if (asked !== win.deckToken || !win.playing || win.reading) return;
+                var d = st === 200 && res && res.deck ? res.deck : null;
+                var t = win.tracks[win.trackIdx];
+                if (!t) return;
+                var waited = Date.now() - win.deckAskedAt;
+                if (!d || d.token !== asked) {
+                    if (!win.deckStarted && waited > 30000) win.endOfTrack();   // never came: go on
+                    return;
+                }
+                if (!d.idle) {
+                    win.deckStarted = true;
+                    win.pos = Math.max(0, Math.min(t.dur - 0.05, d.pos - t.clipStart));
+                } else if (win.deckStarted) {
+                    win.deckStarted = false; win.deckToken = "";
+                    win.pos = t.dur;
+                    win.endOfTrack();
+                } else if (waited > 30000) {
+                    win.endOfTrack();
+                }
+            });
         }
     }
 
@@ -1319,7 +1476,7 @@ Item {
                 visible: shelf.count === 0
                 x: 44; y: 520; width: 282; height: 196
                 readonly property color lead: Qt.rgba(0.2, 0.15, 0.11, 0.78)
-                readonly property color leadSoft: Qt.rgba(0.2, 0.15, 0.11, 0.54)
+                readonly property color leadSoft: Qt.rgba(0.2, 0.15, 0.11, 0.7)
                 Column {
                     width: parent.width
                     spacing: 10
@@ -1334,13 +1491,13 @@ Item {
                             wrapMode: Text.WordWrap
                             lineHeight: 1.18
                             text: win.emptyMsgIdx === 0
-                                ? win.tr("Hả?! Thật hả? Không ai tặng bạn tôi mixtape, thật đáng thương",
+                                ? win.tr("Hả?! Thật hả? Chưa ai tặng bạn tôi cuộn băng nào, thật đáng thương",
                                          "Wait, really? Nobody gave my friend a mixtape? How tragic")
                                 : win.emptyMsgIdx === 1
                                     ? win.tr("Ở đây mốc meo rồi, ra chạm cỏ mà có bạn tặng quà đi chứ!",
                                              "It's getting dusty here—go touch some grass and make friends to gift you tapes!")
-                                    : win.tr("Này mới tải app hả? Nên chưa có bạn chứ gì? Vì vậy nên mời bạn tải app để gửi nhau mixtape đê!",
-                                             "Just installed the app? No friends yet, huh? Invite them over to swap mixtapes!")
+                                    : win.tr("Mới cài Nutsty hả? Rủ bạn bè cài luôn rồi gửi băng cho nhau nha!",
+                                             "New to Nutsty? Bring your friends along and swap tapes!")
                             font.family: win.handFont; font.pixelSize: 18
                             color: emptyQuoteMa.containsMouse ? Qt.rgba(0.14, 0.1, 0.08, 0.92) : emptyShelfNote.lead
                         }
@@ -1398,18 +1555,18 @@ Item {
                             id: emptyCtaRow
                             spacing: 6
                             Text {
-                                text: win.tr("hoặc tự thu trước một cuộn gửi đi", "or record one to send first")
-                                font.family: win.handFont; font.pixelSize: 15
-                                font.underline: emptyRecMa.containsMouse
-                                color: emptyRecMa.containsMouse ? emptyShelfNote.lead : emptyShelfNote.leadSoft
+                                text: win.tr("tự thu trước một cuộn gửi đi", "record one to send first")
+                                font.family: win.handFont; font.pixelSize: 21
+                                font.underline: emptyRecMa.containsMouse || recKitEntry.hot
+                                color: emptyRecMa.containsMouse || recKitEntry.hot ? Qt.rgba(0.14, 0.1, 0.08, 0.95) : emptyShelfNote.lead
                             }
                             Shape {
                                 width: 34; height: 14
                                 anchors.verticalCenter: parent.verticalCenter
                                 preferredRendererType: Shape.CurveRenderer
                                 ShapePath {
-                                    strokeColor: emptyRecMa.containsMouse ? emptyShelfNote.lead : emptyShelfNote.leadSoft
-                                    strokeWidth: 1.5; fillColor: "transparent"
+                                    strokeColor: emptyRecMa.containsMouse || recKitEntry.hot ? Qt.rgba(0.14, 0.1, 0.08, 0.95) : emptyShelfNote.lead
+                                    strokeWidth: 1.8; fillColor: "transparent"
                                     capStyle: ShapePath.RoundCap; joinStyle: ShapePath.RoundJoin
                                     startX: 1; startY: 8
                                     PathQuad { x: 31; y: 7; controlX: 16; controlY: 4 }
@@ -1425,6 +1582,9 @@ Item {
                             enabled: win.mode === "shelf"
                             hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                             onClicked: win.startRecord()
+                            Accessible.role: Accessible.Button
+                            Accessible.name: win.tr("Thu một cuộn băng tặng bạn", "Make a tape for a friend")
+                            Accessible.onPressAction: win.startRecord()
                         }
                     }
                 }
@@ -1435,7 +1595,7 @@ Item {
             Item {
                 id: recKitEntry
                 readonly property var rk: win.lay.wall.recKit
-                readonly property bool hot: recKitArea.containsMouse && win.mode === "shelf" && win.dragKind === "" && !win.boxOpen
+                readonly property bool hot: (recKitArea.containsMouse || win.kbdIdx === shelf.count) && win.mode === "shelf" && win.dragKind === "" && !win.boxOpen
                 visible: rk !== undefined
                 x: rk ? rk.rect[0] : 0
                 y: rk ? rk.rect[1] : 0
@@ -1496,6 +1656,9 @@ Item {
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
                     onClicked: win.startRecord()
+                    Accessible.role: Accessible.Button
+                    Accessible.name: win.tr("Thu một cuộn băng tặng bạn", "Make a tape for a friend")
+                    Accessible.onPressAction: win.startRecord()
                 }
             }
 
@@ -1948,6 +2111,9 @@ Item {
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
                 onClicked: win.backToShelf()
+                Accessible.role: Accessible.Button
+                Accessible.name: win.tr("Cất băng về kệ", "Put the tape back on the shelf")
+                Accessible.onPressAction: win.backToShelf()
             }
 
             // J-card mở phẳng: bạn gửi viết danh sách bài, mình đánh dấu bằng bút chì
@@ -2286,6 +2452,9 @@ Item {
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
                         onClicked: win.continueAfterNote()
+                        Accessible.role: Accessible.Button
+                        Accessible.name: win.tr("Gấp thư lại, nghe tiếp", "Fold the letter, keep listening")
+                        Accessible.onPressAction: win.continueAfterNote()
                     }
                 }
             }
@@ -2833,6 +3002,10 @@ Item {
                 hoverEnabled: true
                 cursorShape: win.recBlock === "" ? Qt.PointingHandCursor : Qt.ArrowCursor
                 onClicked: if (win.recBlock === "") win.sendRealMixtape()
+                Accessible.role: Accessible.Button
+                Accessible.name: win.recBlock === "" ? win.tr("Gấp hộp lại và gửi cho " + win.recToText, "Close the case and send it to " + win.recToText)
+                                                     : win.recBlock
+                Accessible.onPressAction: if (win.recBlock === "") win.sendRealMixtape()
             }
             Timer { id: recSendT; interval: win.lite ? 10 : 1700; onTriggered: win.recSent = "sent" }
             Column {
@@ -2844,14 +3017,16 @@ Item {
                 Text {
                     width: parent.width
                     wrapMode: Text.WordWrap
-                    text: win.recBlock === ""
+                    text: win.sendError !== "" ? win.sendError
+                        : win.recBlock === ""
                         ? win.tr("gấp hộp lại, gửi cho " + win.recToText + (win.recTo.length > 1 ? " (" + win.recTo.length + " bạn)" : ""),
                                  "close the case to send to " + win.recToText + (win.recTo.length > 1 ? " (" + win.recTo.length + " friends)" : ""))
                         : win.recBlock
                     font.family: win.handFont; font.pixelSize: win.recBlock === "" ? 20 : 17
                     font.underline: recDesk.sendHot
-                    color: win.recBlock === "" ? (recDesk.sendHot ? "#fff6e6" : Qt.rgba(0.95, 0.9, 0.82, 0.9))
-                                               : Qt.rgba(0.95, 0.9, 0.82, 0.62)
+                    color: win.sendError !== "" ? "#f0a48c"
+                         : win.recBlock === "" ? (recDesk.sendHot ? "#fff6e6" : Qt.rgba(0.95, 0.9, 0.82, 0.9))
+                                               : Qt.rgba(0.95, 0.9, 0.82, 0.8)
                 }
                 Text {
                     width: parent.width
@@ -2861,7 +3036,7 @@ Item {
                         ? win.tr("mỗi bạn có 7 ngày để mở, không mở thì băng quay về", "each friend has 7 days to open it, otherwise it comes back")
                         : win.tr("bạn ấy có 7 ngày để mở, không mở thì băng quay về", "they have 7 days to open it, otherwise it comes back")
                     font.family: win.handFont; font.pixelSize: 13
-                    color: Qt.rgba(0.95, 0.9, 0.82, 0.56)
+                    color: Qt.rgba(0.95, 0.9, 0.82, 0.72)
                 }
                 // dòng viết tay đổi/thêm người nhận nằm tách biệt bên dưới vùng gấp hộp
                 Item {
@@ -2901,12 +3076,15 @@ Item {
                 visible: win.recSent === ""
                 font.family: win.handFont; font.pixelSize: 17
                 font.underline: recBackArea.containsMouse
-                color: recBackArea.containsMouse ? "#fff6e6" : Qt.rgba(0.95, 0.9, 0.82, 0.62)
+                color: recBackArea.containsMouse ? "#fff6e6" : Qt.rgba(0.95, 0.9, 0.82, 0.8)
                 MouseArea {
                     id: recBackArea
                     anchors.fill: parent; anchors.margins: -8
                     hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                     onClicked: win.leaveRecord()
+                    Accessible.role: Accessible.Button
+                    Accessible.name: win.tr("Về kệ, làm tiếp sau", "Back to the shelf, finish later")
+                    Accessible.onPressAction: win.leaveRecord()
                 }
             }
             // gửi xong
@@ -4499,7 +4677,7 @@ function apiPost(path, payload, cb) {
     xhr.send(JSON.stringify(payload || {}));
 }
 
-function playRealAudio(trk, startSec, endSec, fadeSec) {
+function playRealAudio(trk, startSec, endSec, fadeSec, token) {
     if (!trk) return;
     var vid = trk.videoId || trk.id || "";
     var p = trk.path || "";
@@ -4511,7 +4689,8 @@ function playRealAudio(trk, startSec, endSec, fadeSec) {
         end: endSec || 0,
         fade: fadeSec !== undefined ? fadeSec : 1.5,
         title: trk.title || "",
-        artist: trk.artist || ""
+        artist: trk.artist || "",
+        token: token || ""
     });
 }
 
@@ -4623,17 +4802,17 @@ function saveDraftToBackend() {
 function sendRealMixtape() {
     if (win.sendingBusy || win.recBlock !== "") return;
     win.sendError = "";
-    var recIds = [];
+    var recIds = [], missing = [];
     for (var i = 0; i < win.recTo.length; i++) {
-        var nm = win.recTo[i];
-        for (var j = 0; j < win.realFriends.length; j++) {
-            var rf = win.realFriends[j];
-            var rname = rf.user_name || rf.name || rf.username || "";
-            if (rname === nm && (rf.user_id || rf.id)) {
-                recIds.push(String(rf.user_id || rf.id));
-                break;
-            }
-        }
+        var hit = "";
+        for (var j = 0; j < win.friendEntries.length; j++)
+            if (win.friendEntries[j].label === win.recTo[i]) { hit = win.friendEntries[j].id; break; }
+        if (hit) recIds.push(hit); else missing.push(win.recTo[i]);
+    }
+    if (missing.length > 0 || recIds.length === 0) {
+        win.sendError = win.tr("Không còn thấy " + missing.join(", ") + " trong danh sách bạn bè, chọn lại người nhận nhé",
+                               "Can't find " + missing.join(", ") + " among your friends anymore, pick who gets it again");
+        return;
     }
     var arr = [];
     for (var k = 0; k < recList.count; k++) {
@@ -4646,10 +4825,6 @@ function sendRealMixtape() {
         });
     }
     win.recSent = "sending";
-    if (recIds.length === 0) {
-        recSendT.restart();
-        return;
-    }
     win.sendingBusy = true;
     apiPost("/api/mixtapes/send", {
         recipient_ids: recIds,
@@ -4661,7 +4836,7 @@ function sendRealMixtape() {
             recSendT.restart();
         } else {
             win.recSent = "";
-            win.sendError = (res && res.error) ? String(res.error) : win.tr("Không gửi được băng, thử lại nhé", "Could not send tape, please retry");
+            win.sendError = win.tr("Chưa gửi được. Kiểm tra mạng rồi gấp hộp lại lần nữa nhé", "It didn't go through. Check your connection and close the case again");
         }
     });
 }
@@ -4669,7 +4844,7 @@ function sendRealMixtape() {
 function openForFriend(friendObj) {
     startRecord();
     if (friendObj) {
-        var nm = friendObj.user_name || friendObj.name || friendObj.username || "";
+        var nm = win.friendLabelFor(friendObj);
         if (nm !== "") {
             recMulti = false;
             recTo = [nm];
@@ -4681,8 +4856,7 @@ function refreshAll() {
     loadRealWallStats();
     refreshInboxFromBackend();
     if (win.realFriends && win.realFriends.length > 0 && win.recTo.length === 0) {
-        var f0 = win.realFriends[0];
-        var n0 = f0.user_name || f0.name || f0.username || "";
+        var n0 = win.friendEntries.length > 0 ? win.friendEntries[0].label : "";
         if (n0) win.recTo = [n0];
     }
     win.hasLoadedReal = true;
@@ -4714,9 +4888,11 @@ Timer {
         });
     }
 }
+onRecToChanged: win.sendError = ""
+onRecRevChanged: win.sendError = ""
 onRecQueryChanged: {
     if (recPanel === "picker") onlineSearchDebounce.restart();
 }
 onCanSeekChanged: win.seekLockChanged(win.mode === "listen" && !win.canSeek)
-onModeChanged: win.seekLockChanged(win.mode === "listen" && !win.canSeek)
+onModeChanged: { win.kbdIdx = -1; win.seekLockChanged(win.mode === "listen" && !win.canSeek); }
 }

@@ -66,6 +66,7 @@ Item {
 
     function close() {
         isOpen = false;
+        if (stageLoader.item) stageLoader.item.stopDeck();   // the tape stops when you leave the room
         pollTimer.stop();
         seekLockChanged(false);
         closeRequested();
@@ -149,7 +150,12 @@ Item {
         onTriggered: root.checkAssetsAndInit()
     }
 
-    Keys.onEscapePressed: root.close()
+    // the room answers its own keys first (arrows/Tab pick a tape, Enter opens it, Space pauses,
+    // Esc steps back to the shelf); Esc on the shelf leaves the room
+    Keys.onPressed: (e) => {
+        if (root.assetState === "ready" && stageLoader.item && stageLoader.item.handleKey(e.key)) { e.accepted = true; return; }
+        if (e.key === Qt.Key_Escape) { root.close(); e.accepted = true; }
+    }
 
     // Full-window container clipped concentrically to masterContainer.radius
     Item {
@@ -416,18 +422,19 @@ Item {
                     wrapMode: Text.WordWrap
                     text: {
                         if (root.assetState === "error")
-                            return root.assetError || I18n.tr("Kiểm tra lại kết nối mạng rồi thử lại nhé.", "Check your connection and try again.");
+                            return I18n.tr("Chưa tải được. Kiểm tra lại kết nối mạng rồi thử lại nhé.", "That didn't come through. Check your connection and try again.");
                         if (dlScene.busy) {
                             var pct = Math.round(root.assetProgress) + "%";
                             if (root.bytesTotal > 0 && root.assetState === "downloading") {
-                                var mbDone = (root.bytesDone / (1024 * 1024)).toFixed(1);
-                                var mbTot = (root.bytesTotal / (1024 * 1024)).toFixed(1);
+                                // megabytes as the copy above counts them (10^6), with the locale's decimal mark
+                                var mbDone = I18n.tr((root.bytesDone / 1e6).toFixed(1).replace(".", ","), (root.bytesDone / 1e6).toFixed(1));
+                                var mbTot = I18n.tr((root.bytesTotal / 1e6).toFixed(1).replace(".", ","), (root.bytesTotal / 1e6).toFixed(1));
                                 return pct + "   ·   " + mbDone + " / " + mbTot + " MB   ·   " + I18n.tr("chỉ tải một lần", "only this once");
                             }
                             return pct + "   ·   " + I18n.tr("chỉ tải một lần", "only this once");
                         }
-                        return I18n.tr("Ảnh của căn phòng tải riêng, chừng 9,6 MB, để bộ cài Nutsty luôn nhẹ.",
-                                       "The room's pictures come separately, about 9.6 MB, so Nutsty itself stays light.");
+                        return I18n.tr("Ảnh của căn phòng tải riêng, chừng 10 MB, để bộ cài Nutsty luôn nhẹ.",
+                                       "The room's pictures come separately, about 10 MB, so Nutsty itself stays light.");
                     }
                     font.family: Theme.fontFamily
                     font.pixelSize: 13
@@ -447,7 +454,7 @@ Item {
                             ? I18n.tr("dừng lại", "stop")
                             : (root.assetState === "error"
                                 ? I18n.tr("thử tải lại", "try again")
-                                : I18n.tr("tải về · 9,6 MB", "download · 9.6 MB"))
+                                : I18n.tr("tải về · chừng 10 MB", "download · about 10 MB"))
                         font.family: dlScene.handFace
                         font.pixelSize: 22
                         font.underline: actMa.containsMouse

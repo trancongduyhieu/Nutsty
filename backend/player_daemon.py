@@ -1540,50 +1540,63 @@ def execute_command(args):
             xf.kill_tail(TEMP_DIR, PROFILE_SUFFIX)
             execute_command(["play", args[1], args[2], args[3], args[4], args[5]])
 
-    elif action == "play_clip" and len(args) > 1:
-        ensure_mpv()
+    elif action == "tape_play" and len(args) > 1:
+        # The Mixtape room's deck (mixtape_deck.py): its own mpv, so a clip never poses as the song in
+        # the player bar. args: media start end fade title artist token
+        try:
+            import mixtape_deck as deck
+        except ImportError:
+            from . import mixtape_deck as deck
         target_file = args[1]
         clip_start = max(0.0, _float_arg(args, 2, 0.0))
         clip_end = max(0.0, _float_arg(args, 3, 0.0))
         fade_sec = max(0.0, min(5.0, _float_arg(args, 4, 1.5)))
         c_title = args[5] if len(args) > 5 else ""
         c_artist = args[6] if len(args) > 6 else ""
-        xf.kill_tail(TEMP_DIR, PROFILE_SUFFIX)
-        is_online = target_file.startswith("ytdl://") or "youtube.com" in target_file or "youtu.be" in target_file
-        target_vid = target_file.replace("ytdl://", "") if is_online else ""
-        stream_target = resolve_media_path(target_file, force_fresh=False)
+        token = args[7] if len(args) > 7 else ""
+        # the tape takes over the speakers: pause the main song (it stays where it was)
+        try:
+            s_main = pc.connect_mpv_socket(IPC_TYPE, IPC_TARGET, timeout=0.4)
+            s_main.close()
+            send_mpv_cmd(["set_property", "pause", True])
+        except Exception:
+            pass
+        url, ua, _, _ = _resolve_for_crossfade(target_file, c_title, c_artist)
+        if not url:
+            print(json.dumps({"success": False, "error": "unresolved"}))
+            return
+        fmt = YTDL_FORMAT_MAP.get(get_current_streaming_quality(), "774/141/251/140/bestaudio/best")
+        volume = 100.0
+        try:
+            v = xf.ipc_get(IPC_TYPE, IPC_TARGET, "volume")
+            if isinstance(v, (int, float)):
+                volume = float(v)
+        except Exception:
+            pass
+        if not deck.spawn(_mpv_stream_args(fmt, ua), volume=volume, suffix=PROFILE_SUFFIX):
+            print(json.dumps({"success": False, "error": "deck"}))
+            return
         opts = {}
         if clip_start > 0:
             opts["start"] = f"{clip_start:.2f}"
         if clip_end > clip_start:
             opts["end"] = f"{clip_end:.2f}"
         af_parts = []
-        if fade_sec > 0 and (clip_start > 0 or clip_end > clip_start):
+        if fade_sec > 0:
             af_parts.append(f"afade=t=in:st={clip_start:.2f}:d={fade_sec:.2f}")
             if clip_end > clip_start + fade_sec * 1.2:
                 af_parts.append(f"afade=t=out:st={max(clip_start, clip_end - fade_sec):.2f}:d={fade_sec:.2f}")
-        chain = current_af_chain()
         if af_parts:
-            clip_af = ",".join(af_parts)
-            opts["af"] = eq.combine_af(clip_af, chain) if chain else clip_af
-        elif chain:
-            opts["af"] = chain
-        res = xf.loadfile_with_options(IPC_TYPE, IPC_TARGET, stream_target, opts)
+            opts["af"] = ",".join(af_parts)
+        d_type, d_target = deck.target(PROFILE_SUFFIX)
+        deck.command(["set_property", "user-data/nutsty-token", token], suffix=PROFILE_SUFFIX)
+        res = xf.loadfile_with_options(d_type, d_target, url, opts)
         if res.get("error") != "success":
-            send_mpv_cmd(["loadfile", stream_target, "replace"])
+            deck.command(["loadfile", url, "replace"], suffix=PROFILE_SUFFIX)
             if clip_start > 0:
-                send_mpv_cmd(["seek", clip_start, "absolute"])
-        send_mpv_cmd(["set_property", "loop-file", "no"])
-        send_mpv_cmd(["set_property", "pause", False])
-        if c_title:
-            send_mpv_cmd(["set_property", "force-media-title", f"{c_title} - {c_artist}".strip(" -")])
-        try:
-            with open(PLAYBACK_STATE_FILE, "w", encoding="utf-8") as f:
-                json.dump({"state": "playing", "path": target_file, "target_vid": target_vid,
-                           "timestamp": time.time(), "clip_start": clip_start, "clip_end": clip_end}, f)
-        except Exception:
-            pass
-        print(f"Playing clip: {target_file} [{clip_start:.1f}s - {clip_end:.1f}s]")
+                deck.command(["seek", clip_start, "absolute"], suffix=PROFILE_SUFFIX)
+        deck.command(["set_property", "pause", False], suffix=PROFILE_SUFFIX)
+        print(json.dumps({"success": True, "token": token}))
 
     elif action == "media_duration" and len(args) > 1:
         # Length of an upcoming track, so the player can show it the moment a blend switches to it

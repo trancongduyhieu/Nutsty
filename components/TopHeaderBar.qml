@@ -877,10 +877,12 @@ Rectangle {
     // The Mixtape slot. The center notch is the tape deck's slot: rest the pointer on its lower edge
     // and a real cassette (the Blender render from the Mixtape room) slides down out of it, label
     // facing you, its lower half showing; click it to open the shelf, or pull it the rest of the way
-    // out. Nothing shows at rest. The tape comes out by itself once: on a launch before the shelf
-    // has ever been opened, and when a friend's tape arrives (that very tape, when the room's
-    // pictures are downloaded; the bundled Nutsty blank before). A waiting tape then stays with its
-    // edge just showing until the shelf is opened. It goes back in whenever the notch opens.
+    // out. At rest the tape's foot just shows under the slot, like a deck with a tape loaded. The
+    // tape comes out by itself once: on a launch before the shelf has ever been opened, and when a
+    // friend's tape arrives (that very tape, when the room's pictures are downloaded; the bundled
+    // Nutsty blank before); if the notch is busy then, it waits until the notch is free. A waiting
+    // tape stays further out, its sender written beside it, until the shelf is opened. It goes back
+    // in whenever the notch opens.
     Item {
         id: mixtapeLip
         readonly property bool hasGift: headerRoot.mixtapeNewCount > 0
@@ -897,14 +899,15 @@ Rectangle {
         readonly property real artW: 96
         readonly property real artH: Math.round(582 * artW / 983)
         // how much of the shell shows below the notch: the head, the label foot and both reels on
-        // hover, a sliver while a tape waits, nothing otherwise
+        // hover, the foot and its colour band while a tape waits, a sliver of the foot otherwise
         readonly property real outFull: 40
-        readonly property real outPeek: 9
+        readonly property real outPeek: 16
+        readonly property real outRest: 4
         // the slant: steeper as it comes out, a little more while being pulled
         readonly property real tilt: -6 - 3 * Math.min(1, out / outFull) - Math.min(4, pull * 0.12)
         readonly property real target: !wanted ? 0
             : (hot || ejecting) ? outFull
-            : hasGift ? outPeek : 0
+            : hasGift ? outPeek : outRest
         // a spring, not a fixed tween: it keeps its speed when a quick hover turns it round
         // (a restarted OutBack first steps backwards, so in-out hovers stalled)
         property real springOut: target
@@ -1027,7 +1030,9 @@ Rectangle {
             y: 4 + t * 6
             rotation: -4
             transformOrigin: Item.Left
-            opacity: headerRoot.liteMode ? (mixtapeLip.out >= mixtapeLip.outFull - 1 ? 1 : 0) : t
+            // a waiting gift keeps its sender written beside it; otherwise the note comes with the hover
+            readonly property bool giftShown: mixtapeLip.hasGift && mixtapeLip.wanted && mixtapeLip.out >= mixtapeLip.outPeek - 1
+            opacity: giftShown ? 1 : headerRoot.liteMode ? (mixtapeLip.out >= mixtapeLip.outFull - 1 ? 1 : 0) : t
             visible: opacity > 0.01
             text: {
                 var n = headerRoot.mixtapeNewCount;
@@ -1064,7 +1069,13 @@ Rectangle {
             interval: 1400
             onTriggered: { mixtapeLip.ejecting = true; ejectHold.restart(); }
         }
-        function eject() { if (wanted) ejectDelay.restart(); }
+        // asked while the notch is busy (open, searching, morphing): keep it until the notch is free
+        property bool ejectPending: false
+        function eject() {
+            if (wanted) { ejectPending = false; ejectDelay.restart(); }
+            else ejectPending = true;
+        }
+        onWantedChanged: if (wanted && ejectPending) eject()
         Connections {
             target: headerRoot
             function onMixtapeFirstRunChanged() { if (headerRoot.mixtapeFirstRun) mixtapeLip.eject(); }
