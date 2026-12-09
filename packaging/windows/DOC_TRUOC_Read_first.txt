@@ -1,0 +1,23 @@
+﻿Nutsty cho Windows (bản portable)
+=================================
+
+1. Giải nén TOÀN BỘ file zip trước khi chạy (chuột phải > Giải nén tất cả / Extract All).
+   Đừng mở Nutsty.exe ngay bên trong file zip: Windows chỉ chép riêng Nutsty.exe ra thư mục tạm,
+   nên sẽ báo lỗi không tìm thấy tệp trong thư mục "_internal".
+2. Giữ Nutsty.exe và thư mục "_internal" ở CHUNG một thư mục. Đừng kéo riêng Nutsty.exe ra Desktop;
+   muốn có biểu tượng ở Desktop thì chuột phải Nutsty.exe > Gửi tới > Màn hình nền (tạo lối tắt).
+3. Lên bản mới bằng file zip: giải nén đè lên đúng thư mục cũ, hoặc dùng nút Cập nhật trong ứng dụng.
+   Nếu đã giải nén sang thư mục khác rồi xóa thư mục cũ, hãy mở Nutsty.exe mới một lần:
+   Nutsty tự sửa lối tắt "Nutsty" trong Start Menu và trên Desktop.
+
+Nutsty for Windows (portable)
+=============================
+
+1. Extract the WHOLE zip before running it (right click > Extract All).
+   Do not open Nutsty.exe from inside the zip: Windows copies only Nutsty.exe to a temp folder,
+   and it then reports a missing file in the "_internal" folder.
+2. Keep Nutsty.exe and the "_internal" folder together. Do not drag Nutsty.exe alone to the Desktop;
+   for a Desktop icon, right click Nutsty.exe > Send to > Desktop (create shortcut).
+3. To move to a new version from a zip, extract it over the old folder, or use Update inside the app.
+   If you extracted it somewhere else and deleted the old folder, open the new Nutsty.exe once:
+   Nutsty repairs the "Nutsty" shortcut in the Start Menu and on the Desktop.

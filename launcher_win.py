@@ -2075,6 +2075,20 @@ def _apply_autostart_default(config_dir: str, reg=None):
         _set_launch_at_login(True, reg)
 
 
+def _heal_shortcuts_in_background():
+    """Start Menu / Desktop "Nutsty.lnk" follow this exe after the folder moved (portable zip
+    unzipped somewhere new, old folder deleted). PowerShell takes about a second: off the UI thread."""
+    def work():
+        try:
+            from win_shortcuts import heal_shortcuts
+            fixed = heal_shortcuts(sys.executable, pc.get_config_dir())
+            if fixed:
+                sys.stderr.write("shortcuts: " + "; ".join(fixed) + "\n")
+        except Exception as e:
+            sys.stderr.write(f"shortcut repair skipped: {e}\n")
+    threading.Thread(target=work, name="nutsty-shortcuts", daemon=True).start()
+
+
 def _main_window_geometry(ax: int, ay: int, aw: int, ah: int, implicit_w: int = 1280, implicit_h: int = 820):
     """Where compat FloatingWindow puts the main window inside a work area (x, y, w, h)."""
     w = min(implicit_w, max(760, aw - 16))
@@ -2473,6 +2487,7 @@ def main():
 
     if pc.IS_WINDOWS and getattr(sys, "frozen", False) and not os.environ.get("NUTSTY_PROFILE"):
         QTimer.singleShot(3000, lambda: _apply_autostart_default(pc.get_config_dir()))
+        QTimer.singleShot(3500, _heal_shortcuts_in_background)
     QTimer.singleShot(50, _init_all_windows)
     QTimer.singleShot(250, _init_all_windows)
     QTimer.singleShot(750, _init_all_windows)

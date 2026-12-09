@@ -121,6 +121,7 @@ jobs:
           python scripts/test_playlist_store.py
           python scripts/test_update_delta.py
           python scripts/test_updater_windows.py
+          python scripts/test_win_shortcuts.py
 
       - name: Download Standalone Windows Binaries (yt-dlp and mpv)
         shell: pwsh
@@ -151,6 +152,8 @@ jobs:
           if (Test-Path "start.bat") { Copy-Item "start.bat" -Destination "dist\Nutsty\" }
           if (Test-Path "Nutsty_SafeMode_OpenGL.bat") { Copy-Item "Nutsty_SafeMode_OpenGL.bat" -Destination "dist\Nutsty\" }
           if (Test-Path "run_debug.bat") { Copy-Item "run_debug.bat" -Destination "dist\Nutsty\" }
+          # Running Nutsty.exe from inside the zip, or without _internal next to it, fails before Python starts
+          Copy-Item "packaging\windows\DOC_TRUOC_Read_first.txt" -Destination "dist\Nutsty\"
           # Everything else (bin, assets, components, backend, compat, shell.qml, VERSION, CHANGELOG.md)
           # is inside _internal, which is where the frozen launcher reads it from (resolve_app_root)
 
