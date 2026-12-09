@@ -21,6 +21,18 @@ Item {
     // room shown at 1x on a plain monitor only needs a quarter of that (memory and decode time)
     property real texScale: 2
     // the wall behind the shelf has decoded (images decode off the UI thread): the host fades the room in
+    // pictures still decoding among the ones that would show (walks the room's tree)
+    function loadingImages() {
+        var n = 0;
+        function walk(it) {
+            if (!it || !it.visible || it.opacity === 0) return;
+            if (it.status === Image.Loading && it.source !== undefined && it.fillMode !== undefined) n++;
+            var c = it.children;
+            for (var i = 0; i < c.length; i++) walk(c[i]);
+        }
+        walk(win);
+        return n;
+    }
     readonly property bool firstPaintReady: wallBgImg.status === Image.Ready || wallBgImg.status === Image.Error
     // the host shows the room past the stage's left and right edges (wide plates), so things that
     // reach out of the 1000 px frame (the pen, the note pad, ...) carry on instead of being cut;
@@ -549,7 +561,35 @@ Item {
         : (locale === "vi" ? notesVi : notesEn)[noteKey]
     readonly property bool showPinned: mode === "listen" && playing && !reading && trackIdx === pinned.track && pos >= pinned.at && pos < pinned.at + 7
 
+    // a song's length in seconds, whatever shape it comes in: the library keeps "4:18" in duration
+    // (Number() of that is NaN, which made every song "not enough tape left") next to duration_sec/_ms
+    // a small copy of a cover: the catalog hands out 1200 px pictures for a 34 px stamp
+    function thumbUrl(u) {
+        u = String(u || "");
+        if (u === "") return "";
+        if (u.indexOf("googleusercontent.com") >= 0 || u.indexOf("ggpht.com") >= 0)
+            return u.replace(/=w\d+-h\d+[^&?#]*$/, "=w120-h120-l90-rj").replace(/=s\d+[^&?#]*$/, "=s120");
+        return u;
+    }
+    // the same song whichever list it came from: its video, else its title and artist
+    function songKey(s) { return s ? String(s.videoId || (s.title + "|" + s.artist)).toLowerCase() : ""; }
+    function trackSeconds(t) {
+        if (!t) return 210;
+        var c = [t.duration_sec, t.durationSeconds, t.duration_ms !== undefined ? Number(t.duration_ms) / 1000 : undefined, t.duration, t.dur, t.length];
+        for (var i = 0; i < c.length; i++) {
+            var v = c[i];
+            if (v === undefined || v === null || v === "") continue;
+            var n;
+            if (typeof v === "string" && v.indexOf(":") >= 0) {
+                var parts = v.split(":"); n = 0;
+                for (var j = 0; j < parts.length; j++) n = n * 60 + Number(parts[j]);
+            } else n = Number(v);
+            if (isFinite(n) && n > 0) return Math.max(15, Math.round(n));
+        }
+        return 210;
+    }
     function fmt(s) {
+        if (!isFinite(s)) return "–:––";
         s = Math.max(0, Math.floor(s));
         var m = Math.floor(s / 60), r = s % 60;
         return m + ":" + (r < 10 ? "0" : "") + r;
@@ -635,10 +675,11 @@ Item {
                 out.push({
                     title: tt,
                     artist: ar || win.tr("Nghệ sĩ", "Artist"),
-                    dur: Math.max(15, Math.round(Number(t.duration || t.dur || 210))),
+                    dur: win.trackSeconds(t),
                     yt: vid !== "",
                     videoId: vid,
-                    path: String(t.path || (vid ? ("ytdl://" + vid) : ""))
+                    path: String(t.path || (vid ? ("ytdl://" + vid) : "")),
+                    cover: win.thumbUrl(t.cover || t.image || t.artUrl || t.thumbnail || "")
                 });
             }
         }
@@ -758,7 +799,10 @@ Item {
     }
     function recHas(lib) {
         recRev;
-        for (var i = 0; i < recList.count; i++) if (recList.get(i).lib === lib) return true;
+        // by the song itself, not its row: the rows change as search results come and go
+        var k = songKey(liveLib[lib]);
+        if (k === "") return false;
+        for (var i = 0; i < recList.count; i++) if (songKey(recList.get(i)) === k) return true;
         return false;
     }
     readonly property int recUnmatched: {
@@ -3462,9 +3506,11 @@ Item {
                     visible: x < 1000
                     readonly property var rows: {
                         var q = win.recQuery.trim().toLowerCase(), out = [];
+                        // YouTube Music answers come first and stay even when their spelling differs
+                        // from what was typed ("see tinh" finds "See Tình"); the library is filtered by text
                         for (var i = 0; i < win.liveLib.length; i++) {
                             var s = win.liveLib[i];
-                            if (q === "" || (s.title + " " + s.artist).toLowerCase().indexOf(q) >= 0) out.push(i);
+                            if (s.online || q === "" || (s.title + " " + s.artist).toLowerCase().indexOf(q) >= 0) out.push(i);
                         }
                         return out;
                     }
@@ -3515,6 +3561,14 @@ Item {
                                 color: Qt.rgba(0.2, 0.15, 0.11, 0.4)
                             }
                             Rectangle { y: parent.height - 2; width: parent.width; height: 1; color: Qt.rgba(0.2, 0.15, 0.11, 0.3) }
+                            // asking YouTube Music: a pencil note at the end of the line
+                            Text {
+                                anchors.right: parent.right; y: 4
+                                visible: win.isSearchingOnline
+                                text: win.tr("đang tra YouTube Music…", "asking YouTube Music…")
+                                font.family: win.handFont; font.pixelSize: 12
+                                color: Qt.rgba(0.2, 0.15, 0.11, 0.5)
+                            }
                         }
                         Flickable {
                             id: pickList
@@ -3545,15 +3599,60 @@ Item {
                                                 PathLine { x: 14; y: 0 }
                                             }
                                         }
+                                        // the cover as a tiny print: white paper edge, a slight tilt, a soft
+                                        // shadow, faded a touch so it sits in the pencil-and-paper sheet
+                                        Item {
+                                            id: stamp
+                                            x: 36; y: 5; width: 34; height: 34
+                                            rotation: (modelData % 5 - 2) * 1.1
+                                            opacity: parent.fits ? 1 : 0.45
+                                            Rectangle { x: 1.5; y: 2; width: parent.width; height: parent.height; color: Qt.rgba(0.2, 0.13, 0.07, 0.22); radius: 1 }
+                                            Rectangle {
+                                                anchors.fill: parent
+                                                color: "#f7f1e6"; radius: 1
+                                                border.width: 1; border.color: Qt.rgba(0.2, 0.15, 0.11, 0.12)
+                                                Rectangle {
+                                                    anchors.fill: parent; anchors.margins: 3
+                                                    color: "#d9ccb6"
+                                                    // no picture yet, or none at all: the song's first letter in pencil
+                                                    Text {
+                                                        anchors.centerIn: parent
+                                                        visible: coverImg.status !== Image.Ready
+                                                        text: String(s.title || "").charAt(0).toUpperCase()
+                                                        font.family: win.handFont; font.pixelSize: 15
+                                                        color: Qt.rgba(0.2, 0.15, 0.11, 0.55)
+                                                    }
+                                                    Image {
+                                                        id: coverImg
+                                                        anchors.fill: parent
+                                                        source: s.cover || ""
+                                                        sourceSize.width: Math.ceil(28 * win.texScale)
+                                                        fillMode: Image.PreserveAspectCrop
+                                                        asynchronous: true; cache: true
+                                                        smooth: true; mipmap: true
+                                                        visible: false
+                                                    }
+                                                    MultiEffect {
+                                                        anchors.fill: coverImg
+                                                        source: coverImg
+                                                        visible: coverImg.status === Image.Ready
+                                                        saturation: -0.22
+                                                        brightness: 0.03
+                                                        colorization: 0.12
+                                                        colorizationColor: "#c9a26b"
+                                                    }
+                                                }
+                                            }
+                                        }
                                         Text {
-                                            x: 38; y: 4; width: parent.width - 100
+                                            x: 80; y: 4; width: parent.width - 140
                                             elide: Text.ElideRight
                                             text: s.title
                                             font.family: win.handFont; font.pixelSize: 17
                                             color: parent.fits ? win.ink : Qt.rgba(0.2, 0.15, 0.11, 0.35)
                                         }
                                         Text {
-                                            x: 38; y: 25; width: parent.width - 100
+                                            x: 80; y: 25; width: parent.width - 140
                                             elide: Text.ElideRight
                                             text: !s.yt ? s.artist + win.tr(" · chưa có bản online", " · no online version")
                                                  : parent.has ? s.artist + win.tr(" · đã có trên băng", " · on the tape")
@@ -4919,15 +5018,20 @@ Timer {
         win.isSearchingOnline = true;
         win.apiGet("/api/source_search?q=" + encodeURIComponent(q), function(st, res) {
             win.isSearchingOnline = false;
-            if (st === 200 && res && Array.isArray(res.results)) {
-                win.onlineSearchResults = res.results.slice(0, 12).map(function(r) {
+            // /api/source_search answers { songs: [...] }; older builds used results
+            var found = res ? (Array.isArray(res.songs) ? res.songs : (Array.isArray(res.results) ? res.results : null)) : null;
+            if (st === 200 && found) {
+                win.onlineSearchResults = found.filter(function(r) { return r && (r.videoId || r.path); }).slice(0, 12).map(function(r) {
+                    var vid = String(r.videoId || "");
                     return {
                         title: r.title || r.name || "",
                         artist: r.artist || r.author || "",
-                        dur: Math.max(15, Math.round(Number(r.duration || r.dur || 210))),
+                        dur: win.trackSeconds(r),
                         yt: true,
-                        videoId: r.videoId || r.id || "",
-                        path: r.path || (r.videoId ? ("ytdl://" + r.videoId) : "")
+                        online: true,
+                        videoId: vid,
+                        path: r.path || (vid ? ("ytdl://" + vid) : ""),
+                        cover: win.thumbUrl(r.image || r.thumbnail || r.cover || "")
                     };
                 });
             } else {

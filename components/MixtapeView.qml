@@ -47,6 +47,11 @@ Item {
     signal inboxChanged(int newCount, string leadColor)
     signal seekLockChanged(bool locked)
 
+    // the room's lights: off while the view is away, switched on a beat after it opens
+    property bool lit: false
+    Timer { id: lightsOn; interval: root.liteMode ? 0 : 140; onTriggered: root.lit = root.isOpen }
+    onIsOpenChanged: if (isOpen) lightsOn.restart(); else { lightsOn.stop(); lit = false }
+
     function openShelf() {
         pendingFriend = null;
         pendingRecordMode = false;
@@ -335,9 +340,11 @@ Item {
                 clip: true
                 // the room is built and its pictures decode off the UI thread (opening it used to freeze
                 // the window ~1 s): it fades in once its wall is ready instead of popping in piece by piece
-                opacity: stageLoader.item && stageLoader.item.firstPaintReady ? 1 : 0
-                onOpacityChanged: if (opacity === 0 || opacity === 1) root.perf("room opacity " + opacity)
-                Behavior on opacity { enabled: !root.liteMode; NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
+                // the lights come on every time the room is entered, not only the first: a room kept
+                // built from the last visit would otherwise just be there the moment the view shows
+                opacity: root.lit && stageLoader.item && stageLoader.item.firstPaintReady ? 1 : 0
+                onOpacityChanged: if (root.perfT0 > 0 && (opacity === 0 || opacity === 1)) root.perf("room opacity " + opacity + (opacity === 1 && stageLoader.item ? ", still loading " + stageLoader.item.loadingImages() : ""))
+                Behavior on opacity { enabled: !root.liteMode; NumberAnimation { duration: 480; easing.type: Easing.InOutSine } }
             Loader {
                 id: stageLoader
                 asynchronous: true
