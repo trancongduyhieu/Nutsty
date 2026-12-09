@@ -17,6 +17,8 @@ Item {
     // the host (MixtapeView) can draw film grain and the vignette over the whole window itself,
     // so they do not stop at the stage's 1000 px edge when the room is shown wider than the stage
     property bool ownEdges: true
+    // the wall behind the shelf has decoded (images decode off the UI thread): the host fades the room in
+    readonly property bool firstPaintReady: wallBgImg.status === Image.Ready || wallBgImg.status === Image.Error
     // the host shows the room past the stage's left and right edges (wide plates), so things that
     // reach out of the 1000 px frame (the pen, the note pad, ...) carry on instead of being cut;
     // the host still clips top and bottom
@@ -1021,7 +1023,7 @@ Item {
             width: 1000; height: 780
 
             // tường và kệ trống trơn; mọi thứ khác ghép lên theo dữ liệu
-            Image { anchors.fill: parent; source: win.asset("render/wall_bg.png"); smooth: true; mipmap: true }
+            Image { id: wallBgImg; asynchronous: true; anchors.fill: parent; source: win.asset("render/wall_bg.png"); smooth: true; mipmap: true }
 
             // bìa nhạc nằm dưới lỗ khoét của mảnh giấy tương ứng
             Repeater {
@@ -1030,7 +1032,7 @@ Item {
                     { k: "top1", g: "top1", src: win.topSongs.length > 1 ? win.topSongs[1].cover : "" },
                     { k: "top2", g: "top2", src: win.topSongs.length > 2 ? win.topSongs[2].cover : "" },
                     { k: "album", g: "album", src: win.favAlbum ? win.favAlbum.cover : "" },
-                    { k: "artist", g: "artist", src: "artist.png" },
+                    { k: "artist", g: "artist", src: win.favArtist ? (win.favArtist.cover !== undefined ? win.favArtist.cover : "artist.png") : "" },
                     { k: "new0", g: "new0", src: win.newFinds.length > 0 ? win.newFinds[0].cover : "" },
                     { k: "new1", g: "new1", src: win.newFinds.length > 1 ? win.newFinds[1].cover : "" }
                 ]
@@ -1040,7 +1042,7 @@ Item {
                     x: q.cx - q.w / 2 - 2; y: q.cy - q.h / 2 - 2
                     width: q.w + 4; height: q.h + 4
                     rotation: q.rot
-                    source: visible ? modelData.src : ""
+                    source: visible ? win.asset(modelData.src) : ""
                     fillMode: Image.PreserveAspectCrop
                     smooth: true; mipmap: true
                 }
@@ -1086,7 +1088,7 @@ Item {
                     readonly property real ft: tip * win.tipFrames
                     readonly property int f0: Math.floor(ft)
                     readonly property int f1: Math.min(win.tipFrames, f0 + 1)
-                    function frame(f) { return "render/soft/slot" + index + "_" + (moved ? "a" + model.art : tag) + (f > 0 ? "_t" + f : "") + ".png"; }
+                    function frame(f) { return win.asset("render/soft/slot" + index + "_" + (moved ? "a" + model.art : tag) + (f > 0 ? "_t" + f : "") + ".png"); }
                     visible: changed || gone || tip > 0
                     clip: true
                     x: c.slot[0]; y: c.slot[1]; height: c.slot[3]
@@ -1094,7 +1096,7 @@ Item {
                     width: index < shelf.count - 1 ? c.slot[2] : c.cut[0] + c.cut[2] + 1 - c.slot[0]
                     Image {
                         width: slotItem.c.slot[2]; height: slotItem.c.slot[3]
-                        source: slotItem.visible ? (slotItem.gone ? "render/soft/slot" + index + "_empty.png" : slotItem.frame(slotItem.f0)) : ""
+                        source: slotItem.visible ? (slotItem.gone ? win.asset("render/soft/slot" + index + "_empty.png") : slotItem.frame(slotItem.f0)) : ""
                         smooth: true
                     }
                     Image {
@@ -1165,7 +1167,7 @@ Item {
                     Image {
                         x: sl.c.slot[0] + sl.off; y: sl.c.slot[1]
                         width: sl.c.slot[2]; height: sl.c.slot[3]
-                        source: sl.visible ? "render/soft/shadow" + Math.max(0, index) + ".png" : ""
+                        source: sl.visible ? win.asset("render/soft/shadow" + Math.max(0, index) + ".png") : ""
                         smooth: true
                     }
                     CaseCut {
@@ -1234,7 +1236,7 @@ Item {
                     Image {
                         x: slipItem.s.rect[0] + slipItem.dx; y: slipItem.s.rect[1]
                         width: slipItem.s.rect[2]; height: slipItem.s.rect[3]
-                        source: slipItem.visible ? "render/slip.png" : ""
+                        source: slipItem.visible ? win.asset("render/slip.png") : ""
                         smooth: true
                     }
                     Column {
@@ -1269,9 +1271,9 @@ Item {
 
             // ---- chữ viết tay trên giấy dán (chỉ khi mảng đó có dữ liệu) ----
             WallText { k: "capTop"; visible: win.groupOn("capTop"); size: 15; text: win.tr("nghe nhiều nhất tháng này", "most played this month") }
-            WallText { k: "capAlbum"; visible: win.groupOn("album"); size: 15; text: win.tr("album nghe trọn nhiều nhất", "most finished album") }
+            WallText { k: "capAlbum"; visible: win.groupOn("album"); size: 15; text: win.tr("album nghe nhiều nhất", "album on repeat") }
             WallText { k: "capArtist"; visible: win.groupOn("artist"); size: 15; text: win.tr("nghệ sĩ của bạn", "your artist") }
-            WallText { k: "capNew"; visible: win.groupOn("capNew"); size: 15; text: win.tr("mới tìm ra tuần này", "new finds this week") }
+            WallText { k: "capNew"; visible: win.groupOn("capNew"); size: 15; text: win.tr("mới nghe gần đây", "played lately") }
             WallText { k: "capShelf"; size: 14; text: win.tr("kệ băng của " + (win.userName || "bạn"), (win.userName || "Your") + "'s tape shelf") }
             Repeater {
                 model: win.topSongs.length
@@ -1611,7 +1613,7 @@ Item {
                     Behavior on y { enabled: !win.lite; NumberAnimation { duration: 220; easing.type: Easing.OutQuint } }
                     Behavior on scale { enabled: !win.lite; NumberAnimation { duration: 220; easing.type: Easing.OutQuint } }
 
-                    Image {
+                    Image { asynchronous: true;
                         anchors.fill: parent
                         source: win.asset("render/wall_rec.png")
                         smooth: true; mipmap: true
@@ -1682,20 +1684,20 @@ Item {
                 readonly property real rise: ramp(t, 0.3, 0.55)      // thẻ trồi khỏi miệng hộp
                 readonly property real fly: ramp(t, 0.55, 1)         // thẻ bay ra giữa màn, xung quanh tối lại
                 readonly property real midX: sh.lid[0] + sh.lid[2] / 2
-                visible: win.boxTapes.length > 0 || win.dragKind === "shelf"
+                visible: true
                 anchors.fill: parent
 
                 // thân hộp: ảnh lúc đóng có sẵn bóng nắp; nhấc nắp thì hoà sang ảnh lòng hộp không nắp
                 Image {
                     x: shoeBox.sh.body[0]; y: shoeBox.sh.body[1]
                     width: shoeBox.sh.body[2]; height: shoeBox.sh.body[3]
-                    source: shoeBox.visible ? "render/shoe_body.png" : ""
+                    source: win.asset("render/shoe_body.png")
                     smooth: true; mipmap: true
                 }
                 Image {
                     x: shoeBox.sh.body[0]; y: shoeBox.sh.body[1]
                     width: shoeBox.sh.body[2]; height: shoeBox.sh.body[3]
-                    source: shoeBox.visible ? "render/shoe_closed.png" : ""
+                    source: win.asset("render/shoe_closed.png")
                     smooth: true; mipmap: true
                     opacity: 1 - Math.max(shoeBox.lift, 0.35 * shoeBox.peek)
                 }
@@ -1713,7 +1715,8 @@ Item {
                     }
                     Text {
                         width: parent.width; horizontalAlignment: Text.AlignHCenter
-                        text: win.tr(win.boxTapes.length + " cuộn", win.boxTapes.length + (win.boxTapes.length === 1 ? " tape" : " tapes"))
+                        text: win.boxTapes.length === 0 ? win.tr("còn trống", "empty for now")
+                            : win.tr(win.boxTapes.length + " cuộn", win.boxTapes.length + (win.boxTapes.length === 1 ? " tape" : " tapes"))
                         font.family: win.handFont; font.pixelSize: 12; color: win.inkSoft
                     }
                 }
@@ -1726,7 +1729,7 @@ Item {
                     z: shoeBox.back > 0.5 ? -1 : 0
                     rotation: 4 * shoeBox.back
                     scale: 1 - 0.07 * shoeBox.back
-                    source: shoeBox.visible ? "render/shoe_lid.png" : ""
+                    source: win.asset("render/shoe_lid.png")
                     smooth: true; mipmap: true
                     // nắp rời thân thì có bóng mềm đổ xuống, càng nhấc cao càng nhạt và loang
                     layer.enabled: !win.lite && (shoeBox.peek > 0 || shoeBox.lift > 0)
@@ -1783,7 +1786,7 @@ Item {
                         }
                     }
 
-                    Image {
+                    Image { asynchronous: true;
                         source: win.asset("render/mascot_seat_shadow.png")
                         x: 46 * mascot.k; y: 515 * mascot.k
                         width: 328 * mascot.k; height: 40 * mascot.k
@@ -1803,7 +1806,7 @@ Item {
                                 { side: "l", box: [70, 538, 191, 908], pivot: [79.5, 18], off: 0 },
                                 { side: "r", box: [191, 538, 360, 913], pivot: [70, 18], off: Math.PI }
                             ]
-                            Image {
+                            Image { asynchronous: true;
                                 readonly property real kick: mascot.kick(modelData.side) * (1 + 0.8 * shoeBox.lift)
                                 source: win.asset("render/mascot_leg_" + modelData.side + ".png")
                                 x: modelData.box[0] * mascot.k; y: modelData.box[1] * mascot.k
@@ -1832,12 +1835,12 @@ Item {
                                 Rotation { origin.x: 210 * mascot.k; origin.y: 540 * mascot.k; angle: mascot.lean },
                                 Translate { y: -mascot.bob }
                             ]
-                            Image {
+                            Image { asynchronous: true;
                                 anchors.fill: parent
                                 source: win.asset("render/mascot_body.png")
                                 smooth: true; mipmap: true
                             }
-                        Image {
+                        Image { asynchronous: true;
                             id: mascotLids
                             source: win.asset("render/mascot_face_closed.png")
                             x: 130 * mascot.k; y: 106 * mascot.k
@@ -1937,7 +1940,7 @@ Item {
                         ScriptAction { script: hopper.tryUp() }
                     }
 
-                    Image {
+                    Image { asynchronous: true;
                         readonly property real h: 180      // cỡ đầu khớp dáng ngồi và dáng đứng
                         readonly property real p: hopper.hopP
                         visible: opacity > 0
@@ -1965,7 +1968,7 @@ Item {
                         readonly property real k: hopper.standH / 600
                         transform: Scale { origin.x: stander.width / 2; origin.y: stander.height
                             yScale: 1 - 0.08 * hopper.squash + mascot.breathe; xScale: 1 + 0.05 * hopper.squash }
-                        Image {
+                        Image { asynchronous: true;
                             // bóng dưới chân trên mặt kệ
                             source: win.asset("render/mascot_seat_shadow.png")
                             x: -6; y: parent.height - 9
@@ -1976,9 +1979,9 @@ Item {
                             anchors.fill: parent
                             layer.enabled: !win.lite && stander.visible
                             layer.effect: MultiEffect { shadowEnabled: true; shadowColor: "#2a1608"; shadowOpacity: 0.32; shadowBlur: 0.45; shadowHorizontalOffset: 3; shadowVerticalOffset: 2 }
-                            Image { anchors.fill: parent; source: win.asset("render/mascot_stand.png"); smooth: true; mipmap: true }
+                            Image { asynchronous: true; anchors.fill: parent; source: win.asset("render/mascot_stand.png"); smooth: true; mipmap: true }
                             // chớp mắt chung nhịp với lúc ngồi
-                            Image {
+                            Image { asynchronous: true;
                                 source: win.asset("render/mascot_stand_closed.png")
                                 x: 60 * stander.k; y: 52 * stander.k
                                 width: 81 * stander.k; height: 72 * stander.k
@@ -1994,7 +1997,7 @@ Item {
                     width: shoeBox.sh.lid[2]; height: shoeBox.rimY0 - shoeBox.sh.lid[1] + 150
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: if (win.mode === "shelf") { win.cardAway = false; win.boxOpen = !win.boxOpen; }
+                    onClicked: if (win.mode === "shelf" && (win.boxTapes.length > 0 || win.boxOpen)) { win.cardAway = false; win.boxOpen = !win.boxOpen; }
                 }
                 readonly property real rimY0: sh.rimY
             }
@@ -2079,10 +2082,10 @@ Item {
             id: deskBase
             y: 780
             width: 1000; height: 780
-            Image { anchors.fill: parent; source: win.asset("render/desk_bg.png"); smooth: true; mipmap: true }
+            Image { asynchronous: true; anchors.fill: parent; source: win.asset("render/desk_bg.png"); smooth: true; mipmap: true }
 
             // hộp băng mở dở: bấm vào thì gấp hộp, cất băng về kệ
-            Image {
+            Image { asynchronous: true;
                 id: openCase
                 readonly property var r: win.lay.desk.caseRect
                 x: r[0]; y: r[1]; width: r[2]; height: r[3]
@@ -2092,7 +2095,7 @@ Item {
                 visible: opacity > 0
             }
             // rê chuột: đèn hắt sáng lên đúng hình hộp (ảnh chỉ riêng hộp), không phải khung chữ nhật
-            Image {
+            Image { asynchronous: true;
                 readonly property var r: win.lay.desk.caseRect
                 x: r[0]; y: r[1]; width: r[2]; height: r[3]
                 source: win.asset("render/case_desk_hi.png")
@@ -2201,8 +2204,8 @@ Item {
                                 x: modelData[0] - tapeSprite.r[0] - side / 2
                                 y: modelData[1] - tapeSprite.r[1] - side / 2
                                 width: side; height: side
-                                Image { anchors.fill: parent; source: win.asset("render/pack.png"); smooth: true; mipmap: true }
-                                Image {
+                                Image { asynchronous: true; anchors.fill: parent; source: win.asset("render/pack.png"); smooth: true; mipmap: true }
+                                Image { asynchronous: true;
                                     anchors.fill: parent
                                     source: win.asset("render/pack_grain.png")
                                     smooth: true; mipmap: true
@@ -2234,7 +2237,7 @@ Item {
                     // hai trục quay: ảnh trục tách riêng đè lên đúng chỗ
                     Repeater {
                         model: win.lay.desk.hubs
-                        Image {
+                        Image { asynchronous: true;
                             readonly property real hw: win.lay.desk.hubRect[2]
                             x: modelData[0] - tapeSprite.r[0] - hw / 2
                             y: modelData[1] - tapeSprite.r[1] - hw / 2
@@ -2312,7 +2315,7 @@ Item {
                         shadowEnabled: true; shadowOpacity: 0.4; shadowBlur: 0.15
                         shadowHorizontalOffset: 1; shadowVerticalOffset: 2
                     }
-                    Image { anchors.fill: parent; source: win.asset("tex/sticky_y.png"); fillMode: Image.Stretch }
+                    Image { asynchronous: true; anchors.fill: parent; source: win.asset("tex/sticky_y.png"); fillMode: Image.Stretch }
                     Text {
                         id: pinText
                         anchors.centerIn: parent
@@ -2471,13 +2474,13 @@ Item {
             property real away: win.recSent === "" ? 0 : 1
             Behavior on away { NumberAnimation { duration: win.lite ? 0 : 900; easing.type: Easing.InOutCubic } }
 
-            Image { anchors.fill: parent; source: win.asset("render/desk_bg.png"); smooth: true; mipmap: true }
-            Image {
+            Image { asynchronous: true; anchors.fill: parent; source: win.asset("render/desk_bg.png"); smooth: true; mipmap: true }
+            Image { asynchronous: true;
                 readonly property var r: win.lay.desk.caseRect
                 x: r[0]; y: r[1]; width: r[2]; height: r[3]
                 source: win.asset("render/desk_case.png"); smooth: true; mipmap: true
             }
-            Image {
+            Image { asynchronous: true;
                 readonly property var r: win.lay.desk.caseRect
                 x: r[0]; y: r[1]; width: r[2]; height: r[3]
                 source: win.asset("render/case_desk_hi.png"); smooth: true; mipmap: true
@@ -2489,7 +2492,7 @@ Item {
             }
 
             // tập giấy note: nguồn của tờ ghim
-            Image {
+            Image { asynchronous: true;
                 readonly property var p: recDesk.rr.pad
                 x: p.rest[0] - p.mid[0]; y: p.rest[1] - p.mid[1]
                 width: p.rect[2]; height: p.rect[3]
@@ -2504,7 +2507,7 @@ Item {
                 anchors.fill: parent
                 opacity: 1 - recDesk.away
                 transform: Translate { x: -120 * recDesk.away; y: -330 * recDesk.away }
-                Image {
+                Image { asynchronous: true;
                     x: recTape.r[0]; y: recTape.r[1]; width: recTape.r[2]; height: recTape.r[3]
                     source: win.asset("render/rec_cassette.png"); smooth: true; mipmap: true
                 }
@@ -2579,7 +2582,7 @@ Item {
                 anchors.fill: parent
                 opacity: 1 - recDesk.away
                 transform: Translate { x: -520 * recDesk.away; y: -60 * recDesk.away }
-                Image {
+                Image { asynchronous: true;
                     readonly property var r: recDesk.rr.jcardRect
                     x: r[0]; y: r[1]; width: r[2]; height: r[3]
                     source: win.asset("render/rec_jcard_" + win.locale + ".png"); smooth: true; mipmap: true
@@ -2782,7 +2785,7 @@ Item {
                                 x: parent.width - 86; y: 5
                                 width: 36; height: 19
                                 rotation: -4
-                                Image { anchors.fill: parent; source: win.asset("tex/sticky_y.png"); fillMode: Image.Stretch }
+                                Image { asynchronous: true; anchors.fill: parent; source: win.asset("tex/sticky_y.png"); fillMode: Image.Stretch }
                                 Text {
                                     anchors.centerIn: parent
                                     text: win.fmt(model.pinAt)
@@ -3150,7 +3153,7 @@ Item {
                 property real hop: row !== null && !(writing && tip.down) ? 1 : 0
                 Behavior on hop { NumberAnimation { duration: win.lite ? 0 : 70 } }
                 opacity: 1 - 0.6 * recDesk.away
-                Image {
+                Image { asynchronous: true;
                     x: recPen.tx - recPen.p.tip[0]; y: recPen.ty - recPen.p.tip[1]
                     width: recPen.p.rect[2]; height: recPen.p.rect[3]
                     source: win.asset("render/rec_pen.png"); smooth: true; mipmap: true
@@ -3158,7 +3161,7 @@ Item {
                     visible: opacity > 0
                 }
                 // nhìn từ trên xuống: nhấc ngòi thì cả bút dời nhẹ về phía tay, bóng tách khỏi ngòi
-                Image {
+                Image { asynchronous: true;
                     x: recPen.tx - recPen.h.tip[0] + 3 * recPen.hop; y: recPen.ty - recPen.h.tip[1] + 2 * recPen.hop
                     width: recPen.h.rect[2]; height: recPen.h.rect[3]
                     source: win.asset("render/rec_pen_hold.png"); smooth: true; mipmap: true
@@ -3718,7 +3721,7 @@ Item {
                     anchors.fill: parent
                     layer.enabled: !win.lite
                     layer.effect: MultiEffect { shadowEnabled: true; shadowOpacity: 0.45; shadowBlur: 0.35; shadowHorizontalOffset: 3; shadowVerticalOffset: 6 }
-                    Image { anchors.fill: parent; source: win.asset("tex/sticky_y.png"); fillMode: Image.Stretch }
+                    Image { asynchronous: true; anchors.fill: parent; source: win.asset("tex/sticky_y.png"); fillMode: Image.Stretch }
                 }
                 MouseArea { anchors.fill: parent }
                 Text {
@@ -4235,7 +4238,7 @@ Item {
     }
 
     // ---- hạt phim và tối góc: gom ảnh render với chữ QML về cùng một tấm ảnh ----
-    Image {
+    Image { asynchronous: true;
         id: grain
         visible: win.ownEdges
         x: -64; y: -64
@@ -4250,7 +4253,7 @@ Item {
         running: !win.lite && win.ownEdges
         onTriggered: { grain.x = -Math.floor(Math.random() * 64); grain.y = -Math.floor(Math.random() * 64); }
     }
-    Image { anchors.fill: parent; visible: win.ownEdges; source: win.asset("tex/vignette.png"); smooth: true }
+    Image { asynchronous: true; anchors.fill: parent; visible: win.ownEdges; source: win.asset("tex/vignette.png"); smooth: true }
 
     } // canvas
 
@@ -4275,7 +4278,7 @@ Item {
         Rectangle {
             anchors.fill: parent
             color: win.paper; radius: 2
-            Image { anchors.fill: parent; source: win.asset("paper_grain.png"); fillMode: Image.Tile; opacity: 0.4 }
+            Image { asynchronous: true; anchors.fill: parent; source: win.asset("paper_grain.png"); fillMode: Image.Tile; opacity: 0.4 }
             MouseArea { anchors.fill: parent }
         }
         Item { id: body; anchors.fill: parent }
@@ -4315,7 +4318,7 @@ Item {
             angle: jp.angle
         }
         Rectangle { anchors.fill: parent; color: jp.angle > 90 ? win.paperBack : win.paper }
-        Image { anchors.fill: parent; source: win.asset("paper_grain.png"); fillMode: Image.Tile; opacity: 0.45 }
+        Image { asynchronous: true; anchors.fill: parent; source: win.asset("paper_grain.png"); fillMode: Image.Tile; opacity: 0.45 }
         Item {
             anchors.fill: parent
             visible: jp.angle < 90
@@ -4695,41 +4698,50 @@ function playRealAudio(trk, startSec, endSec, fadeSec, token) {
 }
 
 function loadRealWallStats() {
+    // this month: top songs, the artist played most, minutes and distinct songs
+    apiGet("/api/listening/recap?force=1", function(st, res) {
+        if (st !== 200 || !res || !res.success || !res.recap || !res.recap.stats) return;
+        var s = res.recap.stats;
+        var tops = (s.top_songs || []).slice(0, 3).map(function(r) {
+            return { title: r.title || "", artist: r.artist || "", plays: Number(r.plays || 1),
+                     cover: r.cover_url || r.cover || "", id: r.track_id || "" };
+        });
+        win.topSongs = tops;
+        if (s.top_artists && s.top_artists.length > 0) {
+            var a = s.top_artists[0];
+            win.favArtist = { name: a.artist || "", plays: Number(a.plays || 1), cover: a.cover_url || "" };
+        }
+        if (s.total_minutes || s.song_count)
+            win.monthTotal = { minutes: Math.round(Number(s.total_minutes || 0)), songs: Number(s.song_count || 0) };
+        win.loadRecentFinds();
+        win.loadWallExtras();
+    });
+}
+// the album played most this month and a remembered line from the two most played songs
+function loadWallExtras() {
+    apiGet("/api/mixtapes/wall", function(st, res) {
+        if (st !== 200 || !res || !res.success) return;
+        if (res.album) win.favAlbum = { title: res.album.title || "", artist: res.album.artist || "", cover: res.album.cover || "" };
+        win.lyricLines = (res.lyrics || []).map(function(l) {
+            // the slip signs it with the bare song name: no "(feat. ...)", no " - uploader" tail
+            var song = String(l.song || "").replace(/\s*[\(\[].*$/, "").split(" - ")[0].trim();
+            return { vi: l.line, en: l.line, song: song };
+        });
+    });
+}
+// songs played lately that are not already among the month's top: what is new on the wall
+function loadRecentFinds() {
     apiGet("/api/listening/profile", function(st, res) {
         if (st !== 200 || !res || !res.success || !res.profile) return;
-        var p = res.profile;
-        var tops = (p.top_tracks || []).slice(0, 3).map(function(r) {
-            return {
-                title: r.title || "",
-                artist: r.artist || "",
-                plays: Number(r.plays || r.play_count || 1),
-                cover: r.cover || r.thumbnail || ""
-            };
-        });
-        if (tops.length > 0) win.topSongs = tops;
-        if (p.top_artists && p.top_artists.length > 0) {
-            var a = p.top_artists[0];
-            win.favArtist = { name: a.artist || a.name || "", plays: Number(a.plays || a.play_count || 1), cover: a.cover || a.thumbnail || "" };
+        var topIds = win.topSongs.map(function(t) { return t.id; });
+        var out = [];
+        var rec = res.profile.recent || [];
+        for (var i = 0; i < rec.length && out.length < 2; i++) {
+            var r = rec[i];
+            if (topIds.indexOf(r.track_id) >= 0) continue;
+            out.push({ title: r.title || "", artist: r.artist || "", cover: r.cover_url || "" });
         }
-        if (p.top_albums && p.top_albums.length > 0) {
-            var al = p.top_albums[0];
-            win.favAlbum = { title: al.album || al.title || "", artist: al.artist || "", cover: al.cover || al.thumbnail || "" };
-        }
-        if (p.recent_discoveries && p.recent_discoveries.length > 0) {
-            win.newFinds = p.recent_discoveries.slice(0, 2).map(function(r) {
-                return { title: r.title || "", artist: r.artist || "", cover: r.cover || r.thumbnail || "" };
-            });
-        }
-    });
-    apiGet("/api/listening/recap?force=1", function(st, res) {
-        if (st !== 200 || !res || !res.success || !res.recap) return;
-        var r = res.recap;
-        if (r.total_minutes || r.unique_tracks) {
-            win.monthTotal = {
-                minutes: Math.round(Number(r.total_minutes || 0)),
-                songs: Number(r.unique_tracks || r.track_count || 0)
-            };
-        }
+        win.newFinds = out;
     });
 }
 

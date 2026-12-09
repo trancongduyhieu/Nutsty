@@ -877,7 +877,7 @@ Rectangle {
     // The Mixtape slot. The center notch is the tape deck's slot: rest the pointer on its lower edge
     // and a real cassette (the Blender render from the Mixtape room) slides down out of it, label
     // facing you, its lower half showing; click it to open the shelf, or pull it the rest of the way
-    // out. At rest the tape's foot just shows under the slot, like a deck with a tape loaded. The
+    // out. Nothing shows at rest (a sliver read as a stray black line under the notch). The
     // tape comes out by itself once: on a launch before the shelf has ever been opened, and when a
     // friend's tape arrives (that very tape, when the room's pictures are downloaded; the bundled
     // Nutsty blank before); if the notch is busy then, it waits until the notch is free. A waiting
@@ -899,10 +899,10 @@ Rectangle {
         readonly property real artW: 96
         readonly property real artH: Math.round(582 * artW / 983)
         // how much of the shell shows below the notch: the head, the label foot and both reels on
-        // hover, the foot and its colour band while a tape waits, a sliver of the foot otherwise
+        // hover, the foot and its colour band while a tape waits, nothing otherwise
         readonly property real outFull: 40
         readonly property real outPeek: 16
-        readonly property real outRest: 4
+        readonly property real outRest: 0
         // the slant: steeper as it comes out, a little more while being pulled
         readonly property real tilt: -6 - 3 * Math.min(1, out / outFull) - Math.min(4, pull * 0.12)
         readonly property real target: !wanted ? 0

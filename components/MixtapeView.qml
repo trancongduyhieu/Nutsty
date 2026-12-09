@@ -196,6 +196,7 @@ Item {
             Item {
                 id: wideRoom
                 x: 0; y: stageHost.sy
+                opacity: stageClip.opacity
                 width: parent.width; height: stageHost.sh
                 clip: true
                 visible: stageHost.sx > 0.5 && stageLoader.status === Loader.Ready
@@ -241,8 +242,13 @@ Item {
                 y: stageHost.sy
                 width: parent.width; height: stageHost.sh
                 clip: true
+                // the room is built and its pictures decode off the UI thread (opening it used to freeze
+                // the window ~1 s): it fades in once its wall is ready instead of popping in piece by piece
+                opacity: stageLoader.item && stageLoader.item.firstPaintReady ? 1 : 0
+                Behavior on opacity { enabled: !root.liteMode; NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
             Loader {
                 id: stageLoader
+                asynchronous: true
                 active: root.assetsReady && root.visible
                 width: 1000
                 height: 780

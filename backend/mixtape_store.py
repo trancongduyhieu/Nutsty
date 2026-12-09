@@ -227,6 +227,96 @@ def trigger_clip_playback(payload: Dict[str, Any]) -> Dict[str, Any]:
         return {"success": False, "error": str(e)}
 
 
+def _lyric_hook(title: str, artist: str) -> str:
+    """The line a song is remembered by: the most repeated lyric line of a sensible length (the hook),
+    else the longest such line. Read from the lyrics Nutsty already cached while playing it."""
+    import glob
+    import re
+    try:
+        try:
+            from . import lyrics_helper as lh
+        except (ImportError, ValueError):
+            import lyrics_helper as lh
+        path = lh.get_cache_path(title, artist)
+        if not os.path.isfile(path):
+            safe_t = lh.sanitize_filename(title)
+            hits = glob.glob(os.path.join(glob.escape(lh.CACHE_DIR), "*" + glob.escape(safe_t) + "*.lrc")) if safe_t else []
+            if not hits:
+                return ""
+            path = hits[0]
+        with open(path, "r", encoding="utf-8", errors="ignore") as f:
+            raw = f.read()
+    except Exception:
+        return ""
+    lines = []
+    for ln in raw.splitlines():
+        if re.match(r"^\[(ar|ti|al|by|offset|length|re|ve):", ln.strip(), re.I):
+            continue
+        txt = re.sub(r"\[[^\]]*\]|<[^>]*>", "", ln).strip()
+        if 16 <= len(txt) <= 64 and not re.search(r"(lyrics|lời bài hát|composer|sáng tác|♪)", txt, re.I):
+            lines.append(txt)
+    if not lines:
+        return ""
+    counts = {}
+    for t in lines:
+        counts[t.lower()] = counts.get(t.lower(), 0) + 1
+    best = max(lines, key=lambda t: (counts[t.lower()], min(len(t), 48)))
+    return best
+
+
+def wall_extras() -> Dict[str, Any]:
+    """What the room's wall needs beyond the monthly recap: the album played most this month and one
+    remembered lyric line from each of the two most played songs."""
+    out: Dict[str, Any] = {"album": None, "lyrics": []}
+    try:
+        try:
+            from . import database as db
+            from . import playlist_manager as plm
+        except (ImportError, ValueError):
+            import database as db
+            import playlist_manager as plm
+        # songs added from a playlist carry the playlist's name as their "album": never count those
+        try:
+            pl_names = {str(p.get("title") or p.get("name") or "").strip().lower() for p in (plm.load_playlists() or [])}
+        except Exception:
+            pl_names = set()
+        conn = db.get_connection()
+        month = "strftime('%Y-%m', timestamp, 'localtime') = strftime('%Y-%m', 'now', 'localtime')"
+        rows = conn.execute(f"""
+            SELECT lower(album) AS k, MAX(album) AS album, COUNT(*) AS plays,
+                   COUNT(DISTINCT lower(title)) AS songs
+            FROM playback_events WHERE {month} AND COALESCE(album, '') != ''
+            GROUP BY lower(album) HAVING songs >= 3 ORDER BY songs DESC, plays DESC LIMIT 12;
+        """).fetchall()
+        for r in rows:
+            if r["k"].strip() in pl_names:
+                continue
+            # an album is mostly one artist; a mix of many is a playlist or a compilation of someone's own
+            top = conn.execute(f"""
+                SELECT artist, COUNT(*) AS n, MAX(cover_url) AS cover FROM playback_events
+                WHERE {month} AND lower(album) = ? GROUP BY lower(artist) ORDER BY n DESC LIMIT 1;
+            """, (r["k"],)).fetchone()
+            if not top or top["n"] < 0.6 * r["plays"]:
+                continue
+            out["album"] = {"title": r["album"], "artist": top["artist"] or "", "cover": top["cover"] or "",
+                            "songs": int(r["songs"]), "plays": int(r["plays"])}
+            break
+        songs = conn.execute(f"""
+            SELECT MAX(title) AS title, MAX(artist) AS artist, COUNT(*) AS n FROM playback_events
+            WHERE {month} GROUP BY lower(title) || '|' || lower(COALESCE(artist, '')) ORDER BY n DESC LIMIT 8;
+        """).fetchall()
+        conn.close()
+        for sg in songs:
+            line = _lyric_hook(sg["title"] or "", sg["artist"] or "")
+            if line:
+                out["lyrics"].append({"line": line, "song": sg["title"] or ""})
+            if len(out["lyrics"]) >= 2:
+                break
+    except Exception as e:
+        out["error"] = str(e)
+    return out
+
+
 def handle_http_path(handler, method: str, clean_path: str, query_dict=None, req_json=None) -> bool:
     q = query_dict or {}
     body = req_json if isinstance(req_json, dict) else {}
@@ -256,6 +346,9 @@ def handle_http_path(handler, method: str, clean_path: str, query_dict=None, req
         suffix, _ = _caller(profile, email)
         meta = save_shelf_meta(suffix, order=body.get("order"), first_run_seen=body.get("first_run_seen"))
         handler._send_json({"success": True, "shelf": meta}, 200)
+        return True
+    if method == "GET" and clean_path == "/api/mixtapes/wall":
+        handler._send_json({"success": True, **wall_extras()}, 200)
         return True
     if clean_path == "/api/mixtapes/deck":
         try:
