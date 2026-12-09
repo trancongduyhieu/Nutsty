@@ -259,6 +259,40 @@ async function consolidateDuplicateUserAccounts(db, keepUserId, username, avatar
   }
 }
 
+let _mixtapeSchemaReady = false;
+const MIXTAPE_TTL_MS = 7 * 24 * 3600 * 1000;
+const MIXTAPE_BANDS = ["#deb06c", "#86a6c8", "#c98a7f", "#9fb98a", "#b49ac9", "#e0a15a", "#d07b6a"];
+
+async function ensureMixtapeSchema(db) {
+  if (_mixtapeSchemaReady) return;
+  await db.batch([
+    db.prepare(
+      `CREATE TABLE IF NOT EXISTS nutsty_mixtapes (
+         id TEXT PRIMARY KEY,
+         sender_id TEXT NOT NULL,
+         sender_name TEXT NOT NULL,
+         sender_tag TEXT DEFAULT '',
+         recipient_id TEXT NOT NULL,
+         title TEXT NOT NULL,
+         band_color TEXT DEFAULT '#deb06c',
+         art_idx INTEGER DEFAULT 0,
+         tracks_json TEXT NOT NULL,
+         status TEXT NOT NULL DEFAULT 'wrapped',
+         created_at INTEGER NOT NULL,
+         expires_at INTEGER NOT NULL,
+         opened_at INTEGER DEFAULT 0
+       )`
+    ),
+    db.prepare(
+      "CREATE INDEX IF NOT EXISTS idx_mixtapes_recipient ON nutsty_mixtapes(recipient_id, status, created_at)"
+    ),
+    db.prepare(
+      "CREATE INDEX IF NOT EXISTS idx_mixtapes_sender ON nutsty_mixtapes(sender_id, created_at)"
+    ),
+  ]);
+  _mixtapeSchemaReady = true;
+}
+
 export default {
   async fetch(request, env, ctx) {
     if (request.method === "OPTIONS") {
@@ -1284,6 +1318,201 @@ export default {
           secret_key: target.secret_key,
           old_kept: oldKept,
         });
+      }
+
+      // 18. MIXTAPE: send a cassette mixtape to 1 or more accepted friends
+      if (path === "/api/mixtapes/send" && request.method === "POST") {
+        const body = await request.json().catch(() => ({}));
+        const caller = await authenticateUser(db, body.user_id, body.secret_key);
+        if (!caller) return errorResponse("Unauthorized", 401);
+        await ensureMixtapeSchema(db);
+
+        const rawRecipients = Array.isArray(body.recipient_ids)
+          ? body.recipient_ids
+          : (body.recipient_id ? [body.recipient_id] : []);
+        const recipients = [...new Set(rawRecipients.map((r) => String(r || "").trim()).filter((r) => r && r !== caller.id))].slice(0, 12);
+        if (recipients.length === 0) return errorResponse("No valid recipients", 400);
+
+        const tracks = Array.isArray(body.tracks) ? body.tracks.slice(0, 10) : [];
+        if (tracks.length < 1) return errorResponse("Mixtape needs at least 1 track", 400);
+
+        const cleanTracks = tracks.map((t) => ({
+          videoId: String(t.videoId || t.id || "").slice(0, 64),
+          path: String(t.path || "").slice(0, 260),
+          title: String(t.title || "").slice(0, 120),
+          artist: String(t.artist || "").slice(0, 120),
+          dur: Math.max(1, Math.min(3600, Math.round(Number(t.dur || t.duration) || 180))),
+          clipStart: Math.max(0, Math.round(Number(t.clipStart) || 0)),
+          clipEnd: Math.max(0, Math.round(Number(t.clipEnd) || 0)),
+          letter: String(t.letter || "").slice(0, 1600),
+          pinAt: t.pinAt !== undefined && t.pinAt !== null ? Math.round(Number(t.pinAt)) : -1,
+          pinText: String(t.pinText || "").slice(0, 240),
+          cover: String(t.cover || t.thumbnail || "").slice(0, 400),
+        }));
+        const tracksJson = JSON.stringify(cleanTracks);
+        if (tracksJson.length > 32768) return errorResponse("Mixtape payload too large", 413);
+
+        const title = String(body.title || "").trim().slice(0, 60) || `Băng từ ${caller.username}`;
+        const now = Date.now();
+        const expiresAt = now + MIXTAPE_TTL_MS;
+        const sentIds = [];
+
+        for (const recId of recipients) {
+          const u1 = caller.id < recId ? caller.id : recId;
+          const u2 = caller.id < recId ? recId : caller.id;
+          const fr = await db
+            .prepare("SELECT status FROM nutsty_friendships WHERE user_id_1 = ? AND user_id_2 = ?")
+            .bind(u1, u2)
+            .first();
+          if (!fr || fr.status !== "accepted") continue;
+
+          const mixId = "mx_" + crypto.randomUUID().replace(/-/g, "").slice(0, 16);
+          const artIdx = Math.floor(Math.random() * 12);
+          const bandColor = String(body.band_color || MIXTAPE_BANDS[artIdx % MIXTAPE_BANDS.length]).slice(0, 24);
+          const evId = "ev_" + crypto.randomUUID().replace(/-/g, "").slice(0, 16);
+          const evPayload = JSON.stringify({
+            mixtape_id: mixId,
+            title,
+            sender_id: caller.id,
+            sender_name: caller.username,
+            sender_tag: caller.tag,
+            band_color: bandColor,
+            track_count: cleanTracks.length,
+            expires_at: expiresAt,
+          });
+          await db.batch([
+            db.prepare(
+              `INSERT INTO nutsty_mixtapes
+                 (id, sender_id, sender_name, sender_tag, recipient_id, title, band_color, art_idx, tracks_json, status, created_at, expires_at, opened_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'wrapped', ?, ?, 0)`
+            ).bind(mixId, caller.id, caller.username, caller.tag, recId, title, bandColor, artIdx, tracksJson, now, expiresAt),
+            db.prepare(
+              `INSERT INTO nutsty_events (id, to_user_id, from_user_id, event_type, payload, consumed, created_at)
+               VALUES (?, ?, ?, 'mixtape_received', ?, 0, ?)`
+            ).bind(evId, recId, caller.id, evPayload, now),
+          ]);
+          sentIds.push({ id: mixId, recipient_id: recId });
+        }
+
+        if (sentIds.length === 0) return errorResponse("No accepted friends among recipients", 403);
+        return jsonResponse({ success: true, sent: sentIds, expires_at: expiresAt });
+      }
+
+      // 19. MIXTAPE: fetch recipient's inbox (auto-returns expired unopened tapes)
+      if (path === "/api/mixtapes/inbox" && request.method === "GET") {
+        const userId = url.searchParams.get("user_id") || "";
+        const secretKey = url.searchParams.get("secret_key") || "";
+        const caller = await authenticateUser(db, userId, secretKey);
+        if (!caller) return errorResponse("Unauthorized", 401);
+        await ensureMixtapeSchema(db);
+
+        const now = Date.now();
+        const expiredRows = await db
+          .prepare("SELECT id, sender_id, title FROM nutsty_mixtapes WHERE recipient_id = ? AND status = 'wrapped' AND expires_at <= ?")
+          .bind(caller.id, now)
+          .all();
+        const expired = expiredRows.results || [];
+        if (expired.length > 0) {
+          const stmts = [];
+          for (const ex of expired) {
+            stmts.push(db.prepare("UPDATE nutsty_mixtapes SET status = 'returned' WHERE id = ?").bind(ex.id));
+            const evId = "ev_" + crypto.randomUUID().replace(/-/g, "").slice(0, 16);
+            stmts.push(
+              db.prepare(
+                `INSERT INTO nutsty_events (id, to_user_id, from_user_id, event_type, payload, consumed, created_at)
+                 VALUES (?, ?, ?, 'mixtape_returned', ?, 0, ?)`
+              ).bind(evId, ex.sender_id, caller.id, JSON.stringify({ mixtape_id: ex.id, title: ex.title, recipient_name: caller.username }), now)
+            );
+          }
+          await db.batch(stmts);
+        }
+
+        const rows = await db
+          .prepare(
+            `SELECT id, sender_id, sender_name, sender_tag, title, band_color, art_idx, tracks_json, status, created_at, expires_at, opened_at
+             FROM nutsty_mixtapes
+             WHERE recipient_id = ? AND status != 'dismissed'
+             ORDER BY CASE WHEN status = 'wrapped' THEN 0 WHEN status = 'returned' THEN 1 ELSE 2 END, created_at DESC
+             LIMIT 32`
+          )
+          .bind(caller.id)
+          .all();
+
+        const tapes = (rows.results || []).map((r) => {
+          let parsedTracks = [];
+          try { parsedTracks = JSON.parse(r.tracks_json || "[]"); } catch (_) {}
+          const daysLeft = r.status === "wrapped" ? Math.max(0, Math.ceil((r.expires_at - now) / (24 * 3600 * 1000))) : 0;
+          return {
+            id: r.id,
+            sender_id: r.sender_id,
+            sender: r.sender_name,
+            sender_tag: r.sender_tag || "",
+            title: r.title,
+            band: r.band_color || "#deb06c",
+            art: Number(r.art_idx || 0) % 12,
+            tracks: parsedTracks,
+            status: r.status,
+            isNew: r.status === "wrapped",
+            returned: r.status === "returned",
+            daysLeft,
+            created_at: r.created_at,
+            expires_at: r.expires_at,
+            opened_at: r.opened_at || 0,
+          };
+        });
+        const wrapped = tapes.filter((t) => t.isNew);
+        return jsonResponse({
+          success: true,
+          tapes,
+          new_count: wrapped.length,
+          lead_color: wrapped.length > 0 ? wrapped[0].band : "",
+          lead_art: wrapped.length > 0 ? wrapped[0].art : -1,
+          lead_sender: wrapped.length > 0 ? (wrapped[0].sender || "") : "",
+        });
+      }
+
+      // 20. MIXTAPE: mark a tape as opened/finished (unwraps cellophane & notifies sender)
+      if (path === "/api/mixtapes/opened" && request.method === "POST") {
+        const body = await request.json().catch(() => ({}));
+        const caller = await authenticateUser(db, body.user_id, body.secret_key);
+        if (!caller) return errorResponse("Unauthorized", 401);
+        await ensureMixtapeSchema(db);
+        const mixId = String(body.mixtape_id || "").trim();
+        if (!mixId) return errorResponse("Missing mixtape_id", 400);
+
+        const row = await db
+          .prepare("SELECT id, sender_id, title, status FROM nutsty_mixtapes WHERE id = ? AND recipient_id = ?")
+          .bind(mixId, caller.id)
+          .first();
+        if (!row) return errorResponse("Mixtape not found", 404);
+
+        const now = Date.now();
+        if (row.status === "wrapped") {
+          const evId = "ev_" + crypto.randomUUID().replace(/-/g, "").slice(0, 16);
+          await db.batch([
+            db.prepare("UPDATE nutsty_mixtapes SET status = 'opened', opened_at = ? WHERE id = ?").bind(now, mixId),
+            db.prepare(
+              `INSERT INTO nutsty_events (id, to_user_id, from_user_id, event_type, payload, consumed, created_at)
+               VALUES (?, ?, ?, 'mixtape_finished', ?, 0, ?)`
+            ).bind(evId, row.sender_id, caller.id, JSON.stringify({ mixtape_id: mixId, title: row.title, recipient_name: caller.username }), now),
+          ]);
+        }
+        return jsonResponse({ success: true, status: "opened" });
+      }
+
+      // 21. MIXTAPE: dismiss a returned-tape slip from the shelf
+      if (path === "/api/mixtapes/dismiss" && request.method === "POST") {
+        const body = await request.json().catch(() => ({}));
+        const caller = await authenticateUser(db, body.user_id, body.secret_key);
+        if (!caller) return errorResponse("Unauthorized", 401);
+        await ensureMixtapeSchema(db);
+        const mixId = String(body.mixtape_id || "").trim();
+        if (!mixId) return errorResponse("Missing mixtape_id", 400);
+        await db
+          .prepare("UPDATE nutsty_mixtapes SET status = 'dismissed' WHERE id = ? AND recipient_id = ?")
+          .bind(mixId, caller.id)
+          .run();
+        return jsonResponse({ success: true });
       }
 
       return errorResponse("Endpoint not found", 404);

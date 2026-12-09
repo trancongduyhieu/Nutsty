@@ -1029,6 +1029,20 @@ function handleSocialEvents(win, events) {
         } else if (ev.event === "friend_removed") {
             win.fetchFriendsDataFast();
             win.fetchFriendsNotesFast();
+        } else if (ev.event === "mixtape_received") {
+            if (typeof win.refreshMixtapeInbox === "function") win.refreshMixtapeInbox();
+            var mxFrom = (ev.data && ev.data.sender_name) || ev.from_name || I18n.tr("Bạn bè", "Friend");
+            var mxTitle = (ev.data && ev.data.title) || I18n.tr("một cuộn băng mới", "a new mixtape");
+            win.notify("mixtape", I18n.tr(mxFrom + " vừa gửi cuộn băng \"" + mxTitle + "\"", mxFrom + " sent you a mixtape: \"" + mxTitle + "\""));
+            win.osNotify("mixtape", mxFrom, I18n.tr("Gửi tặng bạn cuộn băng: ", "Sent you a mixtape: ") + mxTitle, ev.from_avatar || "");
+        } else if (ev.event === "mixtape_finished") {
+            var mfWho = (ev.data && ev.data.recipient_name) || ev.from_name || I18n.tr("Bạn ấy", "Your friend");
+            var mfTitle = (ev.data && ev.data.title) || "";
+            win.notify("mixtape", I18n.tr(mfWho + " đã nghe hết cuộn băng " + mfTitle, mfWho + " finished listening to " + mfTitle));
+        } else if (ev.event === "mixtape_returned") {
+            if (typeof win.refreshMixtapeInbox === "function") win.refreshMixtapeInbox();
+            var mrWho = (ev.data && ev.data.recipient_name) || ev.from_name || I18n.tr("Bạn ấy", "Your friend");
+            win.notify("mixtape", I18n.tr("Cuộn băng gửi " + mrWho + " đã quá 7 ngày và quay về", "Your mixtape for " + mrWho + " expired after 7 days"));
         }
     }
     _pruneSilentListeners(win);

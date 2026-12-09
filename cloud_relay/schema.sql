@@ -89,3 +89,25 @@ CREATE TABLE IF NOT EXISTS nutsty_link_codes (
     expires_at INTEGER NOT NULL,
     created_at INTEGER NOT NULL
 );
+
+-- Cassette Mixtapes exchanged between friends (7-day unopened expiry)
+CREATE TABLE IF NOT EXISTS nutsty_mixtapes (
+    id TEXT PRIMARY KEY,
+    sender_id TEXT NOT NULL,
+    sender_name TEXT NOT NULL,
+    sender_tag TEXT DEFAULT '',
+    recipient_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    band_color TEXT DEFAULT '#deb06c',
+    art_idx INTEGER DEFAULT 0,
+    tracks_json TEXT NOT NULL,         -- JSON array: [{videoId, title, artist, dur, clipStart, clipEnd, letter, pinAt, pinText}]
+    status TEXT NOT NULL DEFAULT 'wrapped', -- 'wrapped', 'opened', 'returned', 'dismissed'
+    created_at INTEGER NOT NULL,
+    expires_at INTEGER NOT NULL,       -- created_at + 7 days
+    opened_at INTEGER DEFAULT 0,
+    FOREIGN KEY(sender_id) REFERENCES nutsty_users(id),
+    FOREIGN KEY(recipient_id) REFERENCES nutsty_users(id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_mixtapes_recipient ON nutsty_mixtapes(recipient_id, status, created_at);
+CREATE INDEX IF NOT EXISTS idx_mixtapes_sender ON nutsty_mixtapes(sender_id, created_at);

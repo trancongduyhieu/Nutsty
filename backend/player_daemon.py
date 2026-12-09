@@ -1540,6 +1540,51 @@ def execute_command(args):
             xf.kill_tail(TEMP_DIR, PROFILE_SUFFIX)
             execute_command(["play", args[1], args[2], args[3], args[4], args[5]])
 
+    elif action == "play_clip" and len(args) > 1:
+        ensure_mpv()
+        target_file = args[1]
+        clip_start = max(0.0, _float_arg(args, 2, 0.0))
+        clip_end = max(0.0, _float_arg(args, 3, 0.0))
+        fade_sec = max(0.0, min(5.0, _float_arg(args, 4, 1.5)))
+        c_title = args[5] if len(args) > 5 else ""
+        c_artist = args[6] if len(args) > 6 else ""
+        xf.kill_tail(TEMP_DIR, PROFILE_SUFFIX)
+        is_online = target_file.startswith("ytdl://") or "youtube.com" in target_file or "youtu.be" in target_file
+        target_vid = target_file.replace("ytdl://", "") if is_online else ""
+        stream_target = resolve_media_path(target_file, force_fresh=False)
+        opts = {}
+        if clip_start > 0:
+            opts["start"] = f"{clip_start:.2f}"
+        if clip_end > clip_start:
+            opts["end"] = f"{clip_end:.2f}"
+        af_parts = []
+        if fade_sec > 0 and (clip_start > 0 or clip_end > clip_start):
+            af_parts.append(f"afade=t=in:st={clip_start:.2f}:d={fade_sec:.2f}")
+            if clip_end > clip_start + fade_sec * 1.2:
+                af_parts.append(f"afade=t=out:st={max(clip_start, clip_end - fade_sec):.2f}:d={fade_sec:.2f}")
+        chain = current_af_chain()
+        if af_parts:
+            clip_af = ",".join(af_parts)
+            opts["af"] = eq.combine_af(clip_af, chain) if chain else clip_af
+        elif chain:
+            opts["af"] = chain
+        res = xf.loadfile_with_options(IPC_TYPE, IPC_TARGET, stream_target, opts)
+        if res.get("error") != "success":
+            send_mpv_cmd(["loadfile", stream_target, "replace"])
+            if clip_start > 0:
+                send_mpv_cmd(["seek", clip_start, "absolute"])
+        send_mpv_cmd(["set_property", "loop-file", "no"])
+        send_mpv_cmd(["set_property", "pause", False])
+        if c_title:
+            send_mpv_cmd(["set_property", "force-media-title", f"{c_title} - {c_artist}".strip(" -")])
+        try:
+            with open(PLAYBACK_STATE_FILE, "w", encoding="utf-8") as f:
+                json.dump({"state": "playing", "path": target_file, "target_vid": target_vid,
+                           "timestamp": time.time(), "clip_start": clip_start, "clip_end": clip_end}, f)
+        except Exception:
+            pass
+        print(f"Playing clip: {target_file} [{clip_start:.1f}s - {clip_end:.1f}s]")
+
     elif action == "media_duration" and len(args) > 1:
         # Length of an upcoming track, so the player can show it the moment a blend switches to it
         try:

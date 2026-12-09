@@ -28,6 +28,19 @@ W, H, SCALE = 1000, 780, 2
 N_TAPES = 7      # số ô trên kệ
 N_ART = 12       # số cuộn có ảnh riêng: 7 cuộn kệ + 5 cuộn hộp giày (BANDS trong make_labels.py)
 LAYOUT = {}
+# --wide: also render the empty room plates (desk_bg, wall_bg) wider, as *_wide.png, for windows
+# wider than 1000x780. The cameras are orthographic, so widening the frame and the ortho scale by
+# the same factor leaves the middle 1000 px identical to the normal plate; the room carries on
+# WIDE_EXT logical px past each side (wall and desk are made big enough to fill it).
+# --spill: re-render only the sprites whose crop was cut at the 1000 px frame, with the crop let out
+# sideways (up to WIDE_EXT) through the widened camera; layout.js then gets their full rects (x may be
+# negative). The stage shows them whole on top of the wide plates. Implies the wide wall and desk.
+SPILL = "--spill" in ARGV
+WIDE_PLATES = "--wide" in ARGV           # only then are desk_bg_wide / wall_bg_wide (re)rendered
+WIDE = WIDE_PLATES or SPILL              # wide wall, desk and mirrored wood
+# after rendering the plates run make_wide_plates.py, which makes their seams with the stage exact
+WIDE_EXT = 400
+WIDE_NAMES = ("desk_bg", "wall_bg")
 
 for o in list(bpy.data.objects):
     bpy.data.objects.remove(o, do_unlink=True)
@@ -218,7 +231,9 @@ def wood_mat(name, scale, offset, dust=0.0):
             im.colorspace_settings.name = "Non-Color"
         tx = m.node_tree.nodes.new("ShaderNodeTexImage")
         tx.image = im
-        tx.extension = "REPEAT"
+        # the wide plates see past the one 24 cm tile: mirror it there so the grain carries on
+        # without a seam (the middle stays inside the first tile, so it is unchanged)
+        tx.extension = "MIRROR" if WIDE else "REPEAT"
         link(m, uv.outputs[0], tx.inputs["Vector"])
         out[key] = tx
     link(m, out["alb"].outputs["Color"], b.inputs["Base Color"])
@@ -542,6 +557,29 @@ def to_px(p):
 def render(name, crop=None):
     """crop = (x0, y0, x1, y1) px logic; ảnh ra chỉ phần đó. Trả về khung đã dùng."""
     r = SC.render
+    if crop and SPILL:
+        x0, y0, x1, y1 = [round(v) for v in crop]
+        y0, y1 = max(0, y0), min(H, y1)
+        if x0 >= 0 and x1 <= W:
+            return [x0, y0, x1 - x0, y1 - y0]          # never touched the frame: as before
+        x0, x1 = max(-WIDE_EXT, x0), min(W + WIDE_EXT, x1)
+        if ONLY and not any(name.startswith(o) for o in ONLY):
+            return [x0, y0, x1 - x0, y1 - y0]
+        WW = W + 2 * WIDE_EXT
+        cam = SC.camera.data
+        scale0 = cam.ortho_scale
+        r.resolution_x = WW * SCALE
+        cam.ortho_scale = scale0 * WW / W
+        r.use_border = True
+        r.use_crop_to_border = True
+        r.border_min_x, r.border_max_x = (x0 + WIDE_EXT) / WW, (x1 + WIDE_EXT) / WW
+        r.border_min_y, r.border_max_y = 1 - y1 / H, 1 - y0 / H
+        r.filepath = os.path.join(OUT, name + ".png")
+        bpy.ops.render.render(write_still=True)
+        r.resolution_x = W * SCALE
+        cam.ortho_scale = scale0
+        print("rendered spill", name, [x0, y0, x1 - x0, y1 - y0], flush=True)
+        return [x0, y0, x1 - x0, y1 - y0]
     if crop:
         x0, y0, x1, y1 = [round(v) for v in crop]
         x0, y0 = max(0, x0), max(0, y0)
@@ -558,6 +596,19 @@ def render(name, crop=None):
     if CASES_ONLY and not name.startswith("case"):
         return rect
     if ONLY and not any(name.startswith(o) for o in ONLY):
+        return rect
+    if SPILL and not crop and not (WIDE_PLATES and name in WIDE_NAMES):
+        return [0, 0, W, H]                   # --spill touches only the cut sprites
+    if WIDE_PLATES and not crop and name in WIDE_NAMES:
+        cam = SC.camera.data
+        scale0 = cam.ortho_scale
+        r.resolution_x = (W + 2 * WIDE_EXT) * SCALE
+        cam.ortho_scale = scale0 * (W + 2 * WIDE_EXT) / W
+        r.filepath = os.path.join(OUT, name + "_wide.png")
+        bpy.ops.render.render(write_still=True)
+        r.resolution_x = W * SCALE
+        cam.ortho_scale = scale0
+        print("rendered", name + "_wide", flush=True)
         return rect
     r.filepath = os.path.join(OUT, name + ".png")
     bpy.ops.render.render(write_still=True)
@@ -788,7 +839,7 @@ def desk_scene():
     setup_render()
     make_materials()
     ortho_camera("desk_cam", (0, 0, 60), (0, 0, 0), DESK_W)
-    desk = box("desk", (24, 20, 2), "wood", (0, 0, -1))
+    desk = box("desk", (60 if WIDE else 24, 20, 2), "wood", (0, 0, -1))
     # đèn bàn phía trên bên trái: bóng đổ về dưới phải
     area_light("lamp", (-15, 15, 24), (-1, 1, 0), 9, 15000)
     area_light("fill", (30, -30, 40), (0, 0, 0), 30, 1500, (0.7, 0.75, 0.9))
@@ -1488,7 +1539,7 @@ def wall_scene():
     cz = WALL_H / 2
     loc = (WALL_W / 2, -dist * math.cos(TILT), cz + dist * math.sin(TILT))
     ortho_camera("wall_cam", loc, (math.pi / 2 - TILT, 0, 0), WALL_W)
-    wall = box("wall", (80, 1, 70), "plaster", (WALL_W / 2, 0.5, WALL_H / 2))
+    wall = box("wall", (150 if WIDE else 80, 1, 70), "plaster", (WALL_W / 2, 0.5, WALL_H / 2))
     # đèn bàn nhỏ ở trên bên trái, sát tường: vùng sáng ấm rồi tối dần ra mép
     area_light("lamp", (WALL_W * 0.26, -22, WALL_H + 9), (WALL_W * 0.42, 0, WALL_H * 0.5), 7, 52000)
     area_light("fill", (WALL_W * 0.85, -90, 15), (WALL_W / 2, 0, WALL_H / 2), 40, 5000, (0.65, 0.72, 0.9))

@@ -24,6 +24,7 @@ Item {
 
     signal listenAlongRequested(var friendData)
     signal inviteRequested(var friendData)
+    signal giftMixtapeRequested(var friendData)
     // A track is loaded here and this window follows nobody: the friend can be invited to it
     property bool canInvite: false
     property string myTrackTitle: ""
@@ -797,6 +798,80 @@ Item {
                         onClicked: {
                             inviteFriendBtn.sent = true;
                             root.inviteRequested(root.currentFriend);
+                        }
+                    }
+                }
+
+                // FOOTER: record a mixtape for this friend; same row as Listen Along / Invite, with the
+                // cassette the notch's Mixtape slot uses
+                Rectangle {
+                    id: giftMixtapeBtn
+                    visible: root.currentFriend !== null
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: visible ? 52 : 0
+                    radius: 12
+                    color: giftMixMouse.containsMouse
+                        ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.22)
+                        : Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.08)
+                    border.color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, giftMixMouse.containsMouse ? 0.50 : 0.25)
+                    border.width: 1
+                    Behavior on color { ColorAnimation { duration: 150 } }
+
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 14
+                        anchors.rightMargin: 14
+                        spacing: 10
+
+                        AppIcon {
+                            source: "../assets/icons/mixtape-symbolic.svg"
+                            iconSize: 18
+                            color: root.accentColor
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 1
+
+                            Text {
+                                Layout.fillWidth: true
+                                text: {
+                                    var uName = root.currentFriend ? (root.currentFriend.user_name || I18n.tr("bạn này", "this friend")) : I18n.tr("bạn này", "this friend");
+                                    return I18n.tr("Thu một cuộn băng tặng " + uName, "Record a mixtape for " + uName);
+                                }
+                                color: "#ffffff"
+                                font.family: Theme.fontFamily
+                                font.pixelSize: 12
+                                font.weight: Font.DemiBold
+                                elide: Text.ElideRight
+                            }
+
+                            Text {
+                                Layout.fillWidth: true
+                                text: I18n.tr("Chọn 5 đến 10 bài, viết kèm vài dòng", "Pick 5 to 10 songs and write a few lines")
+                                color: Qt.rgba(1, 1, 1, 0.65)
+                                font.family: Theme.fontFamily
+                                font.pixelSize: 10
+                                elide: Text.ElideRight
+                            }
+                        }
+
+                        AppIcon {
+                            source: "../assets/icons/go-next-symbolic.svg"
+                            iconSize: 13
+                            color: root.accentColor
+                        }
+                    }
+
+                    MouseArea {
+                        id: giftMixMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            var f = root.currentFriend;
+                            root.close();
+                            if (f) root.giftMixtapeRequested(f);
                         }
                     }
                 }

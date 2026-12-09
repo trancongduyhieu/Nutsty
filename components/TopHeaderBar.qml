@@ -665,6 +665,15 @@ Rectangle {
     signal libraryClicked()
     signal settingsClicked()
     signal profileClicked()
+    signal mixtapeRequested()
+    signal mixtapeFirstRunDismissed()
+    property int mixtapeNewCount: 0
+    property color mixtapeLeadColor: "#deb06c"
+    // the newest unopened tape's own render (from the downloaded room pack); "" = the bundled blank
+    property int mixtapeLeadArt: -1
+    property string mixtapeLeadSender: ""
+    property string mixtapeArtSource: ""
+    property bool mixtapeFirstRun: false
     readonly property Item profileButton: profileBtn
     // the welcome card has just landed in the avatar
     function pulseProfile() { landAnim.restart(); }
@@ -863,6 +872,211 @@ Rectangle {
         rightContentWidth: headerRoot.navBox * 2 + 2 + 8
         // windowed: concentric with the 24px window corner; maximized: liner's 12px
         cornerRadius: headerRoot.isMaximized ? 12 : 24 - band
+    }
+
+    // The Mixtape slot. The center notch is the tape deck's slot: rest the pointer on its lower edge
+    // and a real cassette (the Blender render from the Mixtape room) slides down out of it, label
+    // facing you, its lower half showing; click it to open the shelf, or pull it the rest of the way
+    // out. Nothing shows at rest. The tape comes out by itself once: on a launch before the shelf
+    // has ever been opened, and when a friend's tape arrives (that very tape, when the room's
+    // pictures are downloaded; the bundled Nutsty blank before). A waiting tape then stays with its
+    // edge just showing until the shelf is opened. It goes back in whenever the notch opens.
+    Item {
+        id: mixtapeLip
+        readonly property bool hasGift: headerRoot.mixtapeNewCount > 0
+        readonly property bool busy: headerRoot.islandMorph > 0.02 || headerRoot.isMoodIslandExpanded || headerRoot.searchOpen
+                                     || headerRoot.upListOpen || headerRoot.isNowPlayingOpen
+        readonly property bool wanted: headerRoot.notchMode && notchFrame.centerVisible && !busy
+        readonly property bool hot: slotHover.hovered || tapeHover.hovered || pullDrag.active
+        property bool ejecting: false
+        property real pullY: 0
+
+        // the renders are 1112 x 712 with the shell at x 61..1043, y 49..630 and the room's desk shadow
+        // under it; only the shell is used here (sourceClipRect), with a soft shadow of its own
+        readonly property rect shellRect: Qt.rect(61, 49, 983, 582)
+        readonly property real artW: 96
+        readonly property real artH: Math.round(582 * artW / 983)
+        // how much of the shell shows below the notch: the head, the label foot and both reels on
+        // hover, a sliver while a tape waits, nothing otherwise
+        readonly property real outFull: 40
+        readonly property real outPeek: 9
+        // the slant: steeper as it comes out, a little more while being pulled
+        readonly property real tilt: -6 - 3 * Math.min(1, out / outFull) - Math.min(4, pull * 0.12)
+        readonly property real target: !wanted ? 0
+            : (hot || ejecting) ? outFull
+            : hasGift ? outPeek : 0
+        // a spring, not a fixed tween: it keeps its speed when a quick hover turns it round
+        // (a restarted OutBack first steps backwards, so in-out hovers stalled)
+        property real springOut: target
+        Behavior on springOut {
+            enabled: !headerRoot.liteMode
+            SpringAnimation { spring: 3.2; damping: 0.3; epsilon: 0.05 }
+        }
+        // the pull follows the hand frame by frame with some resistance (no animation: anything
+        // retargeted every frame never gets going), and springs back once let go
+        readonly property real pull: Math.max(0, pullY)
+        readonly property real out: springOut + Math.min(16, pull * 0.5)
+        function releasePull() {
+            if (pullY >= 22) headerRoot.mixtapeRequested();
+            if (headerRoot.liteMode) pullY = 0; else pullBack.restart();
+        }
+        SpringAnimation {
+            id: pullBack
+            target: mixtapeLip; property: "pullY"; to: 0
+            spring: 4; damping: 0.35; epsilon: 0.1
+        }
+
+        x: Math.round(notchFrame.centerMid - artW / 2)
+        // starts just under the notch's lower hairline, so the tape reads as coming out of the slot
+        y: Frame.B + Frame.H + notchFrame.centerExtraHeight + 1
+        width: artW
+        height: artH
+        z: 18
+        visible: headerRoot.notchMode && notchFrame.centerVisible
+
+        // the trigger: a band along the notch's lower edge, and whatever of the tape is out
+        Item {
+            id: slotZone
+            x: 0; y: -8
+            width: parent.width
+            height: 8 + Math.max(6, mixtapeLip.out)
+            enabled: mixtapeLip.wanted
+            HoverHandler { id: slotHover }
+        }
+
+        // the window onto the tape below the slot: cut off at the notch edge only, with room at the
+        // sides and below for the shadow
+        Item {
+            id: tapeWindow
+            readonly property real pad: 18
+            x: -pad
+            width: parent.width + 2 * pad
+            height: mixtapeLip.artH + pad
+            clip: true
+            opacity: headerRoot.liteMode ? (mixtapeLip.out > 0.5 ? 1 : 0) : 1
+            Image {
+                id: tapeArt
+                property bool artFailed: false
+                readonly property bool fromPack: headerRoot.mixtapeArtSource !== "" && !artFailed
+                x: tapeWindow.pad
+                // the shell's foot leads out of the slot: `out` px of it hang below the notch,
+                // turned on the slot so it comes out at a slant, like a tape half pulled from a deck
+                y: Math.round(mixtapeLip.out - mixtapeLip.artH)
+                rotation: mixtapeLip.tilt
+                transformOrigin: Item.Bottom
+                antialiasing: true
+                width: mixtapeLip.artW
+                height: mixtapeLip.artH
+                source: fromPack ? headerRoot.mixtapeArtSource : Qt.resolvedUrl("../assets/mixtape/notch-blank-tape.webp")
+                // a friend's render comes whole (1112 wide here): keep only the shell
+                sourceSize.width: fromPack ? 1112 * 0.25 : 240
+                sourceClipRect: fromPack ? Qt.rect(mixtapeLip.shellRect.x * 0.25, mixtapeLip.shellRect.y * 0.25,
+                                                   mixtapeLip.shellRect.width * 0.25, mixtapeLip.shellRect.height * 0.25)
+                                         : Qt.rect(0, 0, 0, 0)
+                onStatusChanged: if (status === Image.Error && fromPack) artFailed = true
+                asynchronous: true
+                smooth: true
+                mipmap: true
+                visible: mixtapeLip.out > 0.5 && status === Image.Ready
+                layer.enabled: !headerRoot.liteMode && visible
+                layer.effect: MultiEffect {
+                    shadowEnabled: true
+                    shadowColor: "#000000"
+                    shadowOpacity: 0.6
+                    shadowBlur: 0.55
+                    shadowVerticalOffset: 4
+                    shadowHorizontalOffset: 1
+                }
+                HoverHandler { id: tapeHover; cursorShape: Qt.PointingHandCursor }
+                TapHandler { onTapped: headerRoot.mixtapeRequested() }
+                DragHandler {
+                    id: pullDrag
+                    target: null
+                    xAxis.enabled: false
+                    onActiveTranslationChanged: if (active) mixtapeLip.pullY = Math.max(0, activeTranslation.y)
+                    onActiveChanged: {
+                        if (active) pullBack.stop();
+                        else mixtapeLip.releasePull();
+                    }
+                }
+                Accessible.role: Accessible.Button
+                Accessible.name: I18n.tr("Mở kệ băng Mixtape", "Open the Mixtape shelf")
+            }
+            // the black shell keeps its edge on a dark wallpaper: the usual cover hairline
+            Rectangle {
+                x: tapeArt.x; y: tapeArt.y
+                width: tapeArt.width; height: tapeArt.height
+                rotation: tapeArt.rotation
+                transformOrigin: Item.Bottom
+                antialiasing: true
+                visible: tapeArt.visible
+                radius: 3
+                color: "transparent"
+                border.width: 1
+                border.color: Qt.rgba(1, 1, 1, mixtapeLip.hot ? 0.18 : 0.09)
+            }
+        }
+
+        // a handwritten note floating beside the tape while it is out: who sent it when a friend's
+        // tape waits, otherwise what the slot is. Bad Script is bundled (the room's copy comes later)
+        FontLoader { id: lipHand; source: Qt.resolvedUrl("../assets/fonts/BadScript-Regular.ttf") }
+        Text {
+            id: lipNote
+            readonly property real t: Math.max(0, Math.min(1, (mixtapeLip.out - mixtapeLip.outPeek - 6) / (mixtapeLip.outFull - mixtapeLip.outPeek - 6)))
+            x: mixtapeLip.artW + 8 + (1 - t) * -10
+            y: 4 + t * 6
+            rotation: -4
+            transformOrigin: Item.Left
+            opacity: headerRoot.liteMode ? (mixtapeLip.out >= mixtapeLip.outFull - 1 ? 1 : 0) : t
+            visible: opacity > 0.01
+            text: {
+                var n = headerRoot.mixtapeNewCount;
+                if (n > 1) return I18n.tr(n + " cuộn băng mới cho bạn", n + " new tapes for you");
+                if (n === 1 && headerRoot.mixtapeLeadSender !== "")
+                    return I18n.tr(headerRoot.mixtapeLeadSender + " gửi bạn một cuộn", "a tape from " + headerRoot.mixtapeLeadSender);
+                if (n === 1) return I18n.tr("Có cuộn băng mới cho bạn", "A new tape for you");
+                if (headerRoot.mixtapeFirstRun) return I18n.tr("Thu băng tặng bạn bè", "Make a tape for a friend");
+                return I18n.tr("Kệ băng của bạn", "Your tape shelf");
+            }
+            font.family: lipHand.status === FontLoader.Ready ? lipHand.name : "Bad Script"
+            font.pixelSize: 17
+            color: Qt.lighter(headerRoot.accentColor, 1.15)
+            // legible over any page: a soft dark halo, never a white one
+            layer.enabled: !headerRoot.liteMode && visible
+            layer.effect: MultiEffect {
+                shadowEnabled: true
+                shadowColor: "#000000"
+                shadowOpacity: 0.85
+                shadowBlur: 0.6
+                shadowVerticalOffset: 1
+            }
+        }
+
+        // the one-time eject: a launch before the shelf has ever been opened, or a new tape arriving
+        property int seenCount: 0
+        Timer {
+            id: ejectHold
+            interval: 2600
+            onTriggered: mixtapeLip.ejecting = false
+        }
+        Timer {
+            id: ejectDelay
+            interval: 1400
+            onTriggered: { mixtapeLip.ejecting = true; ejectHold.restart(); }
+        }
+        function eject() { if (wanted) ejectDelay.restart(); }
+        Connections {
+            target: headerRoot
+            function onMixtapeFirstRunChanged() { if (headerRoot.mixtapeFirstRun) mixtapeLip.eject(); }
+            function onMixtapeNewCountChanged() {
+                if (headerRoot.mixtapeNewCount > mixtapeLip.seenCount) mixtapeLip.eject();
+                mixtapeLip.seenCount = headerRoot.mixtapeNewCount;
+            }
+        }
+        Component.onCompleted: {
+            seenCount = headerRoot.mixtapeNewCount;
+            if (headerRoot.mixtapeFirstRun || headerRoot.mixtapeNewCount > 0) eject();
+        }
     }
 
     // The top band and the gaps between notches still move the window and restore it on double click

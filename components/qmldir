@@ -181,3 +181,6 @@ HoneyCurtain 1.0 HoneyCurtain.qml
 HoneySlabButton 1.0 HoneySlabButton.qml
 VinylDisc 1.0 VinylDisc.qml
 CrookedCrown 1.0 CrookedCrown.qml
+MixtapeStage 1.0 MixtapeStage.qml
+MixtapeView 1.0 MixtapeView.qml
+MixtapeCassetteArt 1.0 MixtapeCassetteArt.qml

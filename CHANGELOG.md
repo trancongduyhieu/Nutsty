@@ -9,6 +9,9 @@ Số phiên bản có dạng `A.B.C`, ví dụ `1.2.0`:
 
 ## [Unreleased]
 
+### Added
+- **Góc phòng Mixtape, tặng bạn bè một cuộn băng**: Thu 5 đến 10 bài vào một cuộn băng cát-xét, cắt đúng đoạn muốn nghe, ghim một câu nhắn vào giây nào đó, viết thư tay kèm theo rồi gửi cho bạn. Bạn nhận băng trên kệ gỗ trong căn phòng riêng, nghe lần đầu theo đúng thứ tự người gửi xếp. Rê chuột vào mép dưới tai thỏ thì một cuộn băng trượt ra kèm dòng chữ viết tay; khi có quà, băng ló ra sẵn và ghi tên người gửi. Bấm "Tặng băng" trong ghi chú của bạn bè hoặc mở kệ từ trang cá nhân. Lần đầu vào phòng, Nutsty tải thêm khoảng 9,6 MB hình ảnh của căn phòng, chỉ một lần.
+
 ## [3.3.1] - 2026-12-04
 
 ### Changed

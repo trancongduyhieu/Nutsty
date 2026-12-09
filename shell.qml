@@ -422,6 +422,71 @@ Scope {
                                         || (typeof playlistTrackSearchModal !== "undefined" && playlistTrackSearchModal.visible)
                                         || (typeof friendRequestsPopover !== "undefined" && friendRequestsPopover.visible)
                                         || (typeof coListenersPopover !== "undefined" && coListenersPopover.visible)
+                                        || mixtapeViewLoader.shown
+    property int mixtapeNewCount: 0
+    property color mixtapeLeadColor: "#deb06c"
+    // the render index of the newest unopened tape (-1: none), and where the room's pictures live once
+    // downloaded: the notch slides that very tape out, or the bundled blank one before the pack is here
+    property int mixtapeLeadArt: -1
+    property string mixtapeLeadSender: ""
+    property string mixtapeArtBase: ""
+    property string mixtapeArtExt: ".webp"
+    property bool mixtapeFirstRunSeen: true
+    property bool mixtapeSeekLocked: false
+
+    function refreshMixtapeInbox() {
+        var xhr = new XMLHttpRequest();
+        xhr.open("GET", win.localApiUrl + "/api/mixtapes/inbox", true);
+        xhr.onreadystatechange = function() {
+            if (xhr.readyState !== XMLHttpRequest.DONE || xhr.status !== 200) return;
+            try {
+                var res = JSON.parse(xhr.responseText);
+                if (res && res.success) {
+                    win.mixtapeNewCount = Number(res.new_count || 0);
+                    if (res.lead_color) win.mixtapeLeadColor = res.lead_color;
+                    win.mixtapeLeadArt = res.lead_art !== undefined ? Number(res.lead_art) : -1;
+                    win.mixtapeLeadSender = res.lead_sender || "";
+                    win.mixtapeFirstRunSeen = Boolean(res.first_run_seen);
+                }
+            } catch (e) {}
+        };
+        xhr.send();
+        var ax = new XMLHttpRequest();
+        ax.open("GET", win.localApiUrl + "/api/mixtape/assets/status", true);
+        ax.onreadystatechange = function() {
+            if (ax.readyState !== XMLHttpRequest.DONE || ax.status !== 200) return;
+            try {
+                var st = JSON.parse(ax.responseText);
+                win.mixtapeArtBase = st && st.ready && st.base_url ? st.base_url : "";
+                if (st && st.ext) win.mixtapeArtExt = st.ext;
+            } catch (e) {}
+        };
+        ax.send();
+    }
+    function dismissMixtapeFirstRun() {
+        win.mixtapeFirstRunSeen = true;
+        var xhr = new XMLHttpRequest();
+        xhr.open("POST", win.localApiUrl + "/api/mixtapes/shelf", true);
+        xhr.setRequestHeader("Content-Type", "application/json");
+        xhr.send(JSON.stringify({ first_run_seen: true }));
+    }
+    function openMixtapeShelf() {
+        win.mixtapeFirstRunSeen = true;
+        win.isNowPlayingOpen = false;
+        mixtapeViewLoader.ensure().openShelf();
+    }
+    function openMixtapeForFriend(friendObj) {
+        win.mixtapeFirstRunSeen = true;
+        win.isNowPlayingOpen = false;
+        mixtapeViewLoader.ensure().openRecordForFriend(friendObj);
+    }
+    Timer {
+        id: mixtapeBootTimer
+        interval: 2200
+        running: true
+        repeat: false
+        onTriggered: win.refreshMixtapeInbox()
+    }
     property bool showSidebar: true
     property var friendsNotes: []
     property var friendsList: []
@@ -3364,6 +3429,15 @@ Scope {
                     if (win.currentView !== "profile") win.previousView = win.currentView;
                     win.currentView = "profile";
                 }
+                mixtapeNewCount: win.mixtapeNewCount
+                mixtapeLeadColor: win.mixtapeLeadColor
+                mixtapeLeadArt: win.mixtapeLeadArt
+                mixtapeLeadSender: win.mixtapeLeadSender
+                mixtapeArtSource: win.mixtapeArtBase !== "" && win.mixtapeLeadArt >= 0
+                    ? win.mixtapeArtBase + "render/cassette_" + win.mixtapeLeadArt + win.mixtapeArtExt : ""
+                mixtapeFirstRun: !win.mixtapeFirstRunSeen
+                onMixtapeRequested: win.openMixtapeShelf()
+                onMixtapeFirstRunDismissed: win.dismissMixtapeFirstRun()
                 onHomeClicked: {
                     win.isNowPlayingOpen = false;
                     if (win.currentView !== "home") win.previousView = win.currentView;
@@ -3879,6 +3953,9 @@ Scope {
                             onPlaylistRequested: pl => win.openCustomPlaylistDetail(pl)
                             appVersion: win.appVersion
                             onAboutRequested: whatsNewModalLoader.ensure().openModal(win.updateReleaseNotes)
+                            mixtapeNewCount: win.mixtapeNewCount
+                            mixtapeLeadColor: win.mixtapeLeadColor
+                            onMixtapeRequested: win.openMixtapeShelf()
                         }
                     }
                 }
@@ -5124,9 +5201,32 @@ Scope {
                 canInvite: win.canInviteToListen
                 myTrackTitle: win.currentTrack ? (win.currentTrack.title || win.currentTrack.name || "") : ""
                 onInviteRequested: friendData => win.sendListenInvite(friendData)
+                onGiftMixtapeRequested: friendData => win.openMixtapeForFriend(friendData)
                 onPlayTrackRequested: trk => {
                     win.playOnlineTrack(trk, true);
                 }
+            }
+        }
+
+        LazyModalLoader {
+            id: mixtapeViewLoader
+            anchors.fill: parent
+            z: 9980
+            sourceComponent: MixtapeView {
+                cornerRadius: masterContainer.radius
+                accentColor: win.accentColor
+                liteMode: win.liteMode
+                apiUrl: win.localApiUrl
+                userName: win.currentUserName
+                friendsList: win.mergedFriendsList
+                localTracks: win.allTracks
+                // back from the room: the pack may have just arrived and tapes may have been opened
+                onCloseRequested: win.refreshMixtapeInbox()
+                onInboxChanged: (newCount, leadCol) => {
+                    win.mixtapeNewCount = newCount;
+                    if (leadCol) win.mixtapeLeadColor = leadCol;
+                }
+                onSeekLockChanged: locked => { win.mixtapeSeekLocked = locked; }
             }
         }
 

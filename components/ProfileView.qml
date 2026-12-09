@@ -36,6 +36,9 @@ Item {
     signal artistRequested(string name)
     signal playlistRequested(var playlist)
     signal aboutRequested()
+    signal mixtapeRequested()
+    property int mixtapeNewCount: 0
+    property color mixtapeLeadColor: "#deb06c"
 
     property string appVersion: ""
     // Stats page over the overview; 0..1 slide in from the right
@@ -813,6 +816,97 @@ Item {
                         }
                         HoverHandler { id: statsHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: root.openStats() }
+                    }
+                }
+            }
+
+            // ---- mixtape shelf ----
+            // Laid out like the version card below it: a small label, one large line, the same accent
+            // button. The Nutsty tape at the left carries the waiting friend's colour on its stripe.
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.topMargin: 14
+                opacity: Math.max(0, 1 - root.expand * 2)
+                Layout.preferredHeight: mixtapeCardBody.implicitHeight + 40
+                radius: Theme.radiusApp
+                color: root.glassFill
+                border.width: 1
+                border.color: root.mixtapeNewCount > 0
+                    ? Qt.rgba(root.mixtapeLeadColor.r, root.mixtapeLeadColor.g, root.mixtapeLeadColor.b, 0.45)
+                    : Qt.rgba(1, 1, 1, 0.07)
+
+                RowLayout {
+                    id: mixtapeCardBody
+                    anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; leftMargin: 20; rightMargin: 20 }
+                    spacing: 18
+                    Item {
+                        Layout.preferredWidth: 288 * 0.3
+                        Layout.preferredHeight: 183 * 0.3
+                        MixtapeCassetteArt {
+                            scale: 0.3
+                            transformOrigin: Item.TopLeft
+                            frac: 0.35
+                            band: root.mixtapeNewCount > 0 ? root.mixtapeLeadColor : "#deb06c"
+                        }
+                    }
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 2
+                        Text {
+                            Layout.fillWidth: true
+                            text: I18n.tr("Kệ băng Mixtape", "Mixtape shelf")
+                            color: root.softText
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 13
+                            font.weight: Font.DemiBold
+                            elide: Text.ElideRight
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            text: root.mixtapeNewCount > 0
+                                ? I18n.tr(root.mixtapeNewCount + " cuộn mới chờ bạn", root.mixtapeNewCount === 1 ? "1 new tape for you" : root.mixtapeNewCount + " new tapes for you")
+                                : I18n.tr("Thu một cuộn tặng bạn bè", "Record one for a friend")
+                            color: Theme.textPrimary
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 24
+                            font.weight: Font.Bold
+                            font.letterSpacing: -0.6
+                            font.features: { "tnum": 1 }
+                            elide: Text.ElideRight
+                        }
+                    }
+                    Rectangle {
+                        implicitWidth: mixOpenRow.implicitWidth + 28
+                        implicitHeight: 38
+                        radius: 19
+                        color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, mixHover.hovered ? 0.34 : 0.22)
+                        border.width: 1
+                        border.color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.4)
+                        scale: mixTap.pressed ? 0.95 : 1
+                        Behavior on scale { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                        Behavior on color { ColorAnimation { duration: 150 } }
+                        Row {
+                            id: mixOpenRow
+                            anchors.centerIn: parent
+                            spacing: 6
+                            Text {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: I18n.tr("Mở kệ", "Open shelf")
+                                color: Theme.textPrimary
+                                font.family: Theme.fontFamily
+                                font.pixelSize: 14
+                                font.weight: Font.Bold
+                            }
+                            AppIcon {
+                                anchors.verticalCenter: parent.verticalCenter
+                                source: Qt.resolvedUrl("../assets/icons/go-next-symbolic.svg")
+                                iconSize: 13
+                                color: Theme.textPrimary
+                                x: mixHover.hovered ? 2 : 0
+                            }
+                        }
+                        HoverHandler { id: mixHover; cursorShape: Qt.PointingHandCursor }
+                        TapHandler { id: mixTap; onTapped: root.mixtapeRequested() }
                     }
                 }
             }

@@ -165,6 +165,18 @@ def dispatch_request(method, path, query_dict, body_str):
         elif clean_path == "/api/launch_at_login":
             handler._send_json({"supported": pc.linux_launch_at_login_supported(),
                                 "enabled": pc.get_linux_launch_at_login()}, 200)
+        elif clean_path.startswith("/api/mixtape/assets/"):
+            try:
+                from . import mixtape_assets
+            except (ImportError, ValueError):
+                import mixtape_assets
+            mixtape_assets.handle_http_path(handler, "GET", clean_path)
+        elif clean_path.startswith("/api/mixtapes/"):
+            try:
+                from . import mixtape_store
+            except (ImportError, ValueError):
+                import mixtape_store
+            mixtape_store.handle_http_path(handler, "GET", clean_path, query_dict=query_dict)
         else:
             handler._send_json({"error": f"Not found: {clean_path}"}, 404)
 
@@ -263,6 +275,18 @@ def dispatch_request(method, path, query_dict, body_str):
             except (ImportError, ValueError):
                 import account_sync
             account_sync.handle_http_path(handler, clean_path, req_json)
+        elif clean_path.startswith("/api/mixtape/assets/"):
+            try:
+                from . import mixtape_assets
+            except (ImportError, ValueError):
+                import mixtape_assets
+            mixtape_assets.handle_http_path(handler, "POST", clean_path, req_json)
+        elif clean_path.startswith("/api/mixtapes/"):
+            try:
+                from . import mixtape_store
+            except (ImportError, ValueError):
+                import mixtape_store
+            mixtape_store.handle_http_path(handler, "POST", clean_path, query_dict=query_dict, req_json=req_json)
         elif clean_path.startswith("/api/spotify/sync/"):
             try:
                 from . import spotify_sync
