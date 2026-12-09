@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Window
 import QtQuick.Layouts
 import QtQuick.Shapes
 import QtQuick.Effects
@@ -92,6 +93,7 @@ Item {
                 root.bytesDone = Number(st.bytes_done || 0);
                 root.bytesTotal = Number(st.bytes_total || 0);
                 root.assetError = st.error || "";
+                root.perf("assets status");
                 if (st.ready && st.base_url) {
                     root.assetBase = st.base_url;
                     root.assetExt = st.ext || ".webp";
@@ -133,6 +135,9 @@ Item {
         root.assetState = "cancelled";
     }
 
+    // set by the shell when NUTSTY_PERF=1: when the room was asked for, to time its steps
+    property real perfT0: 0
+    function perf(tag) { if (perfT0 > 0) console.log("MXPERF", tag, Date.now() - perfT0); }
     function activateStage() {
         if (!stageLoader.item) return;
         stageLoader.item.refreshAll();
@@ -172,6 +177,83 @@ Item {
         // the room before the pack is here, and under the stage while it loads: a warm near-black
         Rectangle { anchors.fill: parent; color: "#15110d" }
 
+        // while the room's pictures decode (a second on a slow machine): a small tape winding in the
+        // dark where the room will light up. Waits a beat so a fast open never flashes it, and goes
+        // out as the room fades in
+        Item {
+            id: roomWait
+            anchors.fill: parent
+            readonly property bool waiting: root.assetsReady && root.visible
+                                            && !(stageLoader.item && stageLoader.item.firstPaintReady)
+            property bool shown: false
+            onWaitingChanged: if (waiting) waitDelay.restart(); else { waitDelay.stop(); shown = false }
+            Timer { id: waitDelay; interval: 180; onTriggered: roomWait.shown = roomWait.waiting }
+            opacity: shown ? 1 : 0
+            visible: opacity > 0.01
+            Behavior on opacity { enabled: !root.liteMode; NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+            property real spin: 0
+            NumberAnimation on spin {
+                from: 0; to: -360; duration: 2400; loops: Animation.Infinite
+                running: roomWait.visible && !root.liteMode
+            }
+            // the room's own warm lamp light, faint, so the wait already sits in the room
+            Shape {
+                id: waitGlow
+                anchors.centerIn: waitTape
+                width: waitTape.width * 2.8; height: width
+                preferredRendererType: Shape.CurveRenderer
+                ShapePath {
+                    strokeWidth: -1
+                    fillGradient: RadialGradient {
+                        centerX: waitGlow.width / 2; centerY: waitGlow.height / 2; centerRadius: waitGlow.width / 2
+                        focalX: centerX; focalY: centerY
+                        GradientStop { position: 0.0; color: Qt.rgba(0.87, 0.69, 0.42, 0.10) }
+                        GradientStop { position: 0.55; color: Qt.rgba(0.87, 0.69, 0.42, 0.035) }
+                        GradientStop { position: 1.0; color: Qt.rgba(0.87, 0.69, 0.42, 0.0) }
+                    }
+                    PathRectangle { x: 0; y: 0; width: waitGlow.width; height: waitGlow.height }
+                }
+            }
+            Item {
+                id: waitTape
+                width: Math.min(220, parent.width * 0.22)
+                height: width * 712 / 1112
+                anchors.horizontalCenter: parent.horizontalCenter
+                y: Math.round(parent.height * 0.46 - height / 2)
+                rotation: -3
+                opacity: 0.9
+                readonly property real k: width / 1112
+                Image {
+                    anchors.fill: parent
+                    source: Qt.resolvedUrl("../assets/mixtape/dl-cassette.webp")
+                    sourceSize.width: 480
+                    smooth: true; mipmap: true; asynchronous: true
+                }
+                Repeater {
+                    model: [{ src: "dl-hub-l.webp", x: 249, rate: 0.82 }, { src: "dl-hub-r.webp", x: 640, rate: 1.0 }]
+                    Image {
+                        x: modelData.x * waitTape.k
+                        y: 208 * waitTape.k
+                        width: 171 * waitTape.k
+                        height: width
+                        source: Qt.resolvedUrl("../assets/mixtape/" + modelData.src)
+                        sourceSize.width: 80
+                        smooth: true; mipmap: true; antialiasing: true; asynchronous: true
+                        rotation: roomWait.spin * modelData.rate
+                    }
+                }
+            }
+            Text {
+                anchors.horizontalCenter: parent.horizontalCenter
+                y: waitTape.y + waitTape.height + 14
+                text: I18n.tr("Đang bật đèn trong phòng…", "Turning the lights on…")
+                font.family: dlScene.handFace
+                font.pixelSize: 20
+                color: "#f4ecdf"
+                opacity: 0.72
+            }
+        }
+
         // Swallow clicks so nothing leaks to underlying app views
         MouseArea { anchors.fill: parent }
 
@@ -181,6 +263,14 @@ Item {
             anchors.fill: parent
             visible: root.assetsReady
             readonly property real fitScale: Math.min(width / 1000, height / 780)
+            // how sharp the room's pictures decode: the stage's on-screen scale on this screen, in quarter
+            // steps, never below 0.75 or above the 2x the packs are drawn at. It only grows while the room
+            // lives (a window made smaller keeps the sharper pictures instead of reloading them all)
+            property real texScale: 0
+            onTexScaleChanged: root.perf("tex scale " + texScale)
+            readonly property real texWanted: Math.min(2, Math.max(0.75, Math.ceil(fitScale * Screen.devicePixelRatio * 4) / 4))
+            onTexWantedChanged: if (width > 0 && texWanted > texScale) texScale = texWanted
+            Component.onCompleted: if (width > 0) texScale = texWanted
             // where the scaled stage lands; the rest of the window is filled by its own edges
             readonly property real sw: 1000 * fitScale
             readonly property real sh: 780 * fitScale
@@ -201,6 +291,7 @@ Item {
                 clip: true
                 visible: stageHost.sx > 0.5 && stageLoader.status === Loader.Ready
                 readonly property bool plateReady: wallPlate.status === Image.Ready && deskPlate.status === Image.Ready
+                onPlateReadyChanged: root.perf("wide plates " + plateReady)
                 Item {
                     id: plates
                     x: stageHost.sx
@@ -213,7 +304,7 @@ Item {
                         x: -400; y: plates.worldY
                         width: 1800; height: 780
                         source: stageLoader.item ? stageLoader.item.asset("render/wall_bg_wide.png") : ""
-                        sourceSize.width: 3600
+                        sourceSize.width: Math.ceil(1800 * (stageHost.texScale > 0 ? stageHost.texScale : 2))
                         asynchronous: true
                         smooth: true
                         mipmap: true
@@ -223,7 +314,7 @@ Item {
                         x: -400; y: plates.worldY + 780
                         width: 1800; height: 780
                         source: stageLoader.item ? stageLoader.item.asset("render/desk_bg_wide.png") : ""
-                        sourceSize.width: 3600
+                        sourceSize.width: Math.ceil(1800 * (stageHost.texScale > 0 ? stageHost.texScale : 2))
                         asynchronous: true
                         smooth: true
                         mipmap: true
@@ -245,24 +336,40 @@ Item {
                 // the room is built and its pictures decode off the UI thread (opening it used to freeze
                 // the window ~1 s): it fades in once its wall is ready instead of popping in piece by piece
                 opacity: stageLoader.item && stageLoader.item.firstPaintReady ? 1 : 0
+                onOpacityChanged: if (opacity === 0 || opacity === 1) root.perf("room opacity " + opacity)
                 Behavior on opacity { enabled: !root.liteMode; NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
             Loader {
                 id: stageLoader
                 asynchronous: true
-                active: root.assetsReady && root.visible
+                // stays built while the view lives (the shell drops the whole view 30 s after it closes),
+                // so opening it again within that time costs nothing
+                // waits for the screen scale too, so its pictures are not decoded at 2x and then again
+                active: root.assetsReady && stageHost.texScale > 0
+                // where the pictures live is handed over while the room is built in the background:
+                // set after it is built, every image of the room reloaded at once (a ~150 ms freeze)
+                function load() {
+                    setSource("MixtapeStage.qml", {
+                        assetBase: root.assetBase, assetExt: root.assetExt, apiUrl: root.apiUrl,
+                        accentColor: root.accentColor, lite: root.liteMode, ownEdges: false,
+                        texScale: stageHost.texScale > 0 ? stageHost.texScale : 2
+                    });
+                }
+                onActiveChanged: { root.perf("stage active " + active); if (active) load() }
+                Component.onCompleted: if (active) load()
                 width: 1000
                 height: 780
                 x: stageHost.sx
                 transformOrigin: Item.TopLeft
                 scale: stageHost.fitScale
-                source: "MixtapeStage.qml"
                 onLoaded: {
+                    root.perf("stage loaded tex " + stageHost.texScale + " fit " + stageHost.fitScale.toFixed(2) + " dpr " + Screen.devicePixelRatio);
                     item.assetExt = Qt.binding(function() { return root.assetExt; });
                     item.assetBase = Qt.binding(function() { return root.assetBase; });
                     item.apiUrl = Qt.binding(function() { return root.apiUrl; });
                     item.accentColor = Qt.binding(function() { return root.accentColor; });
                     item.lite = Qt.binding(function() { return root.liteMode; });
                     item.ownEdges = false;
+                    item.texScale = Qt.binding(function() { return stageHost.texScale > 0 ? stageHost.texScale : 2; });
                     item.spillX = Qt.binding(function() { return wideRoom.plateReady; });
                     item.userName = Qt.binding(function() { return root.userName; });
                     item.realFriends = Qt.binding(function() { return root.friendsList; });
@@ -272,6 +379,7 @@ Item {
                     item.seekLockChanged.connect(function(lk) { root.seekLockChanged(lk); });
                     item.closeRequested.connect(function() { root.close(); });
                     root.activateStage();
+                    root.perf("stage wired");
                 }
             }
             }

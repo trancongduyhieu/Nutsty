@@ -17,6 +17,9 @@ Item {
     // the host (MixtapeView) can draw film grain and the vignette over the whole window itself,
     // so they do not stop at the stage's 1000 px edge when the room is shown wider than the stage
     property bool ownEdges: true
+    // pixels per stage unit the pictures decode at: the packs are drawn at 2x the 1000x780 stage, a
+    // room shown at 1x on a plain monitor only needs a quarter of that (memory and decode time)
+    property real texScale: 2
     // the wall behind the shelf has decoded (images decode off the UI thread): the host fades the room in
     readonly property bool firstPaintReady: wallBgImg.status === Image.Ready || wallBgImg.status === Image.Error
     // the host shows the room past the stage's left and right edges (wide plates), so things that
@@ -799,6 +802,10 @@ Item {
         mode = "shelf";
         recHide.restart();
     }
+    // set a moment after the room opens: the record desk then builds while nothing moves
+    property bool recWarm: false
+    Timer { interval: 1500; running: win.active && !win.recWarm; onTriggered: win.recWarm = true }
+    Timer { id: recSendT; interval: win.lite ? 10 : 1700; onTriggered: win.recSent = "sent" }
     Timer { id: recHide; interval: 1000; onTriggered: if (win.mode !== "record") win.recShown = false }
     function addSong(lib) {
         var s = liveLib[lib];
@@ -1023,7 +1030,7 @@ Item {
             width: 1000; height: 780
 
             // tường và kệ trống trơn; mọi thứ khác ghép lên theo dữ liệu
-            Image { id: wallBgImg; asynchronous: true; anchors.fill: parent; source: win.asset("render/wall_bg.png"); smooth: true; mipmap: true }
+            Image { sourceSize.width: Math.ceil(width * win.texScale); id: wallBgImg; asynchronous: true; anchors.fill: parent; source: win.asset("render/wall_bg.png"); smooth: true; mipmap: true }
 
             // bìa nhạc nằm dưới lỗ khoét của mảnh giấy tương ứng
             Repeater {
@@ -1036,21 +1043,42 @@ Item {
                     { k: "new0", g: "new0", src: win.newFinds.length > 0 ? win.newFinds[0].cover : "" },
                     { k: "new1", g: "new1", src: win.newFinds.length > 1 ? win.newFinds[1].cover : "" }
                 ]
-                Image {
+                Item {
                     readonly property var q: win.lay.wall.holes[modelData.k]
                     visible: win.groupOn(modelData.g)
                     x: q.cx - q.w / 2 - 2; y: q.cy - q.h / 2 - 2
                     width: q.w + 4; height: q.h + 4
                     rotation: q.rot
-                    source: visible ? win.asset(modelData.src) : ""
-                    fillMode: Image.PreserveAspectCrop
-                    smooth: true; mipmap: true
+                    // covers come over the network after the room is up: until one lands, its hole
+                    // breathes a soft shade of the wall instead of sitting blank, then the cover fades in
+                    Rectangle {
+                        anchors.fill: parent
+                        color: "#b9a58b"
+                        visible: holeImg.status !== Image.Ready && holeImg.source != ""
+                        SequentialAnimation on opacity {
+                            running: parent.visible && !win.lite && win.active
+                            loops: Animation.Infinite
+                            NumberAnimation { from: 0.25; to: 0.6; duration: 900; easing.type: Easing.InOutSine }
+                            NumberAnimation { from: 0.6; to: 0.25; duration: 900; easing.type: Easing.InOutSine }
+                        }
+                    }
+                    Image {
+                        id: holeImg
+                        anchors.fill: parent
+                        source: parent.visible ? win.asset(modelData.src) : ""
+                        sourceSize.width: Math.ceil(width * win.texScale)
+                        fillMode: Image.PreserveAspectCrop
+                        asynchronous: true
+                        smooth: true; mipmap: true
+                        opacity: status === Image.Ready ? 1 : 0
+                        Behavior on opacity { enabled: !win.lite; NumberAnimation { duration: 320; easing.type: Easing.OutCubic } }
+                    }
                 }
             }
             // từng mảng giấy (ảnh render riêng, bóng đổ lên tường đi kèm): không dữ liệu thì không dán
             Repeater {
                 model: Object.keys(win.lay.wall.groups)
-                Image {
+                Image { sourceSize.width: Math.ceil(width * win.texScale);
                     readonly property var r: win.lay.wall.groups[modelData]
                     visible: win.groupOn(modelData)
                     x: r[0]; y: r[1]; width: r[2]; height: r[3]
@@ -1060,7 +1088,7 @@ Item {
             }
 
             // dãy hộp trên kệ: ảnh n hộp đầu xếp từ trái
-            Image {
+            Image { sourceSize.width: Math.ceil(width * win.texScale);
                 readonly property var r: win.lay.wall.shelfRect
                 x: r[0]; y: r[1]; width: r[2] - r[0]; height: r[3] - r[1]
                 visible: shelf.count > 0
@@ -1094,12 +1122,12 @@ Item {
                     x: c.slot[0]; y: c.slot[1]; height: c.slot[3]
                     // ô cuối dãy: hộp kế bên đổ bóng trong ảnh này nhưng không có trên kệ, cắt ngay mép phải hộp
                     width: index < shelf.count - 1 ? c.slot[2] : c.cut[0] + c.cut[2] + 1 - c.slot[0]
-                    Image {
+                    Image { sourceSize.width: Math.ceil(width * win.texScale);
                         width: slotItem.c.slot[2]; height: slotItem.c.slot[3]
                         source: slotItem.visible ? (slotItem.gone ? win.asset("render/soft/slot" + index + "_empty.png") : slotItem.frame(slotItem.f0)) : ""
                         smooth: true
                     }
-                    Image {
+                    Image { sourceSize.width: Math.ceil(width * win.texScale);
                         width: slotItem.c.slot[2]; height: slotItem.c.slot[3]
                         visible: !slotItem.gone && slotItem.ft > slotItem.f0
                         source: visible ? slotItem.frame(slotItem.f1) : ""
@@ -1164,7 +1192,7 @@ Item {
                     }
                     visible: sliding
                     // bóng chân hộp đi cùng hộp, không đợi trượt xong mới hiện
-                    Image {
+                    Image { sourceSize.width: Math.ceil(width * win.texScale);
                         x: sl.c.slot[0] + sl.off; y: sl.c.slot[1]
                         width: sl.c.slot[2]; height: sl.c.slot[3]
                         source: sl.visible ? win.asset("render/soft/shadow" + Math.max(0, index) + ".png") : ""
@@ -1233,7 +1261,7 @@ Item {
                     readonly property var c: win.lay.wall.cases[Math.max(0, index)]
                     readonly property real dx: (c.spine[0] + c.spine[2]) / 2 - s.text.cx
                     visible: model.returned
-                    Image {
+                    Image { sourceSize.width: Math.ceil(width * win.texScale);
                         x: slipItem.s.rect[0] + slipItem.dx; y: slipItem.s.rect[1]
                         width: slipItem.s.rect[2]; height: slipItem.s.rect[3]
                         source: slipItem.visible ? win.asset("render/slip.png") : ""
@@ -1613,7 +1641,7 @@ Item {
                     Behavior on y { enabled: !win.lite; NumberAnimation { duration: 220; easing.type: Easing.OutQuint } }
                     Behavior on scale { enabled: !win.lite; NumberAnimation { duration: 220; easing.type: Easing.OutQuint } }
 
-                    Image { asynchronous: true;
+                    Image { sourceSize.width: Math.ceil(width * win.texScale); asynchronous: true;
                         anchors.fill: parent
                         source: win.asset("render/wall_rec.png")
                         smooth: true; mipmap: true
@@ -1688,13 +1716,13 @@ Item {
                 anchors.fill: parent
 
                 // thân hộp: ảnh lúc đóng có sẵn bóng nắp; nhấc nắp thì hoà sang ảnh lòng hộp không nắp
-                Image {
+                Image { sourceSize.width: Math.ceil(width * win.texScale);
                     x: shoeBox.sh.body[0]; y: shoeBox.sh.body[1]
                     width: shoeBox.sh.body[2]; height: shoeBox.sh.body[3]
                     source: win.asset("render/shoe_body.png")
                     smooth: true; mipmap: true
                 }
-                Image {
+                Image { sourceSize.width: Math.ceil(width * win.texScale);
                     x: shoeBox.sh.body[0]; y: shoeBox.sh.body[1]
                     width: shoeBox.sh.body[2]; height: shoeBox.sh.body[3]
                     source: win.asset("render/shoe_closed.png")
@@ -1721,7 +1749,7 @@ Item {
                     }
                 }
                 // nắp: render trong đúng cảnh nên lúc nằm yên khớp từng điểm ảnh với thân hộp đóng
-                Image {
+                Image { sourceSize.width: Math.ceil(width * win.texScale);
                     id: lidImg
                     x: shoeBox.sh.lid[0] + 34 * shoeBox.back
                     y: shoeBox.sh.lid[1] - 5 * shoeBox.peek - 70 * shoeBox.lift + 18 * shoeBox.back
@@ -1786,7 +1814,7 @@ Item {
                         }
                     }
 
-                    Image { asynchronous: true;
+                    Image { sourceSize.width: Math.ceil(width * win.texScale); asynchronous: true;
                         source: win.asset("render/mascot_seat_shadow.png")
                         x: 46 * mascot.k; y: 515 * mascot.k
                         width: 328 * mascot.k; height: 40 * mascot.k
@@ -1806,7 +1834,7 @@ Item {
                                 { side: "l", box: [70, 538, 191, 908], pivot: [79.5, 18], off: 0 },
                                 { side: "r", box: [191, 538, 360, 913], pivot: [70, 18], off: Math.PI }
                             ]
-                            Image { asynchronous: true;
+                            Image { sourceSize.width: Math.ceil(width * win.texScale); asynchronous: true;
                                 readonly property real kick: mascot.kick(modelData.side) * (1 + 0.8 * shoeBox.lift)
                                 source: win.asset("render/mascot_leg_" + modelData.side + ".png")
                                 x: modelData.box[0] * mascot.k; y: modelData.box[1] * mascot.k
@@ -1835,12 +1863,12 @@ Item {
                                 Rotation { origin.x: 210 * mascot.k; origin.y: 540 * mascot.k; angle: mascot.lean },
                                 Translate { y: -mascot.bob }
                             ]
-                            Image { asynchronous: true;
+                            Image { sourceSize.width: Math.ceil(width * win.texScale); asynchronous: true;
                                 anchors.fill: parent
                                 source: win.asset("render/mascot_body.png")
                                 smooth: true; mipmap: true
                             }
-                        Image { asynchronous: true;
+                        Image { sourceSize.width: Math.ceil(width * win.texScale); asynchronous: true;
                             id: mascotLids
                             source: win.asset("render/mascot_face_closed.png")
                             x: 130 * mascot.k; y: 106 * mascot.k
@@ -1940,7 +1968,7 @@ Item {
                         ScriptAction { script: hopper.tryUp() }
                     }
 
-                    Image { asynchronous: true;
+                    Image { sourceSize.width: Math.ceil(width * win.texScale); asynchronous: true;
                         readonly property real h: 180      // cỡ đầu khớp dáng ngồi và dáng đứng
                         readonly property real p: hopper.hopP
                         visible: opacity > 0
@@ -1968,7 +1996,7 @@ Item {
                         readonly property real k: hopper.standH / 600
                         transform: Scale { origin.x: stander.width / 2; origin.y: stander.height
                             yScale: 1 - 0.08 * hopper.squash + mascot.breathe; xScale: 1 + 0.05 * hopper.squash }
-                        Image { asynchronous: true;
+                        Image { sourceSize.width: Math.ceil(width * win.texScale); asynchronous: true;
                             // bóng dưới chân trên mặt kệ
                             source: win.asset("render/mascot_seat_shadow.png")
                             x: -6; y: parent.height - 9
@@ -1979,9 +2007,9 @@ Item {
                             anchors.fill: parent
                             layer.enabled: !win.lite && stander.visible
                             layer.effect: MultiEffect { shadowEnabled: true; shadowColor: "#2a1608"; shadowOpacity: 0.32; shadowBlur: 0.45; shadowHorizontalOffset: 3; shadowVerticalOffset: 2 }
-                            Image { asynchronous: true; anchors.fill: parent; source: win.asset("render/mascot_stand.png"); smooth: true; mipmap: true }
+                            Image { sourceSize.width: Math.ceil(width * win.texScale); asynchronous: true; anchors.fill: parent; source: win.asset("render/mascot_stand.png"); smooth: true; mipmap: true }
                             // chớp mắt chung nhịp với lúc ngồi
-                            Image { asynchronous: true;
+                            Image { sourceSize.width: Math.ceil(width * win.texScale); asynchronous: true;
                                 source: win.asset("render/mascot_stand_closed.png")
                                 x: 60 * stander.k; y: 52 * stander.k
                                 width: 81 * stander.k; height: 72 * stander.k
@@ -2029,7 +2057,7 @@ Item {
 
             // hộp đang cầm trên tay khi kéo: nhấc khỏi kệ, nghiêng nhẹ, bóng rơi xa hơn
             // hộp đang hạ xuống ô: bóng chân hộp đậm dần lên đúng lúc bóng dưới tay thu lại
-            Image {
+            Image { sourceSize.width: Math.ceil(width * win.texScale);
                 readonly property var c: win.lay.wall.cases[Math.max(0, win.settleSlot)]
                 visible: win.settling && !win.settleBox && win.settleIdx >= 0
                 x: c.slot[0]; y: c.slot[1]; width: c.slot[2]; height: c.slot[3]
@@ -2082,10 +2110,10 @@ Item {
             id: deskBase
             y: 780
             width: 1000; height: 780
-            Image { asynchronous: true; anchors.fill: parent; source: win.asset("render/desk_bg.png"); smooth: true; mipmap: true }
+            Image { sourceSize.width: Math.ceil(width * win.texScale); asynchronous: true; anchors.fill: parent; source: win.asset("render/desk_bg.png"); smooth: true; mipmap: true }
 
             // hộp băng mở dở: bấm vào thì gấp hộp, cất băng về kệ
-            Image { asynchronous: true;
+            Image { sourceSize.width: Math.ceil(width * win.texScale); asynchronous: true;
                 id: openCase
                 readonly property var r: win.lay.desk.caseRect
                 x: r[0]; y: r[1]; width: r[2]; height: r[3]
@@ -2095,7 +2123,7 @@ Item {
                 visible: opacity > 0
             }
             // rê chuột: đèn hắt sáng lên đúng hình hộp (ảnh chỉ riêng hộp), không phải khung chữ nhật
-            Image { asynchronous: true;
+            Image { sourceSize.width: Math.ceil(width * win.texScale); asynchronous: true;
                 readonly property var r: win.lay.desk.caseRect
                 x: r[0]; y: r[1]; width: r[2]; height: r[3]
                 source: win.asset("render/case_desk_hi.png")
@@ -2120,7 +2148,7 @@ Item {
             }
 
             // J-card mở phẳng: bạn gửi viết danh sách bài, mình đánh dấu bằng bút chì
-            Image {
+            Image { sourceSize.width: Math.ceil(width * win.texScale);
                 readonly property var r: win.lay.desk.jcardRect
                 x: r[0]; y: r[1]; width: r[2]; height: r[3]
                 source: win.asset("render/jcard_" + win.artIdx + ".png")
@@ -2184,7 +2212,7 @@ Item {
                     readonly property var r: win.lay.desk.rect
                     x: -(win.deskBody[0] - r[0]); y: -(win.deskBody[1] - r[1])
                     width: r[2] - r[0]; height: r[3] - r[1]
-                    Image {
+                    Image { sourceSize.width: Math.ceil(width * win.texScale);
                         anchors.fill: parent
                         source: win.asset("render/cassette_" + flyer.i + ".png")
                         smooth: true; mipmap: true
@@ -2204,8 +2232,8 @@ Item {
                                 x: modelData[0] - tapeSprite.r[0] - side / 2
                                 y: modelData[1] - tapeSprite.r[1] - side / 2
                                 width: side; height: side
-                                Image { asynchronous: true; anchors.fill: parent; source: win.asset("render/pack.png"); smooth: true; mipmap: true }
-                                Image { asynchronous: true;
+                                Image { sourceSize.width: Math.ceil(width * win.texScale); asynchronous: true; anchors.fill: parent; source: win.asset("render/pack.png"); smooth: true; mipmap: true }
+                                Image { sourceSize.width: Math.ceil(width * win.texScale); asynchronous: true;
                                     anchors.fill: parent
                                     source: win.asset("render/pack_grain.png")
                                     smooth: true; mipmap: true
@@ -2237,7 +2265,7 @@ Item {
                     // hai trục quay: ảnh trục tách riêng đè lên đúng chỗ
                     Repeater {
                         model: win.lay.desk.hubs
-                        Image { asynchronous: true;
+                        Image { sourceSize.width: Math.ceil(width * win.texScale); asynchronous: true;
                             readonly property real hw: win.lay.desk.hubRect[2]
                             x: modelData[0] - tapeSprite.r[0] - hw / 2
                             y: modelData[1] - tapeSprite.r[1] - hw / 2
@@ -2315,7 +2343,7 @@ Item {
                         shadowEnabled: true; shadowOpacity: 0.4; shadowBlur: 0.15
                         shadowHorizontalOffset: 1; shadowVerticalOffset: 2
                     }
-                    Image { asynchronous: true; anchors.fill: parent; source: win.asset("tex/sticky_y.png"); fillMode: Image.Stretch }
+                    Image { sourceSize.width: Math.ceil(width * win.texScale); asynchronous: true; anchors.fill: parent; source: win.asset("tex/sticky_y.png"); fillMode: Image.Stretch }
                     Text {
                         id: pinText
                         anchors.centerIn: parent
@@ -2464,1645 +2492,1653 @@ Item {
         }
 
         // ======== BÀN THU BĂNG: cùng mặt bàn, đồ thật render Blender, chữ viết tay đè bằng QML ========
-        Item {
-            id: recDesk
+        // the record desk is a third of the room: built in the background once the room has settled
+        // (or right away when recording starts), not with the rest when the room opens
+        Loader {
             y: 780
             width: 1000; height: 780
-            visible: win.recShown
-            readonly property var rr: win.rec
-            // gửi đi: băng và bìa trượt vào hộp
-            property real away: win.recSent === "" ? 0 : 1
-            Behavior on away { NumberAnimation { duration: win.lite ? 0 : 900; easing.type: Easing.InOutCubic } }
-
-            Image { asynchronous: true; anchors.fill: parent; source: win.asset("render/desk_bg.png"); smooth: true; mipmap: true }
-            Image { asynchronous: true;
-                readonly property var r: win.lay.desk.caseRect
-                x: r[0]; y: r[1]; width: r[2]; height: r[3]
-                source: win.asset("render/desk_case.png"); smooth: true; mipmap: true
-            }
-            Image { asynchronous: true;
-                readonly property var r: win.lay.desk.caseRect
-                x: r[0]; y: r[1]; width: r[2]; height: r[3]
-                source: win.asset("render/case_desk_hi.png"); smooth: true; mipmap: true
-                opacity: recCaseArea.containsMouse && win.recBlock === "" ? 0.13 : 0
-                visible: opacity > 0
-                Behavior on opacity { NumberAnimation { duration: win.lite ? 0 : 220; easing.type: Easing.OutQuint } }
-                layer.enabled: visible
-                layer.effect: MultiEffect { colorization: 1.0; colorizationColor: "#fff1d8"; brightness: 0.6 }
-            }
-
-            // tập giấy note: nguồn của tờ ghim
-            Image { asynchronous: true;
-                readonly property var p: recDesk.rr.pad
-                x: p.rest[0] - p.mid[0]; y: p.rest[1] - p.mid[1]
-                width: p.rect[2]; height: p.rect[3]
-                source: win.asset("render/rec_pad.png"); smooth: true; mipmap: true
-            }
-
-            // ---- băng trắng, nhãn viết tên và người nhận ----
+            asynchronous: true
+            active: win.recShown || win.recWarm
+            sourceComponent: Component {
             Item {
-                id: recTape
-                readonly property var r: recDesk.rr.cassRect
-                readonly property var lb: recDesk.rr.label
-                anchors.fill: parent
-                opacity: 1 - recDesk.away
-                transform: Translate { x: -120 * recDesk.away; y: -330 * recDesk.away }
-                Image { asynchronous: true;
-                    x: recTape.r[0]; y: recTape.r[1]; width: recTape.r[2]; height: recTape.r[3]
-                    source: win.asset("render/rec_cassette.png"); smooth: true; mipmap: true
+                id: recDesk
+                width: 1000; height: 780
+                visible: win.recShown
+                readonly property var rr: win.rec
+                // gửi đi: băng và bìa trượt vào hộp
+                property real away: win.recSent === "" ? 0 : 1
+                Behavior on away { NumberAnimation { duration: win.lite ? 0 : 900; easing.type: Easing.InOutCubic } }
+
+                Image { sourceSize.width: Math.ceil(width * win.texScale); asynchronous: true; anchors.fill: parent; source: win.asset("render/desk_bg.png"); smooth: true; mipmap: true }
+                Image { sourceSize.width: Math.ceil(width * win.texScale); asynchronous: true;
+                    readonly property var r: win.lay.desk.caseRect
+                    x: r[0]; y: r[1]; width: r[2]; height: r[3]
+                    source: win.asset("render/desk_case.png"); smooth: true; mipmap: true
                 }
+                Image { sourceSize.width: Math.ceil(width * win.texScale); asynchronous: true;
+                    readonly property var r: win.lay.desk.caseRect
+                    x: r[0]; y: r[1]; width: r[2]; height: r[3]
+                    source: win.asset("render/case_desk_hi.png"); smooth: true; mipmap: true
+                    opacity: recCaseArea.containsMouse && win.recBlock === "" ? 0.13 : 0
+                    visible: opacity > 0
+                    Behavior on opacity { NumberAnimation { duration: win.lite ? 0 : 220; easing.type: Easing.OutQuint } }
+                    layer.enabled: visible
+                    layer.effect: MultiEffect { colorization: 1.0; colorizationColor: "#fff1d8"; brightness: 0.6 }
+                }
+
+                // tập giấy note: nguồn của tờ ghim
+                Image { sourceSize.width: Math.ceil(width * win.texScale); asynchronous: true;
+                    readonly property var p: recDesk.rr.pad
+                    x: p.rest[0] - p.mid[0]; y: p.rest[1] - p.mid[1]
+                    width: p.rect[2]; height: p.rect[3]
+                    source: win.asset("render/rec_pad.png"); smooth: true; mipmap: true
+                }
+
+                // ---- băng trắng, nhãn viết tên và người nhận ----
                 Item {
-                    x: recTape.lb.cx - width / 2; y: recTape.lb.cy - height / 2
-                    width: recTape.lb.w; height: recTape.lb.h
-                    rotation: recTape.lb.rot
-                    // dòng 1 (đáy 34 px): tên băng, chép theo gáy bìa
-                    Text {
-                        x: 52; y: 34 - height + 4; width: parent.width - 100
-                        text: win.recName.trim() !== "" ? win.recName : win.recTitle
-                        elide: Text.ElideRight
-                        font.family: win.handFont; font.pixelSize: 21
-                        color: win.recName.trim() !== "" ? win.ink : Qt.rgba(0.13, 0.19, 0.42, 0.42)
+                    id: recTape
+                    readonly property var r: recDesk.rr.cassRect
+                    readonly property var lb: recDesk.rr.label
+                    anchors.fill: parent
+                    opacity: 1 - recDesk.away
+                    transform: Translate { x: -120 * recDesk.away; y: -330 * recDesk.away }
+                    Image { sourceSize.width: Math.ceil(width * win.texScale); asynchronous: true;
+                        x: recTape.r[0]; y: recTape.r[1]; width: recTape.r[2]; height: recTape.r[3]
+                        source: win.asset("render/rec_cassette.png"); smooth: true; mipmap: true
                     }
-                    // dòng 2 (đáy 56 px): tặng ai; bấm để chọn 1 hoặc nhiều bạn (có gạch chân mờ & icon bút báo bấm được)
                     Item {
-                        id: toRow
-                        x: 54; y: 56 - toText.height + 4
-                        width: parent.width - 108; height: toText.height
-                        Row {
-                            spacing: 5
-                            Text {
-                                id: toText
-                                width: Math.min(implicitWidth, toRow.width - 18)
-                                text: win.recTo.length ? win.tr("tặng ", "for ") + win.recToText : win.tr("tặng ai đây?", "who is it for?")
-                                elide: Text.ElideRight
-                                font.family: win.handFont; font.pixelSize: 15
-                                color: win.recTo.length ? win.ink : win.rust
+                        x: recTape.lb.cx - width / 2; y: recTape.lb.cy - height / 2
+                        width: recTape.lb.w; height: recTape.lb.h
+                        rotation: recTape.lb.rot
+                        // dòng 1 (đáy 34 px): tên băng, chép theo gáy bìa
+                        Text {
+                            x: 52; y: 34 - height + 4; width: parent.width - 100
+                            text: win.recName.trim() !== "" ? win.recName : win.recTitle
+                            elide: Text.ElideRight
+                            font.family: win.handFont; font.pixelSize: 21
+                            color: win.recName.trim() !== "" ? win.ink : Qt.rgba(0.13, 0.19, 0.42, 0.42)
+                        }
+                        // dòng 2 (đáy 56 px): tặng ai; bấm để chọn 1 hoặc nhiều bạn (có gạch chân mờ & icon bút báo bấm được)
+                        Item {
+                            id: toRow
+                            x: 54; y: 56 - toText.height + 4
+                            width: parent.width - 108; height: toText.height
+                            Row {
+                                spacing: 5
+                                Text {
+                                    id: toText
+                                    width: Math.min(implicitWidth, toRow.width - 18)
+                                    text: win.recTo.length ? win.tr("tặng ", "for ") + win.recToText : win.tr("tặng ai đây?", "who is it for?")
+                                    elide: Text.ElideRight
+                                    font.family: win.handFont; font.pixelSize: 15
+                                    color: win.recTo.length ? win.ink : win.rust
+                                }
+                                Shape {
+                                    width: 11; height: 11
+                                    anchors.verticalCenter: toText.verticalCenter
+                                    anchors.verticalCenterOffset: 1
+                                    opacity: toArea.containsMouse ? 0.95 : 0.55
+                                    preferredRendererType: Shape.CurveRenderer
+                                    ShapePath {
+                                        strokeColor: win.recTo.length ? win.ink : win.rust
+                                        strokeWidth: 1.3; fillColor: "transparent"
+                                        capStyle: ShapePath.RoundCap; joinStyle: ShapePath.RoundJoin
+                                        startX: 1.5; startY: 9.5
+                                        PathLine { x: 3.4; y: 7.6 }
+                                        PathLine { x: 8.4; y: 2.6 }
+                                        PathLine { x: 9.5; y: 3.7 }
+                                        PathLine { x: 4.5; y: 8.7 }
+                                        PathLine { x: 1.5; y: 9.5 }
+                                    }
+                                }
                             }
-                            Shape {
-                                width: 11; height: 11
-                                anchors.verticalCenter: toText.verticalCenter
-                                anchors.verticalCenterOffset: 1
-                                opacity: toArea.containsMouse ? 0.95 : 0.55
-                                preferredRendererType: Shape.CurveRenderer
-                                ShapePath {
-                                    strokeColor: win.recTo.length ? win.ink : win.rust
-                                    strokeWidth: 1.3; fillColor: "transparent"
-                                    capStyle: ShapePath.RoundCap; joinStyle: ShapePath.RoundJoin
-                                    startX: 1.5; startY: 9.5
-                                    PathLine { x: 3.4; y: 7.6 }
-                                    PathLine { x: 8.4; y: 2.6 }
-                                    PathLine { x: 9.5; y: 3.7 }
-                                    PathLine { x: 4.5; y: 8.7 }
-                                    PathLine { x: 1.5; y: 9.5 }
+                            Rectangle {
+                                x: 0; y: toText.height - 4
+                                width: Math.min(toText.implicitWidth + 16, toRow.width)
+                                height: 1
+                                color: toArea.containsMouse
+                                    ? (win.recTo.length ? win.ink : win.rust)
+                                    : Qt.rgba(0.13, 0.19, 0.42, win.recTo.length ? 0.28 : 0.5)
+                            }
+                            MouseArea {
+                                id: toArea
+                                anchors.fill: parent; anchors.margins: -6
+                                hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                onClicked: { win.recFriendQuery = ""; win.recPanel = win.recPanel === "friends" ? "" : "friends"; }
+                            }
+                        }
+                    }
+                }
+
+                // ---- bìa trắng mở phẳng ----
+                Item {
+                    id: recCard
+                    readonly property var q: recDesk.rr.jcard
+                    anchors.fill: parent
+                    opacity: 1 - recDesk.away
+                    transform: Translate { x: -520 * recDesk.away; y: -60 * recDesk.away }
+                    Image { sourceSize.width: Math.ceil(width * win.texScale); asynchronous: true;
+                        readonly property var r: recDesk.rr.jcardRect
+                        x: r[0]; y: r[1]; width: r[2]; height: r[3]
+                        source: win.asset("render/rec_jcard_" + win.locale + ".png"); smooth: true; mipmap: true
+                    }
+                    Item {
+                        id: jcFace
+                        x: recCard.q.cx - width / 2; y: recCard.q.cy - height / 2
+                        width: recCard.q.w; height: recCard.q.h
+                        rotation: recCard.q.rot
+                        readonly property real cm: 46
+
+                        // nắp trên: ngày thu và tổng thời lượng mỗi mặt, đánh dấu STEREO
+                        Repeater {
+                            model: 2
+                            Item {
+                                readonly property real x0: modelData * 5.05 * jcFace.cm
+                                readonly property real secs: modelData === 0 ? win.recSides.a : win.recSides.b
+                                visible: secs > 0
+                                Text {
+                                    x: parent.x0 + 1.38 * jcFace.cm; y: 0.38 * jcFace.cm - height / 2 - 1
+                                    text: Qt.formatDate(new Date(), "dd")
+                                    font.family: win.handFont; font.pixelSize: 12; color: win.ink
+                                }
+                                Text {
+                                    x: parent.x0 + 1.93 * jcFace.cm; y: 0.38 * jcFace.cm - height / 2 - 1
+                                    text: Qt.formatDate(new Date(), "MM")
+                                    font.family: win.handFont; font.pixelSize: 12; color: win.ink
+                                }
+                                Text {
+                                    x: parent.x0 + 2.36 * jcFace.cm; y: 0.38 * jcFace.cm - height / 2 - 1
+                                    text: Qt.formatDate(new Date(), "yy")
+                                    font.family: win.handFont; font.pixelSize: 12; color: win.ink
+                                }
+                                Text {
+                                    x: parent.x0 + 1.4 * jcFace.cm; y: 0.66 * jcFace.cm - height / 2 - 1
+                                    text: win.fmt(parent.secs)
+                                    font.family: win.handFont; font.pixelSize: 12; color: win.ink
+                                }
+                                // dấu tích bút bi vào ô STEREO
+                                Shape {
+                                    x: parent.x0 + 2.8 * jcFace.cm; y: 0.69 * jcFace.cm - 9
+                                    width: 14; height: 12
+                                    ShapePath {
+                                        strokeColor: win.ink; strokeWidth: 1.6; fillColor: "transparent"
+                                        capStyle: ShapePath.RoundCap; joinStyle: ShapePath.RoundJoin
+                                        startX: 1; startY: 6
+                                        PathLine { x: 5; y: 11 }
+                                        PathLine { x: 14; y: 0 }
+                                    }
                                 }
                             }
                         }
-                        Rectangle {
-                            x: 0; y: toText.height - 4
-                            width: Math.min(toText.implicitWidth + 16, toRow.width)
-                            height: 1
-                            color: toArea.containsMouse
-                                ? (win.recTo.length ? win.ink : win.rust)
-                                : Qt.rgba(0.13, 0.19, 0.42, win.recTo.length ? 0.28 : 0.5)
+
+                        // gáy: tên cuộn băng, viết tay giữa chữ C60 và logo
+                        Item {
+                            x: 1.95 * jcFace.cm; y: 1.1 * jcFace.cm
+                            width: 5.7 * jcFace.cm; height: 1.1 * jcFace.cm
+                            TextInput {
+                                id: nameIn
+                                anchors.fill: parent
+                                verticalAlignment: TextInput.AlignVCenter
+                                horizontalAlignment: TextInput.AlignHCenter
+                                text: win.recName
+                                maximumLength: 40
+                                onTextEdited: win.recName = text
+                                font.family: win.handFont; font.pixelSize: 23
+                                color: win.ink
+                                selectByMouse: true
+                                clip: true
+                            }
+                            Text {
+                                anchors.centerIn: parent
+                                visible: nameIn.text === "" && nameIn.displayText === "" && !nameIn.inputMethodComposing && !nameIn.activeFocus
+                                text: win.tr("đặt tên cho cuộn băng", "name this tape")
+                                font.family: win.handFont; font.pixelSize: 18
+                                color: Qt.rgba(0.17, 0.13, 0.1, 0.45)
+                            }
+                            Rectangle {
+                                visible: nameIn.activeFocus
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                y: parent.height - 6; width: Math.max(80, nameIn.contentWidth + 20); height: 1.4
+                                color: Qt.rgba(0.17, 0.13, 0.1, 0.4)
+                            }
+                        }
+
+                        // danh sách bài viết tay: mặt A cột trái, mặt B cột phải
+                        Repeater {
+                            model: recList
+                            Item {
+                                id: songRow
+                                readonly property var at: (win.recSides.list[index] || { side: 0, row: 0 })
+                                readonly property bool writing: index >= 0 && index === win.recInkIdx
+                                readonly property bool trimmed: win.isTrimmed(model)
+                                readonly property bool rowHot: !writing && win.recSent === "" && win.recPanel === ""
+                                                               && (songArea.containsMouse || actClipMa.containsMouse || actLetterMa.containsMouse || actPinMa.containsMouse || actDelMa.containsMouse || win.recHoverRow === index)
+                                x: win.colX(at.side); y: win.rowBase(at.row) - height
+                                width: win.colW; height: win.recPitch
+                                Behavior on x { enabled: !songRow.writing; NumberAnimation { duration: win.lite ? 0 : 380; easing.type: Easing.OutCubic } }
+                                Behavior on y { enabled: !songRow.writing; NumberAnimation { duration: win.lite ? 0 : 380; easing.type: Easing.OutCubic } }
+                                // phần đã viết: cắt theo ngòi bút
+                                Item {
+                                    id: inkClip
+                                    width: parent.width
+                                    height: parent.height + 12; y: -4
+                                    Row {
+                                        id: rowLine
+                                        y: 4
+                                        // đang viết: chữ thật ẩn, inkPaper vẽ phần ngòi đã đi qua
+                                        opacity: songRow.writing ? 0 : 1
+                                        spacing: 4
+                                        Text {
+                                            id: numTxt
+                                            anchors.bottom: parent.bottom
+                                            text: (index + 1) + "."
+                                            font.family: win.handFont; font.pixelSize: 13; color: win.ink
+                                        }
+                                        Text {
+                                            id: songTtl
+                                            text: model.title
+                                            width: Math.min(implicitWidth, songRow.width - (songRow.rowHot ? 92 : (songRow.trimmed ? 68 : 54)))
+                                            elide: Text.ElideRight
+                                            font.family: win.handFont; font.pixelSize: 15
+                                            font.underline: songRow.rowHot
+                                            color: win.ink
+                                        }
+                                    }
+                                    Text {
+                                        anchors.right: parent.right; anchors.rightMargin: 3
+                                        y: 9
+                                        visible: (!songRow.writing || win.recInk > 0.98) && !songRow.rowHot
+                                        width: songRow.width
+                                        horizontalAlignment: Text.AlignRight
+                                        text: songRow.trimmed
+                                            ? (win.fmt(model.clipStart) + "–" + win.fmt(model.clipEnd))
+                                            : win.fmt(model.dur)
+                                        font.family: win.handFont; font.pixelSize: songRow.trimmed ? 10 : 11
+                                        color: songRow.trimmed ? win.ink : win.inkSoft
+                                    }
+                                }
+                                onWritingChanged: if (writing) { win.recInkW = rowLine.implicitWidth; recProbe.measure(index + 1, model.title, numTxt.y + numTxt.baselineOffset, songTtl.x, songTtl.y + songTtl.baselineOffset); }
+                                // phần đã viết: tô dày quanh xương nét làm đường cắt rồi đổ chữ thật vào trong, chỉ lộ chỗ ngòi đã qua.
+                                // Canvas ở Qt này nhân nét vẽ theo tỉ lệ màn nhưng bộ đệm chỉ to bằng kích thước logic:
+                                // cho canvas to gấp tỉ lệ màn rồi thu lại bằng scale, mỗi điểm ảnh bộ đệm trùng một điểm ảnh thật
+                                Canvas {
+                                    id: inkPaper
+                                    readonly property real dpr: Screen.devicePixelRatio
+                                    visible: songRow.writing && win.recProf !== null
+                                    y: inkClip.y
+                                    width: inkClip.width * dpr; height: inkClip.height * dpr
+                                    scale: 1 / dpr; transformOrigin: Item.TopLeft
+                                    readonly property real t: songRow.writing ? win.recT : -1
+                                    onTChanged: if (songRow.writing) requestPaint()
+                                    onPaint: {
+                                        var c = getContext("2d");
+                                        c.reset();
+                                        c.clearRect(0, 0, width, height);
+                                        if (!win.recProf) return;
+                                        c.scale(dpr, dpr);
+                                        HW.clipPath(c, win.recProf, t, 0, 4);
+                                        c.fillStyle = win.ink;
+                                        c.font = "13px '" + win.handFont + "'";
+                                        c.fillText((index + 1) + ".", 0, 4 + numTxt.y + numTxt.baselineOffset);
+                                        c.font = "15px '" + win.handFont + "'";
+                                        c.fillText(model.title, songTtl.x, 4 + songTtl.y + songTtl.baselineOffset);
+                                    }
+                                }
+                                // bài chưa có bản online: gạch dưới lượn bằng bút chì đỏ
+                                Shape {
+                                    visible: !model.yt && !songRow.writing
+                                    x: 18; y: parent.height - 1
+                                    width: songTtl.width; height: 5
+                                    ShapePath {
+                                        strokeColor: Qt.rgba(0.7, 0.3, 0.2, 0.85); strokeWidth: 1.3; fillColor: "transparent"
+                                        startX: 0; startY: 2
+                                        PathQuad { x: songTtl.width * 0.25; y: 2; controlX: songTtl.width * 0.125; controlY: -1 }
+                                        PathQuad { x: songTtl.width * 0.5; y: 2; controlX: songTtl.width * 0.375; controlY: 5 }
+                                        PathQuad { x: songTtl.width * 0.75; y: 2; controlX: songTtl.width * 0.625; controlY: -1 }
+                                        PathQuad { x: songTtl.width; y: 2; controlX: songTtl.width * 0.875; controlY: 5 }
+                                    }
+                                }
+                                // kẹp thư sau bài: kẹp giấy thép ở lề trái
+                                Shape {
+                                    visible: model.letter !== ""
+                                    x: -11; y: -6
+                                    width: 9; height: 24
+                                    ShapePath {
+                                        strokeColor: Qt.rgba(0.55, 0.55, 0.56, 1); strokeWidth: 1.5; fillColor: "transparent"
+                                        capStyle: ShapePath.RoundCap
+                                        startX: 6; startY: 16
+                                        PathLine { x: 6; y: 4 }
+                                        PathArc { x: 2; y: 4; radiusX: 2; radiusY: 2 }
+                                        PathLine { x: 2; y: 20 }
+                                        PathArc { x: 8; y: 20; radiusX: 3; radiusY: 3; direction: PathArc.Counterclockwise }
+                                        PathLine { x: 8; y: 2 }
+                                    }
+                                }
+                                // ghim một giây: mẩu giấy note vàng dán chờm mép dòng
+                                Item {
+                                    visible: model.pinAt >= 0 && !songRow.rowHot
+                                    x: parent.width - 86; y: 5
+                                    width: 36; height: 19
+                                    rotation: -4
+                                    Image { sourceSize.width: Math.ceil(width * win.texScale); asynchronous: true; anchors.fill: parent; source: win.asset("tex/sticky_y.png"); fillMode: Image.Stretch }
+                                    Text {
+                                        anchors.centerIn: parent
+                                        text: win.fmt(model.pinAt)
+                                        font.family: win.handFont; font.pixelSize: 10; color: win.ink
+                                    }
+                                }
+                                MouseArea {
+                                    id: songArea
+                                    anchors.fill: parent
+                                    enabled: !songRow.writing && win.recSent === ""
+                                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                    hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                    onContainsMouseChanged: {
+                                        if (containsMouse) { win.recHoverRow = index; win.recHoverAct = "row"; }
+                                        else if (win.recHoverRow === index && win.recHoverAct === "row") { win.recHoverRow = -1; win.recHoverAct = ""; }
+                                    }
+                                    onClicked: { win.recSel = index; win.recPanel = "song"; }
+                                }
+                                // biểu tượng thao tác nhanh hiện khi rê chuột vào dòng bài: cắt đoạn / kẹp thư / ghim giây / gạch bỏ (vector thuần, không hộp nút)
+                                Row {
+                                    anchors.right: parent.right; anchors.rightMargin: 2
+                                    anchors.verticalCenter: parent.verticalCenter; anchors.verticalCenterOffset: 2
+                                    spacing: 3
+                                    visible: songRow.rowHot
+                                    z: 2
+                                    // cắt một đoạn của bài (chiếc kéo nét mực)
+                                    Item {
+                                        width: 18; height: 18
+                                        Shape {
+                                            anchors.centerIn: parent; width: 13; height: 13
+                                            preferredRendererType: Shape.CurveRenderer
+                                            ShapePath {
+                                                strokeColor: actClipMa.containsMouse || songRow.trimmed ? win.ink : win.inkSoft
+                                                strokeWidth: actClipMa.containsMouse ? 1.55 : 1.3; fillColor: "transparent"
+                                                capStyle: ShapePath.RoundCap; joinStyle: ShapePath.RoundJoin
+                                                // hai vòng tay kéo bên trái
+                                                startX: 3.2; startY: 2.0
+                                                PathArc { x: 3.2; y: 5.6; radiusX: 1.8; radiusY: 1.8 }
+                                                PathArc { x: 3.2; y: 2.0; radiusX: 1.8; radiusY: 1.8 }
+                                                PathMove { x: 3.2; y: 7.4 }
+                                                PathArc { x: 3.2; y: 11.0; radiusX: 1.8; radiusY: 1.8 }
+                                                PathArc { x: 3.2; y: 7.4; radiusX: 1.8; radiusY: 1.8 }
+                                                // hai lưỡi kéo cắt chéo sang phải
+                                                PathMove { x: 4.8; y: 4.5 }
+                                                PathLine { x: 11.5; y: 9.8 }
+                                                PathMove { x: 4.8; y: 8.5 }
+                                                PathLine { x: 11.5; y: 3.2 }
+                                            }
+                                        }
+                                        MouseArea {
+                                            id: actClipMa
+                                            anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                            onContainsMouseChanged: {
+                                                if (containsMouse) { win.recHoverRow = index; win.recHoverAct = "clip"; }
+                                                else if (win.recHoverRow === index && win.recHoverAct === "clip") { win.recHoverRow = -1; win.recHoverAct = ""; }
+                                            }
+                                            onClicked: clipSheet.openFor(index)
+                                        }
+                                    }
+                                    // kẹp thư
+                                    Item {
+                                        width: 18; height: 18
+                                        Shape {
+                                            anchors.centerIn: parent; width: 10; height: 14
+                                            preferredRendererType: Shape.CurveRenderer
+                                            ShapePath {
+                                                strokeColor: actLetterMa.containsMouse || model.letter !== "" ? win.ink : win.inkSoft
+                                                strokeWidth: actLetterMa.containsMouse ? 1.65 : 1.35; fillColor: "transparent"
+                                                capStyle: ShapePath.RoundCap
+                                                startX: 6.5; startY: 10.5
+                                                PathLine { x: 6.5; y: 3 }
+                                                PathArc { x: 2.5; y: 3; radiusX: 2; radiusY: 2; direction: PathArc.Counterclockwise }
+                                                PathLine { x: 2.5; y: 11.5 }
+                                                PathArc { x: 8.5; y: 11.5; radiusX: 3; radiusY: 2.5; direction: PathArc.Counterclockwise }
+                                                PathLine { x: 8.5; y: 2 }
+                                            }
+                                        }
+                                        MouseArea {
+                                            id: actLetterMa
+                                            anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                            onContainsMouseChanged: {
+                                                if (containsMouse) { win.recHoverRow = index; win.recHoverAct = "letter"; }
+                                                else if (win.recHoverRow === index && win.recHoverAct === "letter") { win.recHoverRow = -1; win.recHoverAct = ""; }
+                                            }
+                                            onClicked: {
+                                                win.recSel = index;
+                                                letterIn.text = model.letter;
+                                                win.recPanel = "letter";
+                                                letterIn.forceActiveFocus();
+                                            }
+                                        }
+                                    }
+                                    // ghim một giây (tờ note gập góc)
+                                    Item {
+                                        width: 18; height: 18
+                                        Shape {
+                                            anchors.centerIn: parent; width: 13; height: 13
+                                            preferredRendererType: Shape.CurveRenderer
+                                            ShapePath {
+                                                strokeColor: actPinMa.containsMouse || model.pinAt >= 0 ? "#8a4b08" : win.inkSoft
+                                                strokeWidth: actPinMa.containsMouse ? 1.55 : 1.25
+                                                fillColor: model.pinAt >= 0 || actPinMa.containsMouse ? Qt.rgba(0.95, 0.84, 0.36, 0.55) : "transparent"
+                                                capStyle: ShapePath.RoundCap; joinStyle: ShapePath.RoundJoin
+                                                startX: 1.5; startY: 1.5
+                                                PathLine { x: 11.5; y: 1.5 }
+                                                PathLine { x: 11.5; y: 8.2 }
+                                                PathLine { x: 8.2; y: 11.5 }
+                                                PathLine { x: 1.5; y: 11.5 }
+                                                PathLine { x: 1.5; y: 1.5 }
+                                                PathMove { x: 8.2; y: 11.5 }
+                                                PathLine { x: 8.2; y: 8.2 }
+                                                PathLine { x: 11.5; y: 8.2 }
+                                            }
+                                        }
+                                        MouseArea {
+                                            id: actPinMa
+                                            anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                            onContainsMouseChanged: {
+                                                if (containsMouse) { win.recHoverRow = index; win.recHoverAct = "pin"; }
+                                                else if (win.recHoverRow === index && win.recHoverAct === "pin") { win.recHoverRow = -1; win.recHoverAct = ""; }
+                                            }
+                                            onClicked: {
+                                                win.recSel = index;
+                                                var st = model.clipStart || 0;
+                                                var en = model.clipEnd > st ? model.clipEnd : model.dur;
+                                                pinNote.at = model.pinAt >= 0 ? Math.max(st, Math.min(en, model.pinAt)) : Math.round(st + (en - st) * 0.3);
+                                                pinIn.text = model.pinText;
+                                                win.recPanel = "pin";
+                                                pinIn.forceActiveFocus();
+                                            }
+                                        }
+                                    }
+                                    // gạch bỏ bài (đỏ hoa hồng dịu)
+                                    Item {
+                                        width: 16; height: 18
+                                        Shape {
+                                            anchors.centerIn: parent; width: 9; height: 9
+                                            preferredRendererType: Shape.CurveRenderer
+                                            ShapePath {
+                                                strokeColor: actDelMa.containsMouse ? "#9f1239" : "#be3455"
+                                                strokeWidth: actDelMa.containsMouse ? 1.75 : 1.45; fillColor: "transparent"
+                                                capStyle: ShapePath.RoundCap
+                                                startX: 1.5; startY: 1.5
+                                                PathLine { x: 7.5; y: 7.5 }
+                                                PathMove { x: 7.5; y: 1.5 }
+                                                PathLine { x: 1.5; y: 7.5 }
+                                            }
+                                        }
+                                        MouseArea {
+                                            id: actDelMa
+                                            anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                            onContainsMouseChanged: {
+                                                if (containsMouse) { win.recHoverRow = index; win.recHoverAct = "del"; }
+                                                else if (win.recHoverRow === index && win.recHoverAct === "del") { win.recHoverRow = -1; win.recHoverAct = ""; }
+                                            }
+                                            onClicked: win.removeSong(index)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // lời nhắc viết chì dịu ở dòng cuối mặt A: dạy người dùng bấm vào bài để kẹp thư / ghim giây (tự ẩn khi đã có thư/ghim, hiện lại tên thao tác khi rê chuột)
+                        Text {
+                            visible: recList.count > 0 && win.recInkIdx < 0 && win.recSent === "" && win.recPanel === ""
+                                     && (win.recHoverAct !== "" || !win.recHasNotes)
+                            x: win.colX(0); y: win.rowBase(10) - height + 1
+                            width: win.colW
+                            elide: Text.ElideRight
+                            text: win.recHoverAct === "clip"
+                                ? win.tr("cắt một đoạn của bài này", "trim a clip of this song")
+                                : win.recHoverAct === "letter"
+                                    ? win.tr("kẹp thư sau bài này", "tuck a letter after this song")
+                                    : win.recHoverAct === "pin"
+                                        ? win.tr("ghim lời nhắn vào một giây", "pin a note to a moment")
+                                        : win.recHoverAct === "del"
+                                            ? win.tr("gạch bài này khỏi băng", "cross this song out")
+                                            : win.recHoverAct === "row"
+                                                ? win.tr("bấm để cắt đoạn, kẹp thư, ghim giây hoặc gạch", "click to trim, tuck a letter, pin or remove")
+                                                : win.tr("bấm vào tên bài để cắt đoạn, kẹp thư hoặc ghim giây", "click a song to trim, tuck a letter or pin a moment")
+                            font.family: win.handFont; font.pixelSize: 11
+                            color: win.recHoverAct === "del" ? "#be3455" : Qt.rgba(0.2, 0.15, 0.11, win.recHoverAct !== "" ? 0.78 : 0.52)
+                        }
+
+                        // dòng trống kế tiếp: viết thêm bài
+                        Item {
+                            readonly property var at: win.recNext
+                            visible: recList.count < win.recMax && win.recInkIdx < 0 && win.recSent === ""
+                            x: win.colX(at.side); y: win.rowBase(at.row) - height
+                            width: win.colW; height: win.recPitch
+                            Text {
+                                id: addText
+                                y: 3
+                                text: recList.count === 0 ? win.tr("bấm vào đây để chọn bài đầu tiên", "click here to pick the first song")
+                                                              : win.tr("thêm bài", "add a song")
+                                font.family: win.handFont; font.pixelSize: 14
+                                font.underline: addArea.containsMouse
+                                color: addArea.containsMouse ? win.ink : Qt.rgba(0.17, 0.13, 0.1, 0.55)
+                            }
+                            MouseArea {
+                                id: addArea
+                                width: addText.implicitWidth + 12; height: parent.height + 6; y: -3
+                                hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                onClicked: win.recPanel = "picker"
+                            }
+                        }
+                    }
+                }
+
+                // ---- đóng hộp để gửi; chưa đủ thì ghi lý do ngay trên hộp ----
+                // tách rạch ròi vùng bấm 'về kệ' (y=26), vùng 'gấp hộp lại' và dòng 'đổi người nhận' bên dưới
+                readonly property bool sendHot: win.recBlock === "" && recCaseArea.containsMouse && !pickRecArea.containsMouse && !recBackArea.containsMouse
+                MouseArea {
+                    id: recCaseArea
+                    x: 10; y: 92; width: 318; height: 248
+                    enabled: win.mode === "record" && win.recSent === "" && win.recPanel === ""
+                    hoverEnabled: true
+                    cursorShape: win.recBlock === "" ? Qt.PointingHandCursor : Qt.ArrowCursor
+                    onClicked: if (win.recBlock === "") win.sendRealMixtape()
+                    Accessible.role: Accessible.Button
+                    Accessible.name: win.recBlock === "" ? win.tr("Gấp hộp lại và gửi cho " + win.recToText, "Close the case and send it to " + win.recToText)
+                                                         : win.recBlock
+                    Accessible.onPressAction: if (win.recBlock === "") win.sendRealMixtape()
+                }
+                Column {
+                    x: 34; y: 236
+                    width: 266
+                    spacing: 4
+                    opacity: win.recSent === "" ? 1 : 0
+                    Behavior on opacity { NumberAnimation { duration: 240 } }
+                    Text {
+                        width: parent.width
+                        wrapMode: Text.WordWrap
+                        text: win.sendError !== "" ? win.sendError
+                            : win.recBlock === ""
+                            ? win.tr("gấp hộp lại, gửi cho " + win.recToText + (win.recTo.length > 1 ? " (" + win.recTo.length + " bạn)" : ""),
+                                     "close the case to send to " + win.recToText + (win.recTo.length > 1 ? " (" + win.recTo.length + " friends)" : ""))
+                            : win.recBlock
+                        font.family: win.handFont; font.pixelSize: win.recBlock === "" ? 20 : 17
+                        font.underline: recDesk.sendHot
+                        color: win.sendError !== "" ? "#f0a48c"
+                             : win.recBlock === "" ? (recDesk.sendHot ? "#fff6e6" : Qt.rgba(0.95, 0.9, 0.82, 0.9))
+                                                   : Qt.rgba(0.95, 0.9, 0.82, 0.8)
+                    }
+                    Text {
+                        width: parent.width
+                        wrapMode: Text.WordWrap
+                        visible: win.recBlock === ""
+                        text: win.recTo.length > 1
+                            ? win.tr("mỗi bạn có 7 ngày để mở, không mở thì băng quay về", "each friend has 7 days to open it, otherwise it comes back")
+                            : win.tr("bạn ấy có 7 ngày để mở, không mở thì băng quay về", "they have 7 days to open it, otherwise it comes back")
+                        font.family: win.handFont; font.pixelSize: 13
+                        color: Qt.rgba(0.95, 0.9, 0.82, 0.72)
+                    }
+                    // dòng viết tay đổi/thêm người nhận nằm tách biệt bên dưới vùng gấp hộp
+                    Item {
+                        width: pickRecText.implicitWidth + 18; height: pickRecText.implicitHeight + 12
+                        z: 2
+                        Row {
+                            y: 8
+                            spacing: 6
+                            Text {
+                                id: pickRecText
+                                text: win.recTo.length === 0
+                                    ? win.tr("chọn người nhận", "pick who gets it")
+                                    : win.recTo.length === 1
+                                        ? win.tr("đổi hoặc thêm người nhận", "change or add friends")
+                                        : win.tr("đổi người nhận (" + win.recTo.length + " bạn)", "edit recipients (" + win.recTo.length + " friends)")
+                                font.family: win.handFont; font.pixelSize: 16
+                                font.underline: pickRecArea.containsMouse || win.recTo.length === 0
+                                color: win.recTo.length === 0
+                                    ? (pickRecArea.containsMouse ? "#fecdd3" : "#fda4af")
+                                    : (pickRecArea.containsMouse ? "#fff6e6" : win.accentColor)
+                            }
                         }
                         MouseArea {
-                            id: toArea
-                            anchors.fill: parent; anchors.margins: -6
+                            id: pickRecArea
+                            anchors.fill: parent; anchors.margins: -4
+                            enabled: win.mode === "record" && win.recSent === ""
                             hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                             onClicked: { win.recFriendQuery = ""; win.recPanel = win.recPanel === "friends" ? "" : "friends"; }
                         }
                     }
                 }
-            }
-
-            // ---- bìa trắng mở phẳng ----
-            Item {
-                id: recCard
-                readonly property var q: recDesk.rr.jcard
-                anchors.fill: parent
-                opacity: 1 - recDesk.away
-                transform: Translate { x: -520 * recDesk.away; y: -60 * recDesk.away }
-                Image { asynchronous: true;
-                    readonly property var r: recDesk.rr.jcardRect
-                    x: r[0]; y: r[1]; width: r[2]; height: r[3]
-                    source: win.asset("render/rec_jcard_" + win.locale + ".png"); smooth: true; mipmap: true
+                // về kệ: cuộn làm dở để nguyên trên bàn
+                Text {
+                    id: recBack
+                    x: 34; y: 26
+                    text: win.tr("về kệ, để dành làm tiếp", "back to the shelf, finish later")
+                    visible: win.recSent === ""
+                    font.family: win.handFont; font.pixelSize: 17
+                    font.underline: recBackArea.containsMouse
+                    color: recBackArea.containsMouse ? "#fff6e6" : Qt.rgba(0.95, 0.9, 0.82, 0.8)
+                    MouseArea {
+                        id: recBackArea
+                        anchors.fill: parent; anchors.margins: -8
+                        hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                        onClicked: win.leaveRecord()
+                        Accessible.role: Accessible.Button
+                        Accessible.name: win.tr("Về kệ, làm tiếp sau", "Back to the shelf, finish later")
+                        Accessible.onPressAction: win.leaveRecord()
+                    }
                 }
-                Item {
-                    id: jcFace
-                    x: recCard.q.cx - width / 2; y: recCard.q.cy - height / 2
-                    width: recCard.q.w; height: recCard.q.h
-                    rotation: recCard.q.rot
-                    readonly property real cm: 46
+                // gửi xong
+                Column {
+                    anchors.centerIn: parent
+                    spacing: 10
+                    opacity: win.recSent === "" ? 0 : 1
+                    visible: opacity > 0
+                    Behavior on opacity { NumberAnimation { duration: win.lite ? 0 : 500 } }
+                    Text {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        width: 720; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap
+                        text: win.recSent === "sending" ? win.tr("đang gửi...", "sending...")
+                                                        : win.tr("đã gửi cho " + win.recToText, "sent to " + win.recToText)
+                        font.family: win.handFont; font.pixelSize: 34
+                        color: "#fff6e6"
+                    }
+                    Text {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        visible: win.recSent === "sent"
+                        text: win.recTo.length > 1
+                            ? win.tr("nghe xong là các bạn ấy báo cho mình biết", "you will hear back once they finish it")
+                            : win.tr("nghe xong là bạn ấy báo cho mình biết", "you will hear back once they finish it")
+                        font.family: win.handFont; font.pixelSize: 19
+                        color: Qt.rgba(0.95, 0.9, 0.82, 0.75)
+                    }
+                    Text {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        visible: win.recSent === "sent"
+                        text: win.tr("về kệ", "back to the shelf")
+                        font.family: win.handFont; font.pixelSize: 22
+                        font.underline: sentBack.containsMouse
+                        color: sentBack.containsMouse ? "#fff6e6" : Qt.rgba(0.95, 0.9, 0.82, 0.85)
+                        MouseArea {
+                            id: sentBack
+                            anchors.fill: parent; anchors.margins: -8
+                            hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                            onClicked: { recList.clear(); win.recRev++; win.recName = ""; win.leaveRecord(); }
+                        }
+                    }
+                }
 
-                    // nắp trên: ngày thu và tổng thời lượng mỗi mặt, đánh dấu STEREO
-                    Repeater {
-                        model: 2
-                        Item {
-                            readonly property real x0: modelData * 5.05 * jcFace.cm
-                            readonly property real secs: modelData === 0 ? win.recSides.a : win.recSides.b
-                            visible: secs > 0
-                            Text {
-                                x: parent.x0 + 1.38 * jcFace.cm; y: 0.38 * jcFace.cm - height / 2 - 1
-                                text: Qt.formatDate(new Date(), "dd")
-                                font.family: win.handFont; font.pixelSize: 12; color: win.ink
-                            }
-                            Text {
-                                x: parent.x0 + 1.93 * jcFace.cm; y: 0.38 * jcFace.cm - height / 2 - 1
-                                text: Qt.formatDate(new Date(), "MM")
-                                font.family: win.handFont; font.pixelSize: 12; color: win.ink
-                            }
-                            Text {
-                                x: parent.x0 + 2.36 * jcFace.cm; y: 0.38 * jcFace.cm - height / 2 - 1
-                                text: Qt.formatDate(new Date(), "yy")
-                                font.family: win.handFont; font.pixelSize: 12; color: win.ink
-                            }
-                            Text {
-                                x: parent.x0 + 1.4 * jcFace.cm; y: 0.66 * jcFace.cm - height / 2 - 1
-                                text: win.fmt(parent.secs)
-                                font.family: win.handFont; font.pixelSize: 12; color: win.ink
-                            }
-                            // dấu tích bút bi vào ô STEREO
-                            Shape {
-                                x: parent.x0 + 2.8 * jcFace.cm; y: 0.69 * jcFace.cm - 9
-                                width: 14; height: 12
-                                ShapePath {
-                                    strokeColor: win.ink; strokeWidth: 1.6; fillColor: "transparent"
-                                    capStyle: ShapePath.RoundCap; joinStyle: ShapePath.RoundJoin
-                                    startX: 1; startY: 6
-                                    PathLine { x: 5; y: 11 }
-                                    PathLine { x: 14; y: 0 }
+                // ---- bút bi: nằm yên bên phải bìa; viết thì cầm dựng xiên lên, ngòi bám đúng xương nét đang viết ----
+                Item {
+                    id: recPen
+                    anchors.fill: parent
+                    readonly property var p: recDesk.rr.pen
+                    readonly property var h: recDesk.rr.penHold
+                    readonly property point restTip: Qt.point(p.rest[0] - p.mid[0] + p.tip[0], p.rest[1] - p.mid[1] + p.tip[1])
+                    readonly property var row: win.recInkIdx >= 0 ? (win.recSides.list[win.recInkIdx] || null) : null
+                    readonly property bool writing: row !== null && win.recInk > 0 && win.recInk < 1
+                    readonly property var tip: win.recTipAt(win.recT)
+                    // trước khi viết: ngòi chờ ở đầu dòng; viết xong: dừng ở cuối nét
+                    readonly property point tipAt: !row ? restTip
+                        : win.cardPt(win.colX(row.side) + tip.x, win.rowBase(row.row) - win.recPitch + tip.y)
+                    property real tx: tipAt.x
+                    property real ty: tipAt.y
+                    Behavior on tx { enabled: !recPen.writing; NumberAnimation { duration: win.lite ? 0 : 420; easing.type: Easing.InOutCubic } }
+                    Behavior on ty { enabled: !recPen.writing; NumberAnimation { duration: win.lite ? 0 : 420; easing.type: Easing.InOutCubic } }
+                    // cầm lên (0 nằm, 1 cầm); nhấc ngòi khỏi giấy giữa hai nét
+                    property real held: row !== null ? 1 : 0
+                    Behavior on held { NumberAnimation { duration: win.lite ? 0 : 300; easing.type: Easing.InOutCubic } }
+                    property real hop: row !== null && !(writing && tip.down) ? 1 : 0
+                    Behavior on hop { NumberAnimation { duration: win.lite ? 0 : 70 } }
+                    opacity: 1 - 0.6 * recDesk.away
+                    Image { sourceSize.width: Math.ceil(width * win.texScale); asynchronous: true;
+                        x: recPen.tx - recPen.p.tip[0]; y: recPen.ty - recPen.p.tip[1]
+                        width: recPen.p.rect[2]; height: recPen.p.rect[3]
+                        source: win.asset("render/rec_pen.png"); smooth: true; mipmap: true
+                        opacity: 1 - recPen.held
+                        visible: opacity > 0
+                    }
+                    // nhìn từ trên xuống: nhấc ngòi thì cả bút dời nhẹ về phía tay, bóng tách khỏi ngòi
+                    Image { sourceSize.width: Math.ceil(width * win.texScale); asynchronous: true;
+                        x: recPen.tx - recPen.h.tip[0] + 3 * recPen.hop; y: recPen.ty - recPen.h.tip[1] + 2 * recPen.hop
+                        width: recPen.h.rect[2]; height: recPen.h.rect[3]
+                        source: win.asset("render/rec_pen_hold.png"); smooth: true; mipmap: true
+                        opacity: recPen.held
+                        visible: opacity > 0
+                        transform: Rotation {
+                            origin.x: recPen.h.tip[0]; origin.y: recPen.h.tip[1]
+                            // cổ tay lắc nhẹ theo nét lên xuống
+                            angle: recPen.writing ? (recPen.tip.y - win.recBase * 0.6) * 0.25 : 0
+                            Behavior on angle { NumberAnimation { duration: win.lite ? 0 : 90 } }
+                        }
+                    }
+                }
+
+                // ================= các tờ phiếu nổi trên bàn =================
+                // bấm ra ngoài phiếu thì đóng
+                MouseArea {
+                    anchors.fill: parent
+                    enabled: win.recPanel !== ""
+                    onClicked: { win.recPanel = ""; win.recSel = -1; }
+                }
+
+                // ---- chọn người nhận: tờ giấy kẻ ngang viết tay hỗ trợ rõ 2 chế độ (1 bạn / nhiều bạn) ----
+                PaperSlip {
+                    id: friendSlip
+                    shown: win.recPanel === "friends"
+                    x: 262; y: 254
+                    width: 300
+                    height: 136 + Math.max(1, win.recFilteredFriends.length) * 36 + (win.recMulti ? 28 : 0) + 46
+                    rotation: -1.5
+
+                    // Nuốt click bên trong tờ giấy để không đóng nhầm khi bấm vào nền trống
+                    MouseArea { anchors.fill: parent }
+
+                    // Tiêu đề + 2 lựa chọn viết tay (gạch chân bút bi / đánh dấu ấm, không khung nút cứng)
+                    Text {
+                        x: 18; y: 12
+                        text: win.tr("tặng cho", "for")
+                        font.family: win.handFont; font.pixelSize: 20; color: win.ink
+                    }
+                    Row {
+                        id: modeToggle
+                        x: 18; y: 48
+                        spacing: 22
+                        Repeater {
+                            model: [
+                                { multi: false, vi: "1 bạn", en: "1 friend" },
+                                { multi: true,  vi: "nhiều bạn", en: "several friends" }
+                            ]
+                            Item {
+                                readonly property bool active: win.recMulti === modelData.multi
+                                width: modeTxt.implicitWidth + 8; height: 28
+                                Rectangle {
+                                    visible: parent.active
+                                    anchors.bottom: parent.bottom; anchors.bottomMargin: 2
+                                    width: parent.width; height: 2
+                                    color: win.ink
+                                }
+                                Rectangle {
+                                    visible: parent.active
+                                    anchors.fill: parent; anchors.topMargin: 2; anchors.bottomMargin: 2
+                                    radius: 4
+                                    color: Qt.rgba(win.accentColor.r, win.accentColor.g, win.accentColor.b, 0.26)
+                                }
+                                Text {
+                                    id: modeTxt
+                                    anchors.centerIn: parent
+                                    text: win.tr(modelData.vi, modelData.en)
+                                    font.family: win.handFont; font.pixelSize: 16
+                                    color: parent.active || modeMa.containsMouse ? win.ink : Qt.rgba(0.2, 0.15, 0.11, 0.56)
+                                }
+                                MouseArea {
+                                    id: modeMa
+                                    anchors.fill: parent; anchors.margins: -4
+                                    hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                    onClicked: win.setRecMulti(modelData.multi)
                                 }
                             }
                         }
                     }
 
-                    // gáy: tên cuộn băng, viết tay giữa chữ C60 và logo
+                    // Ô lọc nhanh tên bạn trên dòng kẻ
                     Item {
-                        x: 1.95 * jcFace.cm; y: 1.1 * jcFace.cm
-                        width: 5.7 * jcFace.cm; height: 1.1 * jcFace.cm
+                        x: 18; y: 84
+                        width: friendSlip.width - 36; height: 28
+                        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Qt.rgba(0.22, 0.34, 0.56, friendSearch.activeFocus ? 0.65 : 0.28) }
                         TextInput {
-                            id: nameIn
-                            anchors.fill: parent
-                            verticalAlignment: TextInput.AlignVCenter
-                            horizontalAlignment: TextInput.AlignHCenter
-                            text: win.recName
-                            maximumLength: 40
-                            onTextEdited: win.recName = text
-                            font.family: win.handFont; font.pixelSize: 23
-                            color: win.ink
-                            selectByMouse: true
+                            id: friendSearch
+                            anchors.left: parent.left; anchors.right: clearSearchBtn.left; anchors.verticalCenter: parent.verticalCenter
+                            anchors.rightMargin: 6
+                            text: win.recFriendQuery
+                            onTextEdited: win.recFriendQuery = text
+                            font.family: win.handFont; font.pixelSize: 16
+                            color: win.ink; selectionColor: win.accentA(0.35)
                             clip: true
                         }
                         Text {
-                            anchors.centerIn: parent
-                            visible: nameIn.text === "" && nameIn.displayText === "" && !nameIn.inputMethodComposing && !nameIn.activeFocus
-                            text: win.tr("đặt tên cho cuộn băng", "name this tape")
-                            font.family: win.handFont; font.pixelSize: 18
-                            color: Qt.rgba(0.17, 0.13, 0.1, 0.45)
-                        }
-                        Rectangle {
-                            visible: nameIn.activeFocus
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            y: parent.height - 6; width: Math.max(80, nameIn.contentWidth + 20); height: 1.4
-                            color: Qt.rgba(0.17, 0.13, 0.1, 0.4)
-                        }
-                    }
-
-                    // danh sách bài viết tay: mặt A cột trái, mặt B cột phải
-                    Repeater {
-                        model: recList
-                        Item {
-                            id: songRow
-                            readonly property var at: (win.recSides.list[index] || { side: 0, row: 0 })
-                            readonly property bool writing: index >= 0 && index === win.recInkIdx
-                            readonly property bool trimmed: win.isTrimmed(model)
-                            readonly property bool rowHot: !writing && win.recSent === "" && win.recPanel === ""
-                                                           && (songArea.containsMouse || actClipMa.containsMouse || actLetterMa.containsMouse || actPinMa.containsMouse || actDelMa.containsMouse || win.recHoverRow === index)
-                            x: win.colX(at.side); y: win.rowBase(at.row) - height
-                            width: win.colW; height: win.recPitch
-                            Behavior on x { enabled: !songRow.writing; NumberAnimation { duration: win.lite ? 0 : 380; easing.type: Easing.OutCubic } }
-                            Behavior on y { enabled: !songRow.writing; NumberAnimation { duration: win.lite ? 0 : 380; easing.type: Easing.OutCubic } }
-                            // phần đã viết: cắt theo ngòi bút
-                            Item {
-                                id: inkClip
-                                width: parent.width
-                                height: parent.height + 12; y: -4
-                                Row {
-                                    id: rowLine
-                                    y: 4
-                                    // đang viết: chữ thật ẩn, inkPaper vẽ phần ngòi đã đi qua
-                                    opacity: songRow.writing ? 0 : 1
-                                    spacing: 4
-                                    Text {
-                                        id: numTxt
-                                        anchors.bottom: parent.bottom
-                                        text: (index + 1) + "."
-                                        font.family: win.handFont; font.pixelSize: 13; color: win.ink
-                                    }
-                                    Text {
-                                        id: songTtl
-                                        text: model.title
-                                        width: Math.min(implicitWidth, songRow.width - (songRow.rowHot ? 92 : (songRow.trimmed ? 68 : 54)))
-                                        elide: Text.ElideRight
-                                        font.family: win.handFont; font.pixelSize: 15
-                                        font.underline: songRow.rowHot
-                                        color: win.ink
-                                    }
-                                }
-                                Text {
-                                    anchors.right: parent.right; anchors.rightMargin: 3
-                                    y: 9
-                                    visible: (!songRow.writing || win.recInk > 0.98) && !songRow.rowHot
-                                    width: songRow.width
-                                    horizontalAlignment: Text.AlignRight
-                                    text: songRow.trimmed
-                                        ? (win.fmt(model.clipStart) + "–" + win.fmt(model.clipEnd))
-                                        : win.fmt(model.dur)
-                                    font.family: win.handFont; font.pixelSize: songRow.trimmed ? 10 : 11
-                                    color: songRow.trimmed ? win.ink : win.inkSoft
-                                }
-                            }
-                            onWritingChanged: if (writing) { win.recInkW = rowLine.implicitWidth; recProbe.measure(index + 1, model.title, numTxt.y + numTxt.baselineOffset, songTtl.x, songTtl.y + songTtl.baselineOffset); }
-                            // phần đã viết: tô dày quanh xương nét làm đường cắt rồi đổ chữ thật vào trong, chỉ lộ chỗ ngòi đã qua.
-                            // Canvas ở Qt này nhân nét vẽ theo tỉ lệ màn nhưng bộ đệm chỉ to bằng kích thước logic:
-                            // cho canvas to gấp tỉ lệ màn rồi thu lại bằng scale, mỗi điểm ảnh bộ đệm trùng một điểm ảnh thật
-                            Canvas {
-                                id: inkPaper
-                                readonly property real dpr: Screen.devicePixelRatio
-                                visible: songRow.writing && win.recProf !== null
-                                y: inkClip.y
-                                width: inkClip.width * dpr; height: inkClip.height * dpr
-                                scale: 1 / dpr; transformOrigin: Item.TopLeft
-                                readonly property real t: songRow.writing ? win.recT : -1
-                                onTChanged: if (songRow.writing) requestPaint()
-                                onPaint: {
-                                    var c = getContext("2d");
-                                    c.reset();
-                                    c.clearRect(0, 0, width, height);
-                                    if (!win.recProf) return;
-                                    c.scale(dpr, dpr);
-                                    HW.clipPath(c, win.recProf, t, 0, 4);
-                                    c.fillStyle = win.ink;
-                                    c.font = "13px '" + win.handFont + "'";
-                                    c.fillText((index + 1) + ".", 0, 4 + numTxt.y + numTxt.baselineOffset);
-                                    c.font = "15px '" + win.handFont + "'";
-                                    c.fillText(model.title, songTtl.x, 4 + songTtl.y + songTtl.baselineOffset);
-                                }
-                            }
-                            // bài chưa có bản online: gạch dưới lượn bằng bút chì đỏ
-                            Shape {
-                                visible: !model.yt && !songRow.writing
-                                x: 18; y: parent.height - 1
-                                width: songTtl.width; height: 5
-                                ShapePath {
-                                    strokeColor: Qt.rgba(0.7, 0.3, 0.2, 0.85); strokeWidth: 1.3; fillColor: "transparent"
-                                    startX: 0; startY: 2
-                                    PathQuad { x: songTtl.width * 0.25; y: 2; controlX: songTtl.width * 0.125; controlY: -1 }
-                                    PathQuad { x: songTtl.width * 0.5; y: 2; controlX: songTtl.width * 0.375; controlY: 5 }
-                                    PathQuad { x: songTtl.width * 0.75; y: 2; controlX: songTtl.width * 0.625; controlY: -1 }
-                                    PathQuad { x: songTtl.width; y: 2; controlX: songTtl.width * 0.875; controlY: 5 }
-                                }
-                            }
-                            // kẹp thư sau bài: kẹp giấy thép ở lề trái
-                            Shape {
-                                visible: model.letter !== ""
-                                x: -11; y: -6
-                                width: 9; height: 24
-                                ShapePath {
-                                    strokeColor: Qt.rgba(0.55, 0.55, 0.56, 1); strokeWidth: 1.5; fillColor: "transparent"
-                                    capStyle: ShapePath.RoundCap
-                                    startX: 6; startY: 16
-                                    PathLine { x: 6; y: 4 }
-                                    PathArc { x: 2; y: 4; radiusX: 2; radiusY: 2 }
-                                    PathLine { x: 2; y: 20 }
-                                    PathArc { x: 8; y: 20; radiusX: 3; radiusY: 3; direction: PathArc.Counterclockwise }
-                                    PathLine { x: 8; y: 2 }
-                                }
-                            }
-                            // ghim một giây: mẩu giấy note vàng dán chờm mép dòng
-                            Item {
-                                visible: model.pinAt >= 0 && !songRow.rowHot
-                                x: parent.width - 86; y: 5
-                                width: 36; height: 19
-                                rotation: -4
-                                Image { asynchronous: true; anchors.fill: parent; source: win.asset("tex/sticky_y.png"); fillMode: Image.Stretch }
-                                Text {
-                                    anchors.centerIn: parent
-                                    text: win.fmt(model.pinAt)
-                                    font.family: win.handFont; font.pixelSize: 10; color: win.ink
-                                }
-                            }
-                            MouseArea {
-                                id: songArea
-                                anchors.fill: parent
-                                enabled: !songRow.writing && win.recSent === ""
-                                acceptedButtons: Qt.LeftButton | Qt.RightButton
-                                hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                onContainsMouseChanged: {
-                                    if (containsMouse) { win.recHoverRow = index; win.recHoverAct = "row"; }
-                                    else if (win.recHoverRow === index && win.recHoverAct === "row") { win.recHoverRow = -1; win.recHoverAct = ""; }
-                                }
-                                onClicked: { win.recSel = index; win.recPanel = "song"; }
-                            }
-                            // biểu tượng thao tác nhanh hiện khi rê chuột vào dòng bài: cắt đoạn / kẹp thư / ghim giây / gạch bỏ (vector thuần, không hộp nút)
-                            Row {
-                                anchors.right: parent.right; anchors.rightMargin: 2
-                                anchors.verticalCenter: parent.verticalCenter; anchors.verticalCenterOffset: 2
-                                spacing: 3
-                                visible: songRow.rowHot
-                                z: 2
-                                // cắt một đoạn của bài (chiếc kéo nét mực)
-                                Item {
-                                    width: 18; height: 18
-                                    Shape {
-                                        anchors.centerIn: parent; width: 13; height: 13
-                                        preferredRendererType: Shape.CurveRenderer
-                                        ShapePath {
-                                            strokeColor: actClipMa.containsMouse || songRow.trimmed ? win.ink : win.inkSoft
-                                            strokeWidth: actClipMa.containsMouse ? 1.55 : 1.3; fillColor: "transparent"
-                                            capStyle: ShapePath.RoundCap; joinStyle: ShapePath.RoundJoin
-                                            // hai vòng tay kéo bên trái
-                                            startX: 3.2; startY: 2.0
-                                            PathArc { x: 3.2; y: 5.6; radiusX: 1.8; radiusY: 1.8 }
-                                            PathArc { x: 3.2; y: 2.0; radiusX: 1.8; radiusY: 1.8 }
-                                            PathMove { x: 3.2; y: 7.4 }
-                                            PathArc { x: 3.2; y: 11.0; radiusX: 1.8; radiusY: 1.8 }
-                                            PathArc { x: 3.2; y: 7.4; radiusX: 1.8; radiusY: 1.8 }
-                                            // hai lưỡi kéo cắt chéo sang phải
-                                            PathMove { x: 4.8; y: 4.5 }
-                                            PathLine { x: 11.5; y: 9.8 }
-                                            PathMove { x: 4.8; y: 8.5 }
-                                            PathLine { x: 11.5; y: 3.2 }
-                                        }
-                                    }
-                                    MouseArea {
-                                        id: actClipMa
-                                        anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                        onContainsMouseChanged: {
-                                            if (containsMouse) { win.recHoverRow = index; win.recHoverAct = "clip"; }
-                                            else if (win.recHoverRow === index && win.recHoverAct === "clip") { win.recHoverRow = -1; win.recHoverAct = ""; }
-                                        }
-                                        onClicked: clipSheet.openFor(index)
-                                    }
-                                }
-                                // kẹp thư
-                                Item {
-                                    width: 18; height: 18
-                                    Shape {
-                                        anchors.centerIn: parent; width: 10; height: 14
-                                        preferredRendererType: Shape.CurveRenderer
-                                        ShapePath {
-                                            strokeColor: actLetterMa.containsMouse || model.letter !== "" ? win.ink : win.inkSoft
-                                            strokeWidth: actLetterMa.containsMouse ? 1.65 : 1.35; fillColor: "transparent"
-                                            capStyle: ShapePath.RoundCap
-                                            startX: 6.5; startY: 10.5
-                                            PathLine { x: 6.5; y: 3 }
-                                            PathArc { x: 2.5; y: 3; radiusX: 2; radiusY: 2; direction: PathArc.Counterclockwise }
-                                            PathLine { x: 2.5; y: 11.5 }
-                                            PathArc { x: 8.5; y: 11.5; radiusX: 3; radiusY: 2.5; direction: PathArc.Counterclockwise }
-                                            PathLine { x: 8.5; y: 2 }
-                                        }
-                                    }
-                                    MouseArea {
-                                        id: actLetterMa
-                                        anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                        onContainsMouseChanged: {
-                                            if (containsMouse) { win.recHoverRow = index; win.recHoverAct = "letter"; }
-                                            else if (win.recHoverRow === index && win.recHoverAct === "letter") { win.recHoverRow = -1; win.recHoverAct = ""; }
-                                        }
-                                        onClicked: {
-                                            win.recSel = index;
-                                            letterIn.text = model.letter;
-                                            win.recPanel = "letter";
-                                            letterIn.forceActiveFocus();
-                                        }
-                                    }
-                                }
-                                // ghim một giây (tờ note gập góc)
-                                Item {
-                                    width: 18; height: 18
-                                    Shape {
-                                        anchors.centerIn: parent; width: 13; height: 13
-                                        preferredRendererType: Shape.CurveRenderer
-                                        ShapePath {
-                                            strokeColor: actPinMa.containsMouse || model.pinAt >= 0 ? "#8a4b08" : win.inkSoft
-                                            strokeWidth: actPinMa.containsMouse ? 1.55 : 1.25
-                                            fillColor: model.pinAt >= 0 || actPinMa.containsMouse ? Qt.rgba(0.95, 0.84, 0.36, 0.55) : "transparent"
-                                            capStyle: ShapePath.RoundCap; joinStyle: ShapePath.RoundJoin
-                                            startX: 1.5; startY: 1.5
-                                            PathLine { x: 11.5; y: 1.5 }
-                                            PathLine { x: 11.5; y: 8.2 }
-                                            PathLine { x: 8.2; y: 11.5 }
-                                            PathLine { x: 1.5; y: 11.5 }
-                                            PathLine { x: 1.5; y: 1.5 }
-                                            PathMove { x: 8.2; y: 11.5 }
-                                            PathLine { x: 8.2; y: 8.2 }
-                                            PathLine { x: 11.5; y: 8.2 }
-                                        }
-                                    }
-                                    MouseArea {
-                                        id: actPinMa
-                                        anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                        onContainsMouseChanged: {
-                                            if (containsMouse) { win.recHoverRow = index; win.recHoverAct = "pin"; }
-                                            else if (win.recHoverRow === index && win.recHoverAct === "pin") { win.recHoverRow = -1; win.recHoverAct = ""; }
-                                        }
-                                        onClicked: {
-                                            win.recSel = index;
-                                            var st = model.clipStart || 0;
-                                            var en = model.clipEnd > st ? model.clipEnd : model.dur;
-                                            pinNote.at = model.pinAt >= 0 ? Math.max(st, Math.min(en, model.pinAt)) : Math.round(st + (en - st) * 0.3);
-                                            pinIn.text = model.pinText;
-                                            win.recPanel = "pin";
-                                            pinIn.forceActiveFocus();
-                                        }
-                                    }
-                                }
-                                // gạch bỏ bài (đỏ hoa hồng dịu)
-                                Item {
-                                    width: 16; height: 18
-                                    Shape {
-                                        anchors.centerIn: parent; width: 9; height: 9
-                                        preferredRendererType: Shape.CurveRenderer
-                                        ShapePath {
-                                            strokeColor: actDelMa.containsMouse ? "#9f1239" : "#be3455"
-                                            strokeWidth: actDelMa.containsMouse ? 1.75 : 1.45; fillColor: "transparent"
-                                            capStyle: ShapePath.RoundCap
-                                            startX: 1.5; startY: 1.5
-                                            PathLine { x: 7.5; y: 7.5 }
-                                            PathMove { x: 7.5; y: 1.5 }
-                                            PathLine { x: 1.5; y: 7.5 }
-                                        }
-                                    }
-                                    MouseArea {
-                                        id: actDelMa
-                                        anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                        onContainsMouseChanged: {
-                                            if (containsMouse) { win.recHoverRow = index; win.recHoverAct = "del"; }
-                                            else if (win.recHoverRow === index && win.recHoverAct === "del") { win.recHoverRow = -1; win.recHoverAct = ""; }
-                                        }
-                                        onClicked: win.removeSong(index)
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // lời nhắc viết chì dịu ở dòng cuối mặt A: dạy người dùng bấm vào bài để kẹp thư / ghim giây (tự ẩn khi đã có thư/ghim, hiện lại tên thao tác khi rê chuột)
-                    Text {
-                        visible: recList.count > 0 && win.recInkIdx < 0 && win.recSent === "" && win.recPanel === ""
-                                 && (win.recHoverAct !== "" || !win.recHasNotes)
-                        x: win.colX(0); y: win.rowBase(10) - height + 1
-                        width: win.colW
-                        elide: Text.ElideRight
-                        text: win.recHoverAct === "clip"
-                            ? win.tr("cắt một đoạn của bài này", "trim a clip of this song")
-                            : win.recHoverAct === "letter"
-                                ? win.tr("kẹp thư sau bài này", "tuck a letter after this song")
-                                : win.recHoverAct === "pin"
-                                    ? win.tr("ghim lời nhắn vào một giây", "pin a note to a moment")
-                                    : win.recHoverAct === "del"
-                                        ? win.tr("gạch bài này khỏi băng", "cross this song out")
-                                        : win.recHoverAct === "row"
-                                            ? win.tr("bấm để cắt đoạn, kẹp thư, ghim giây hoặc gạch", "click to trim, tuck a letter, pin or remove")
-                                            : win.tr("bấm vào tên bài để cắt đoạn, kẹp thư hoặc ghim giây", "click a song to trim, tuck a letter or pin a moment")
-                        font.family: win.handFont; font.pixelSize: 11
-                        color: win.recHoverAct === "del" ? "#be3455" : Qt.rgba(0.2, 0.15, 0.11, win.recHoverAct !== "" ? 0.78 : 0.52)
-                    }
-
-                    // dòng trống kế tiếp: viết thêm bài
-                    Item {
-                        readonly property var at: win.recNext
-                        visible: recList.count < win.recMax && win.recInkIdx < 0 && win.recSent === ""
-                        x: win.colX(at.side); y: win.rowBase(at.row) - height
-                        width: win.colW; height: win.recPitch
-                        Text {
-                            id: addText
-                            y: 3
-                            text: recList.count === 0 ? win.tr("bấm vào đây để chọn bài đầu tiên", "click here to pick the first song")
-                                                          : win.tr("thêm bài", "add a song")
-                            font.family: win.handFont; font.pixelSize: 14
-                            font.underline: addArea.containsMouse
-                            color: addArea.containsMouse ? win.ink : Qt.rgba(0.17, 0.13, 0.1, 0.55)
-                        }
-                        MouseArea {
-                            id: addArea
-                            width: addText.implicitWidth + 12; height: parent.height + 6; y: -3
-                            hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                            onClicked: win.recPanel = "picker"
-                        }
-                    }
-                }
-            }
-
-            // ---- đóng hộp để gửi; chưa đủ thì ghi lý do ngay trên hộp ----
-            // tách rạch ròi vùng bấm 'về kệ' (y=26), vùng 'gấp hộp lại' và dòng 'đổi người nhận' bên dưới
-            readonly property bool sendHot: win.recBlock === "" && recCaseArea.containsMouse && !pickRecArea.containsMouse && !recBackArea.containsMouse
-            MouseArea {
-                id: recCaseArea
-                x: 10; y: 92; width: 318; height: 248
-                enabled: win.mode === "record" && win.recSent === "" && win.recPanel === ""
-                hoverEnabled: true
-                cursorShape: win.recBlock === "" ? Qt.PointingHandCursor : Qt.ArrowCursor
-                onClicked: if (win.recBlock === "") win.sendRealMixtape()
-                Accessible.role: Accessible.Button
-                Accessible.name: win.recBlock === "" ? win.tr("Gấp hộp lại và gửi cho " + win.recToText, "Close the case and send it to " + win.recToText)
-                                                     : win.recBlock
-                Accessible.onPressAction: if (win.recBlock === "") win.sendRealMixtape()
-            }
-            Timer { id: recSendT; interval: win.lite ? 10 : 1700; onTriggered: win.recSent = "sent" }
-            Column {
-                x: 34; y: 236
-                width: 266
-                spacing: 4
-                opacity: win.recSent === "" ? 1 : 0
-                Behavior on opacity { NumberAnimation { duration: 240 } }
-                Text {
-                    width: parent.width
-                    wrapMode: Text.WordWrap
-                    text: win.sendError !== "" ? win.sendError
-                        : win.recBlock === ""
-                        ? win.tr("gấp hộp lại, gửi cho " + win.recToText + (win.recTo.length > 1 ? " (" + win.recTo.length + " bạn)" : ""),
-                                 "close the case to send to " + win.recToText + (win.recTo.length > 1 ? " (" + win.recTo.length + " friends)" : ""))
-                        : win.recBlock
-                    font.family: win.handFont; font.pixelSize: win.recBlock === "" ? 20 : 17
-                    font.underline: recDesk.sendHot
-                    color: win.sendError !== "" ? "#f0a48c"
-                         : win.recBlock === "" ? (recDesk.sendHot ? "#fff6e6" : Qt.rgba(0.95, 0.9, 0.82, 0.9))
-                                               : Qt.rgba(0.95, 0.9, 0.82, 0.8)
-                }
-                Text {
-                    width: parent.width
-                    wrapMode: Text.WordWrap
-                    visible: win.recBlock === ""
-                    text: win.recTo.length > 1
-                        ? win.tr("mỗi bạn có 7 ngày để mở, không mở thì băng quay về", "each friend has 7 days to open it, otherwise it comes back")
-                        : win.tr("bạn ấy có 7 ngày để mở, không mở thì băng quay về", "they have 7 days to open it, otherwise it comes back")
-                    font.family: win.handFont; font.pixelSize: 13
-                    color: Qt.rgba(0.95, 0.9, 0.82, 0.72)
-                }
-                // dòng viết tay đổi/thêm người nhận nằm tách biệt bên dưới vùng gấp hộp
-                Item {
-                    width: pickRecText.implicitWidth + 18; height: pickRecText.implicitHeight + 12
-                    z: 2
-                    Row {
-                        y: 8
-                        spacing: 6
-                        Text {
-                            id: pickRecText
-                            text: win.recTo.length === 0
-                                ? win.tr("chọn người nhận", "pick who gets it")
-                                : win.recTo.length === 1
-                                    ? win.tr("đổi hoặc thêm người nhận", "change or add friends")
-                                    : win.tr("đổi người nhận (" + win.recTo.length + " bạn)", "edit recipients (" + win.recTo.length + " friends)")
-                            font.family: win.handFont; font.pixelSize: 16
-                            font.underline: pickRecArea.containsMouse || win.recTo.length === 0
-                            color: win.recTo.length === 0
-                                ? (pickRecArea.containsMouse ? "#fecdd3" : "#fda4af")
-                                : (pickRecArea.containsMouse ? "#fff6e6" : win.accentColor)
-                        }
-                    }
-                    MouseArea {
-                        id: pickRecArea
-                        anchors.fill: parent; anchors.margins: -4
-                        enabled: win.mode === "record" && win.recSent === ""
-                        hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                        onClicked: { win.recFriendQuery = ""; win.recPanel = win.recPanel === "friends" ? "" : "friends"; }
-                    }
-                }
-            }
-            // về kệ: cuộn làm dở để nguyên trên bàn
-            Text {
-                id: recBack
-                x: 34; y: 26
-                text: win.tr("về kệ, để dành làm tiếp", "back to the shelf, finish later")
-                visible: win.recSent === ""
-                font.family: win.handFont; font.pixelSize: 17
-                font.underline: recBackArea.containsMouse
-                color: recBackArea.containsMouse ? "#fff6e6" : Qt.rgba(0.95, 0.9, 0.82, 0.8)
-                MouseArea {
-                    id: recBackArea
-                    anchors.fill: parent; anchors.margins: -8
-                    hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                    onClicked: win.leaveRecord()
-                    Accessible.role: Accessible.Button
-                    Accessible.name: win.tr("Về kệ, làm tiếp sau", "Back to the shelf, finish later")
-                    Accessible.onPressAction: win.leaveRecord()
-                }
-            }
-            // gửi xong
-            Column {
-                anchors.centerIn: parent
-                spacing: 10
-                opacity: win.recSent === "" ? 0 : 1
-                visible: opacity > 0
-                Behavior on opacity { NumberAnimation { duration: win.lite ? 0 : 500 } }
-                Text {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    width: 720; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap
-                    text: win.recSent === "sending" ? win.tr("đang gửi...", "sending...")
-                                                    : win.tr("đã gửi cho " + win.recToText, "sent to " + win.recToText)
-                    font.family: win.handFont; font.pixelSize: 34
-                    color: "#fff6e6"
-                }
-                Text {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    visible: win.recSent === "sent"
-                    text: win.recTo.length > 1
-                        ? win.tr("nghe xong là các bạn ấy báo cho mình biết", "you will hear back once they finish it")
-                        : win.tr("nghe xong là bạn ấy báo cho mình biết", "you will hear back once they finish it")
-                    font.family: win.handFont; font.pixelSize: 19
-                    color: Qt.rgba(0.95, 0.9, 0.82, 0.75)
-                }
-                Text {
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    visible: win.recSent === "sent"
-                    text: win.tr("về kệ", "back to the shelf")
-                    font.family: win.handFont; font.pixelSize: 22
-                    font.underline: sentBack.containsMouse
-                    color: sentBack.containsMouse ? "#fff6e6" : Qt.rgba(0.95, 0.9, 0.82, 0.85)
-                    MouseArea {
-                        id: sentBack
-                        anchors.fill: parent; anchors.margins: -8
-                        hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                        onClicked: { recList.clear(); win.recRev++; win.recName = ""; win.leaveRecord(); }
-                    }
-                }
-            }
-
-            // ---- bút bi: nằm yên bên phải bìa; viết thì cầm dựng xiên lên, ngòi bám đúng xương nét đang viết ----
-            Item {
-                id: recPen
-                anchors.fill: parent
-                readonly property var p: recDesk.rr.pen
-                readonly property var h: recDesk.rr.penHold
-                readonly property point restTip: Qt.point(p.rest[0] - p.mid[0] + p.tip[0], p.rest[1] - p.mid[1] + p.tip[1])
-                readonly property var row: win.recInkIdx >= 0 ? (win.recSides.list[win.recInkIdx] || null) : null
-                readonly property bool writing: row !== null && win.recInk > 0 && win.recInk < 1
-                readonly property var tip: win.recTipAt(win.recT)
-                // trước khi viết: ngòi chờ ở đầu dòng; viết xong: dừng ở cuối nét
-                readonly property point tipAt: !row ? restTip
-                    : win.cardPt(win.colX(row.side) + tip.x, win.rowBase(row.row) - win.recPitch + tip.y)
-                property real tx: tipAt.x
-                property real ty: tipAt.y
-                Behavior on tx { enabled: !recPen.writing; NumberAnimation { duration: win.lite ? 0 : 420; easing.type: Easing.InOutCubic } }
-                Behavior on ty { enabled: !recPen.writing; NumberAnimation { duration: win.lite ? 0 : 420; easing.type: Easing.InOutCubic } }
-                // cầm lên (0 nằm, 1 cầm); nhấc ngòi khỏi giấy giữa hai nét
-                property real held: row !== null ? 1 : 0
-                Behavior on held { NumberAnimation { duration: win.lite ? 0 : 300; easing.type: Easing.InOutCubic } }
-                property real hop: row !== null && !(writing && tip.down) ? 1 : 0
-                Behavior on hop { NumberAnimation { duration: win.lite ? 0 : 70 } }
-                opacity: 1 - 0.6 * recDesk.away
-                Image { asynchronous: true;
-                    x: recPen.tx - recPen.p.tip[0]; y: recPen.ty - recPen.p.tip[1]
-                    width: recPen.p.rect[2]; height: recPen.p.rect[3]
-                    source: win.asset("render/rec_pen.png"); smooth: true; mipmap: true
-                    opacity: 1 - recPen.held
-                    visible: opacity > 0
-                }
-                // nhìn từ trên xuống: nhấc ngòi thì cả bút dời nhẹ về phía tay, bóng tách khỏi ngòi
-                Image { asynchronous: true;
-                    x: recPen.tx - recPen.h.tip[0] + 3 * recPen.hop; y: recPen.ty - recPen.h.tip[1] + 2 * recPen.hop
-                    width: recPen.h.rect[2]; height: recPen.h.rect[3]
-                    source: win.asset("render/rec_pen_hold.png"); smooth: true; mipmap: true
-                    opacity: recPen.held
-                    visible: opacity > 0
-                    transform: Rotation {
-                        origin.x: recPen.h.tip[0]; origin.y: recPen.h.tip[1]
-                        // cổ tay lắc nhẹ theo nét lên xuống
-                        angle: recPen.writing ? (recPen.tip.y - win.recBase * 0.6) * 0.25 : 0
-                        Behavior on angle { NumberAnimation { duration: win.lite ? 0 : 90 } }
-                    }
-                }
-            }
-
-            // ================= các tờ phiếu nổi trên bàn =================
-            // bấm ra ngoài phiếu thì đóng
-            MouseArea {
-                anchors.fill: parent
-                enabled: win.recPanel !== ""
-                onClicked: { win.recPanel = ""; win.recSel = -1; }
-            }
-
-            // ---- chọn người nhận: tờ giấy kẻ ngang viết tay hỗ trợ rõ 2 chế độ (1 bạn / nhiều bạn) ----
-            PaperSlip {
-                id: friendSlip
-                shown: win.recPanel === "friends"
-                x: 262; y: 254
-                width: 300
-                height: 136 + Math.max(1, win.recFilteredFriends.length) * 36 + (win.recMulti ? 28 : 0) + 46
-                rotation: -1.5
-
-                // Nuốt click bên trong tờ giấy để không đóng nhầm khi bấm vào nền trống
-                MouseArea { anchors.fill: parent }
-
-                // Tiêu đề + 2 lựa chọn viết tay (gạch chân bút bi / đánh dấu ấm, không khung nút cứng)
-                Text {
-                    x: 18; y: 12
-                    text: win.tr("tặng cho", "for")
-                    font.family: win.handFont; font.pixelSize: 20; color: win.ink
-                }
-                Row {
-                    id: modeToggle
-                    x: 18; y: 48
-                    spacing: 22
-                    Repeater {
-                        model: [
-                            { multi: false, vi: "1 bạn", en: "1 friend" },
-                            { multi: true,  vi: "nhiều bạn", en: "several friends" }
-                        ]
-                        Item {
-                            readonly property bool active: win.recMulti === modelData.multi
-                            width: modeTxt.implicitWidth + 8; height: 28
-                            Rectangle {
-                                visible: parent.active
-                                anchors.bottom: parent.bottom; anchors.bottomMargin: 2
-                                width: parent.width; height: 2
-                                color: win.ink
-                            }
-                            Rectangle {
-                                visible: parent.active
-                                anchors.fill: parent; anchors.topMargin: 2; anchors.bottomMargin: 2
-                                radius: 4
-                                color: Qt.rgba(win.accentColor.r, win.accentColor.g, win.accentColor.b, 0.26)
-                            }
-                            Text {
-                                id: modeTxt
-                                anchors.centerIn: parent
-                                text: win.tr(modelData.vi, modelData.en)
-                                font.family: win.handFont; font.pixelSize: 16
-                                color: parent.active || modeMa.containsMouse ? win.ink : Qt.rgba(0.2, 0.15, 0.11, 0.56)
-                            }
-                            MouseArea {
-                                id: modeMa
-                                anchors.fill: parent; anchors.margins: -4
-                                hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                onClicked: win.setRecMulti(modelData.multi)
-                            }
-                        }
-                    }
-                }
-
-                // Ô lọc nhanh tên bạn trên dòng kẻ
-                Item {
-                    x: 18; y: 84
-                    width: friendSlip.width - 36; height: 28
-                    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Qt.rgba(0.22, 0.34, 0.56, friendSearch.activeFocus ? 0.65 : 0.28) }
-                    TextInput {
-                        id: friendSearch
-                        anchors.left: parent.left; anchors.right: clearSearchBtn.left; anchors.verticalCenter: parent.verticalCenter
-                        anchors.rightMargin: 6
-                        text: win.recFriendQuery
-                        onTextEdited: win.recFriendQuery = text
-                        font.family: win.handFont; font.pixelSize: 16
-                        color: win.ink; selectionColor: win.accentA(0.35)
-                        clip: true
-                    }
-                    Text {
-                        anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
-                        visible: friendSearch.text === "" && friendSearch.displayText === "" && !friendSearch.inputMethodComposing
-                        text: win.tr("tìm tên bạn...", "search friends...")
-                        font.family: win.handFont; font.pixelSize: 15
-                        color: Qt.rgba(0.2, 0.15, 0.11, 0.44)
-                    }
-                    Item {
-                        id: clearSearchBtn
-                        anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-                        width: visible ? 18 : 0; height: 18
-                        visible: win.recFriendQuery !== ""
-                        Shape {
-                            anchors.centerIn: parent; width: 10; height: 10
-                            preferredRendererType: Shape.CurveRenderer
-                            ShapePath {
-                                strokeColor: "#be3455"; strokeWidth: 1.6; fillColor: "transparent"; capStyle: ShapePath.RoundCap
-                                startX: 2; startY: 2
-                                PathLine { x: 8; y: 8 }
-                                PathMove { x: 8; y: 2 }
-                                PathLine { x: 2; y: 8 }
-                            }
-                        }
-                        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: { win.recFriendQuery = ""; friendSearch.text = ""; } }
-                    }
-                }
-
-                // Hàng thao tác nhanh khi ở chế độ nhiều bạn (viết tay cùng bộ font giấy nháp)
-                Item {
-                    x: 18; y: 118
-                    width: friendSlip.width - 36; height: win.recMulti ? 26 : 0
-                    visible: win.recMulti
-                    Row {
-                        anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
-                        spacing: 16
-                        Text {
-                            text: win.tr("chọn tất cả", "select all")
-                            font.family: win.handFont; font.pixelSize: 14
-                            font.underline: allMa.containsMouse
-                            color: win.recTo.length === win.friends.length ? Qt.rgba(0.2, 0.15, 0.11, 0.38) : win.ink
-                            MouseArea {
-                                id: allMa
-                                anchors.fill: parent; anchors.margins: -4
-                                hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                onClicked: win.recTo = win.friends.slice()
-                            }
-                        }
-                        Text {
-                            visible: win.recTo.length > 0
-                            text: win.tr("bỏ chọn", "clear")
-                            font.family: win.handFont; font.pixelSize: 14
-                            font.underline: clrMa.containsMouse
-                            color: clrMa.containsMouse ? "#9f1239" : "#be3455"
-                            MouseArea {
-                                id: clrMa
-                                anchors.fill: parent; anchors.margins: -4
-                                hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                onClicked: win.recTo = []
-                            }
-                        }
-                    }
-                }
-
-                // Danh sách bạn bè
-                Column {
-                    x: 0; y: win.recMulti ? 148 : 122
-                    width: friendSlip.width
-                    Repeater {
-                        model: win.recFilteredFriends
-                        Item {
-                            readonly property bool on: win.recTo.indexOf(modelData) >= 0
-                            width: friendSlip.width; height: 36
-                            Rectangle {
-                                anchors.fill: parent
-                                color: parent.on
-                                    ? Qt.rgba(win.accentColor.r, win.accentColor.g, win.accentColor.b, 0.18)
-                                    : (fArea.containsMouse ? Qt.rgba(win.accentColor.r, win.accentColor.g, win.accentColor.b, 0.09) : "transparent")
-                            }
-                            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Qt.rgba(0.35, 0.5, 0.7, 0.24) }
-                            Rectangle {
-                                x: 18; width: 16; height: 16
-                                radius: win.recMulti ? 3 : 8
-                                anchors.verticalCenter: parent.verticalCenter
-                                color: parent.on && win.recMulti ? win.ink : "transparent"
-                                border.width: 1.5
-                                border.color: parent.on ? win.ink : Qt.rgba(0.2, 0.15, 0.11, 0.42)
-                                Rectangle {
-                                    anchors.centerIn: parent; width: 7; height: 7; radius: 3.5
-                                    color: win.ink
-                                    visible: parent.parent.on && !win.recMulti
-                                }
-                                Shape {
-                                    anchors.centerIn: parent; width: 10; height: 8
-                                    visible: parent.parent.on && win.recMulti
-                                    preferredRendererType: Shape.CurveRenderer
-                                    ShapePath {
-                                        strokeColor: "#fff8ec"; strokeWidth: 1.7; fillColor: "transparent"
-                                        capStyle: ShapePath.RoundCap; joinStyle: ShapePath.RoundJoin
-                                        startX: 1.5; startY: 4.4
-                                        PathLine { x: 4.0; y: 6.9 }
-                                        PathLine { x: 9.0; y: 1.4 }
-                                    }
-                                }
-                            }
-                            Text {
-                                x: 44; anchors.verticalCenter: parent.verticalCenter
-                                text: modelData
-                                font.family: win.handFont; font.pixelSize: 18
-                                color: parent.on || fArea.containsMouse ? win.ink : win.inkSoft
-                            }
-                            MouseArea {
-                                id: fArea
-                                anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                onClicked: win.pickFriend(modelData)
-                            }
-                        }
-                    }
-                    Item {
-                        visible: win.recFilteredFriends.length === 0
-                        width: friendSlip.width; height: 36
-                        Text {
-                            anchors.centerIn: parent
-                            text: win.tr("không tìm thấy bạn nào", "no matching friends")
+                            anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
+                            visible: friendSearch.text === "" && friendSearch.displayText === "" && !friendSearch.inputMethodComposing
+                            text: win.tr("tìm tên bạn...", "search friends...")
                             font.family: win.handFont; font.pixelSize: 15
-                            color: Qt.rgba(0.2, 0.15, 0.11, 0.52)
+                            color: Qt.rgba(0.2, 0.15, 0.11, 0.44)
+                        }
+                        Item {
+                            id: clearSearchBtn
+                            anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                            width: visible ? 18 : 0; height: 18
+                            visible: win.recFriendQuery !== ""
+                            Shape {
+                                anchors.centerIn: parent; width: 10; height: 10
+                                preferredRendererType: Shape.CurveRenderer
+                                ShapePath {
+                                    strokeColor: "#be3455"; strokeWidth: 1.6; fillColor: "transparent"; capStyle: ShapePath.RoundCap
+                                    startX: 2; startY: 2
+                                    PathLine { x: 8; y: 8 }
+                                    PathMove { x: 8; y: 2 }
+                                    PathLine { x: 2; y: 8 }
+                                }
+                            }
+                            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: { win.recFriendQuery = ""; friendSearch.text = ""; } }
                         }
                     }
-                }
 
-                // Chân phiếu: đếm người nhận + chữ 'xong' viết tay gạch chân
-                Item {
-                    x: 18; anchors.bottom: parent.bottom; anchors.bottomMargin: 10
-                    width: friendSlip.width - 36; height: 28
-                    Text {
-                        anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
-                        text: win.recTo.length === 0
-                            ? win.tr("chọn ít nhất 1 bạn", "pick at least 1 friend")
-                            : win.tr("đã chọn " + win.recTo.length + " bạn", win.recTo.length + (win.recTo.length === 1 ? " friend selected" : " friends selected"))
-                        font.family: win.handFont; font.pixelSize: 14
-                        color: win.recTo.length === 0 ? "#be3455" : Qt.rgba(0.2, 0.15, 0.11, 0.68)
-                    }
-                    Text {
-                        anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-                        text: win.tr("xong", "done")
-                        font.family: win.handFont; font.pixelSize: 18
-                        font.underline: true
-                        color: doneRecMa.containsMouse ? "#0f1c4d" : win.ink
-                        MouseArea {
-                            id: doneRecMa
-                            anchors.fill: parent; anchors.margins: -6
-                            hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                            onClicked: win.recPanel = ""
+                    // Hàng thao tác nhanh khi ở chế độ nhiều bạn (viết tay cùng bộ font giấy nháp)
+                    Item {
+                        x: 18; y: 118
+                        width: friendSlip.width - 36; height: win.recMulti ? 26 : 0
+                        visible: win.recMulti
+                        Row {
+                            anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
+                            spacing: 16
+                            Text {
+                                text: win.tr("chọn tất cả", "select all")
+                                font.family: win.handFont; font.pixelSize: 14
+                                font.underline: allMa.containsMouse
+                                color: win.recTo.length === win.friends.length ? Qt.rgba(0.2, 0.15, 0.11, 0.38) : win.ink
+                                MouseArea {
+                                    id: allMa
+                                    anchors.fill: parent; anchors.margins: -4
+                                    hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                    onClicked: win.recTo = win.friends.slice()
+                                }
+                            }
+                            Text {
+                                visible: win.recTo.length > 0
+                                text: win.tr("bỏ chọn", "clear")
+                                font.family: win.handFont; font.pixelSize: 14
+                                font.underline: clrMa.containsMouse
+                                color: clrMa.containsMouse ? "#9f1239" : "#be3455"
+                                MouseArea {
+                                    id: clrMa
+                                    anchors.fill: parent; anchors.margins: -4
+                                    hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                    onClicked: win.recTo = []
+                                }
+                            }
                         }
                     }
-                }
-            }
 
-            // ---- chọn bài: tờ danh sách trượt vào từ mép phải ----
-            Item {
-                id: picker
-                readonly property bool shown: win.recPanel === "picker"
-                width: 360; height: 700
-                y: 40
-                x: shown ? 1000 - width - 24 : 1040
-                rotation: shown ? 1 : 4
-                Behavior on x { NumberAnimation { duration: win.lite ? 0 : 480; easing.type: Easing.OutCubic } }
-                Behavior on rotation { NumberAnimation { duration: win.lite ? 0 : 480; easing.type: Easing.OutCubic } }
-                visible: x < 1000
-                readonly property var rows: {
-                    var q = win.recQuery.trim().toLowerCase(), out = [];
-                    for (var i = 0; i < win.liveLib.length; i++) {
-                        var s = win.liveLib[i];
-                        if (q === "" || (s.title + " " + s.artist).toLowerCase().indexOf(q) >= 0) out.push(i);
-                    }
-                    return out;
-                }
-                Rectangle {
-                    x: 8; y: 14; width: parent.width; height: parent.height
-                    color: "#000000"; opacity: 0.45
-                    layer.enabled: !win.lite
-                    layer.effect: MultiEffect { blurEnabled: true; blur: 0.7; blurMax: 32 }
-                }
-                Rectangle {
-                    anchors.fill: parent
-                    color: win.paper; radius: 2
-                    MouseArea { anchors.fill: parent }
-                    Rectangle { x: 0; y: 104; width: parent.width; height: 1; color: Qt.rgba(0.75, 0.3, 0.25, 0.55) }
-                    Text {
-                        x: 20; y: 12
-                        text: win.tr("chọn bài cho cuộn băng", "pick songs for the tape")
-                        font.family: win.handFont; font.pixelSize: 21; color: win.ink
-                    }
-                    Text {
-                        anchors.right: parent.right; anchors.rightMargin: 18; y: 18
-                        text: win.tr("xong", "done")
-                        font.family: win.handFont; font.pixelSize: 18
-                        font.underline: doneArea.containsMouse
-                        color: win.ink
-                        MouseArea { id: doneArea; anchors.fill: parent; anchors.margins: -8; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: win.recPanel = "" }
-                    }
-                    Text {
-                        x: 20; y: 46
-                        text: win.tr(recList.count + "/" + win.recMax + " bài · mặt A còn " + win.fmt(win.sideSec - win.recSides.a) + " · mặt B còn " + win.fmt(win.sideSec - win.recSides.b),
-                                     recList.count + "/" + win.recMax + " songs · side A " + win.fmt(win.sideSec - win.recSides.a) + " left · side B " + win.fmt(win.sideSec - win.recSides.b) + " left")
-                        font.family: win.handFont; font.pixelSize: 12
-                        color: Qt.rgba(0.2, 0.15, 0.11, 0.65)
-                    }
-                    // ô tìm: một dòng kẻ bút chì
-                    TextInput {
-                        id: qIn
-                        x: 20; y: 72; width: parent.width - 40; height: 26
-                        text: win.recQuery
-                        onTextEdited: win.recQuery = text
-                        font.family: win.handFont; font.pixelSize: 17
-                        color: win.ink
-                        clip: true
-                        Text {
-                            visible: qIn.text === "" && qIn.displayText === "" && !qIn.inputMethodComposing
-                            text: win.tr("tìm theo tên bài, ca sĩ", "search by song or artist")
-                            font: qIn.font
-                            color: Qt.rgba(0.2, 0.15, 0.11, 0.4)
-                        }
-                        Rectangle { y: parent.height - 2; width: parent.width; height: 1; color: Qt.rgba(0.2, 0.15, 0.11, 0.3) }
-                    }
-                    Flickable {
-                        id: pickList
-                        x: 0; y: 106
-                        width: parent.width; height: parent.height - 112
-                        contentHeight: picker.rows.length * 44
-                        clip: true
-                        boundsBehavior: Flickable.StopAtBounds
-                        Column {
-                            Repeater {
-                                model: picker.rows
-                                Item {
-                                    readonly property var s: win.liveLib[modelData]
-                                    readonly property bool has: win.recHas(modelData)
-                                    readonly property bool fits: has || win.recFits(s.dur)
-                                    width: picker.width; height: 44
-                                    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Qt.rgba(0.35, 0.5, 0.7, 0.28) }
-                                    Rectangle { anchors.fill: parent; color: win.accentA(0.14); visible: pArea.containsMouse && parent.fits && !parent.has }
-                                    // đã có trên băng: dấu tích bút bi
+                    // Danh sách bạn bè
+                    Column {
+                        x: 0; y: win.recMulti ? 148 : 122
+                        width: friendSlip.width
+                        Repeater {
+                            model: win.recFilteredFriends
+                            Item {
+                                readonly property bool on: win.recTo.indexOf(modelData) >= 0
+                                width: friendSlip.width; height: 36
+                                Rectangle {
+                                    anchors.fill: parent
+                                    color: parent.on
+                                        ? Qt.rgba(win.accentColor.r, win.accentColor.g, win.accentColor.b, 0.18)
+                                        : (fArea.containsMouse ? Qt.rgba(win.accentColor.r, win.accentColor.g, win.accentColor.b, 0.09) : "transparent")
+                                }
+                                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Qt.rgba(0.35, 0.5, 0.7, 0.24) }
+                                Rectangle {
+                                    x: 18; width: 16; height: 16
+                                    radius: win.recMulti ? 3 : 8
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    color: parent.on && win.recMulti ? win.ink : "transparent"
+                                    border.width: 1.5
+                                    border.color: parent.on ? win.ink : Qt.rgba(0.2, 0.15, 0.11, 0.42)
+                                    Rectangle {
+                                        anchors.centerIn: parent; width: 7; height: 7; radius: 3.5
+                                        color: win.ink
+                                        visible: parent.parent.on && !win.recMulti
+                                    }
                                     Shape {
-                                        visible: parent.has
-                                        x: 16; y: 15; width: 14; height: 12
+                                        anchors.centerIn: parent; width: 10; height: 8
+                                        visible: parent.parent.on && win.recMulti
+                                        preferredRendererType: Shape.CurveRenderer
                                         ShapePath {
-                                            strokeColor: win.ink; strokeWidth: 1.8; fillColor: "transparent"
+                                            strokeColor: "#fff8ec"; strokeWidth: 1.7; fillColor: "transparent"
                                             capStyle: ShapePath.RoundCap; joinStyle: ShapePath.RoundJoin
-                                            startX: 1; startY: 6
-                                            PathLine { x: 5; y: 11 }
-                                            PathLine { x: 14; y: 0 }
+                                            startX: 1.5; startY: 4.4
+                                            PathLine { x: 4.0; y: 6.9 }
+                                            PathLine { x: 9.0; y: 1.4 }
                                         }
                                     }
-                                    Text {
-                                        x: 38; y: 4; width: parent.width - 100
-                                        elide: Text.ElideRight
-                                        text: s.title
-                                        font.family: win.handFont; font.pixelSize: 17
-                                        color: parent.fits ? win.ink : Qt.rgba(0.2, 0.15, 0.11, 0.35)
-                                    }
-                                    Text {
-                                        x: 38; y: 25; width: parent.width - 100
-                                        elide: Text.ElideRight
-                                        text: !s.yt ? s.artist + win.tr(" · chưa có bản online", " · no online version")
-                                             : parent.has ? s.artist + win.tr(" · đã có trên băng", " · on the tape")
-                                             : !parent.fits ? s.artist + (recList.count >= win.recMax ? win.tr(" · băng đủ 10 bài", " · tape has 10 songs") : win.tr(" · không đủ chỗ trên băng", " · not enough tape left"))
-                                             : s.artist
-                                        font.family: win.handFont; font.pixelSize: 12
-                                        color: !s.yt ? win.rust : Qt.rgba(0.2, 0.15, 0.11, 0.6)
-                                    }
-                                    Text {
-                                        anchors.right: parent.right; anchors.rightMargin: 20; y: 12
-                                        text: win.fmt(s.dur)
-                                        font.family: win.handFont; font.pixelSize: 13
-                                        color: Qt.rgba(0.2, 0.15, 0.11, 0.6)
-                                    }
-                                    MouseArea {
-                                        id: pArea
-                                        anchors.fill: parent
-                                        hoverEnabled: true
-                                        cursorShape: parent.fits && !parent.has ? Qt.PointingHandCursor : Qt.ArrowCursor
-                                        onClicked: if (!parent.has) win.addSong(modelData)
+                                }
+                                Text {
+                                    x: 44; anchors.verticalCenter: parent.verticalCenter
+                                    text: modelData
+                                    font.family: win.handFont; font.pixelSize: 18
+                                    color: parent.on || fArea.containsMouse ? win.ink : win.inkSoft
+                                }
+                                MouseArea {
+                                    id: fArea
+                                    anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                    onClicked: win.pickFriend(modelData)
+                                }
+                            }
+                        }
+                        Item {
+                            visible: win.recFilteredFriends.length === 0
+                            width: friendSlip.width; height: 36
+                            Text {
+                                anchors.centerIn: parent
+                                text: win.tr("không tìm thấy bạn nào", "no matching friends")
+                                font.family: win.handFont; font.pixelSize: 15
+                                color: Qt.rgba(0.2, 0.15, 0.11, 0.52)
+                            }
+                        }
+                    }
+
+                    // Chân phiếu: đếm người nhận + chữ 'xong' viết tay gạch chân
+                    Item {
+                        x: 18; anchors.bottom: parent.bottom; anchors.bottomMargin: 10
+                        width: friendSlip.width - 36; height: 28
+                        Text {
+                            anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
+                            text: win.recTo.length === 0
+                                ? win.tr("chọn ít nhất 1 bạn", "pick at least 1 friend")
+                                : win.tr("đã chọn " + win.recTo.length + " bạn", win.recTo.length + (win.recTo.length === 1 ? " friend selected" : " friends selected"))
+                            font.family: win.handFont; font.pixelSize: 14
+                            color: win.recTo.length === 0 ? "#be3455" : Qt.rgba(0.2, 0.15, 0.11, 0.68)
+                        }
+                        Text {
+                            anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                            text: win.tr("xong", "done")
+                            font.family: win.handFont; font.pixelSize: 18
+                            font.underline: true
+                            color: doneRecMa.containsMouse ? "#0f1c4d" : win.ink
+                            MouseArea {
+                                id: doneRecMa
+                                anchors.fill: parent; anchors.margins: -6
+                                hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                onClicked: win.recPanel = ""
+                            }
+                        }
+                    }
+                }
+
+                // ---- chọn bài: tờ danh sách trượt vào từ mép phải ----
+                Item {
+                    id: picker
+                    readonly property bool shown: win.recPanel === "picker"
+                    width: 360; height: 700
+                    y: 40
+                    x: shown ? 1000 - width - 24 : 1040
+                    rotation: shown ? 1 : 4
+                    Behavior on x { NumberAnimation { duration: win.lite ? 0 : 480; easing.type: Easing.OutCubic } }
+                    Behavior on rotation { NumberAnimation { duration: win.lite ? 0 : 480; easing.type: Easing.OutCubic } }
+                    visible: x < 1000
+                    readonly property var rows: {
+                        var q = win.recQuery.trim().toLowerCase(), out = [];
+                        for (var i = 0; i < win.liveLib.length; i++) {
+                            var s = win.liveLib[i];
+                            if (q === "" || (s.title + " " + s.artist).toLowerCase().indexOf(q) >= 0) out.push(i);
+                        }
+                        return out;
+                    }
+                    Rectangle {
+                        x: 8; y: 14; width: parent.width; height: parent.height
+                        color: "#000000"; opacity: 0.45
+                        layer.enabled: !win.lite
+                        layer.effect: MultiEffect { blurEnabled: true; blur: 0.7; blurMax: 32 }
+                    }
+                    Rectangle {
+                        anchors.fill: parent
+                        color: win.paper; radius: 2
+                        MouseArea { anchors.fill: parent }
+                        Rectangle { x: 0; y: 104; width: parent.width; height: 1; color: Qt.rgba(0.75, 0.3, 0.25, 0.55) }
+                        Text {
+                            x: 20; y: 12
+                            text: win.tr("chọn bài cho cuộn băng", "pick songs for the tape")
+                            font.family: win.handFont; font.pixelSize: 21; color: win.ink
+                        }
+                        Text {
+                            anchors.right: parent.right; anchors.rightMargin: 18; y: 18
+                            text: win.tr("xong", "done")
+                            font.family: win.handFont; font.pixelSize: 18
+                            font.underline: doneArea.containsMouse
+                            color: win.ink
+                            MouseArea { id: doneArea; anchors.fill: parent; anchors.margins: -8; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: win.recPanel = "" }
+                        }
+                        Text {
+                            x: 20; y: 46
+                            text: win.tr(recList.count + "/" + win.recMax + " bài · mặt A còn " + win.fmt(win.sideSec - win.recSides.a) + " · mặt B còn " + win.fmt(win.sideSec - win.recSides.b),
+                                         recList.count + "/" + win.recMax + " songs · side A " + win.fmt(win.sideSec - win.recSides.a) + " left · side B " + win.fmt(win.sideSec - win.recSides.b) + " left")
+                            font.family: win.handFont; font.pixelSize: 12
+                            color: Qt.rgba(0.2, 0.15, 0.11, 0.65)
+                        }
+                        // ô tìm: một dòng kẻ bút chì
+                        TextInput {
+                            id: qIn
+                            x: 20; y: 72; width: parent.width - 40; height: 26
+                            text: win.recQuery
+                            onTextEdited: win.recQuery = text
+                            font.family: win.handFont; font.pixelSize: 17
+                            color: win.ink
+                            clip: true
+                            Text {
+                                visible: qIn.text === "" && qIn.displayText === "" && !qIn.inputMethodComposing
+                                text: win.tr("tìm theo tên bài, ca sĩ", "search by song or artist")
+                                font: qIn.font
+                                color: Qt.rgba(0.2, 0.15, 0.11, 0.4)
+                            }
+                            Rectangle { y: parent.height - 2; width: parent.width; height: 1; color: Qt.rgba(0.2, 0.15, 0.11, 0.3) }
+                        }
+                        Flickable {
+                            id: pickList
+                            x: 0; y: 106
+                            width: parent.width; height: parent.height - 112
+                            contentHeight: picker.rows.length * 44
+                            clip: true
+                            boundsBehavior: Flickable.StopAtBounds
+                            Column {
+                                Repeater {
+                                    model: picker.rows
+                                    Item {
+                                        readonly property var s: win.liveLib[modelData]
+                                        readonly property bool has: win.recHas(modelData)
+                                        readonly property bool fits: has || win.recFits(s.dur)
+                                        width: picker.width; height: 44
+                                        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Qt.rgba(0.35, 0.5, 0.7, 0.28) }
+                                        Rectangle { anchors.fill: parent; color: win.accentA(0.14); visible: pArea.containsMouse && parent.fits && !parent.has }
+                                        // đã có trên băng: dấu tích bút bi
+                                        Shape {
+                                            visible: parent.has
+                                            x: 16; y: 15; width: 14; height: 12
+                                            ShapePath {
+                                                strokeColor: win.ink; strokeWidth: 1.8; fillColor: "transparent"
+                                                capStyle: ShapePath.RoundCap; joinStyle: ShapePath.RoundJoin
+                                                startX: 1; startY: 6
+                                                PathLine { x: 5; y: 11 }
+                                                PathLine { x: 14; y: 0 }
+                                            }
+                                        }
+                                        Text {
+                                            x: 38; y: 4; width: parent.width - 100
+                                            elide: Text.ElideRight
+                                            text: s.title
+                                            font.family: win.handFont; font.pixelSize: 17
+                                            color: parent.fits ? win.ink : Qt.rgba(0.2, 0.15, 0.11, 0.35)
+                                        }
+                                        Text {
+                                            x: 38; y: 25; width: parent.width - 100
+                                            elide: Text.ElideRight
+                                            text: !s.yt ? s.artist + win.tr(" · chưa có bản online", " · no online version")
+                                                 : parent.has ? s.artist + win.tr(" · đã có trên băng", " · on the tape")
+                                                 : !parent.fits ? s.artist + (recList.count >= win.recMax ? win.tr(" · băng đủ 10 bài", " · tape has 10 songs") : win.tr(" · không đủ chỗ trên băng", " · not enough tape left"))
+                                                 : s.artist
+                                            font.family: win.handFont; font.pixelSize: 12
+                                            color: !s.yt ? win.rust : Qt.rgba(0.2, 0.15, 0.11, 0.6)
+                                        }
+                                        Text {
+                                            anchors.right: parent.right; anchors.rightMargin: 20; y: 12
+                                            text: win.fmt(s.dur)
+                                            font.family: win.handFont; font.pixelSize: 13
+                                            color: Qt.rgba(0.2, 0.15, 0.11, 0.6)
+                                        }
+                                        MouseArea {
+                                            id: pArea
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: parent.fits && !parent.has ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                            onClicked: if (!parent.has) win.addSong(modelData)
+                                        }
                                     }
                                 }
                             }
                         }
                     }
                 }
-            }
 
-            // ---- phiếu một bài: cắt đoạn, kẹp thư, ghim giây, gạch bỏ ----
-            PaperSlip {
-                id: songSlip
-                readonly property var at: win.recSel >= 0 ? (win.recSides.list[win.recSel] || null) : null
-                readonly property var s: win.recSel >= 0 && win.recSel < recList.count ? recList.get(win.recSel) : null
-                readonly property point anchorPt: at ? win.cardPt(win.colX(at.side) + 40, win.rowBase(at.row) + 8) : Qt.point(500, 400)
-                shown: win.recPanel === "song" && s !== null
-                x: Math.max(16, Math.min(1000 - width - 16, anchorPt.x - 30)); y: Math.min(780 - height - 16, anchorPt.y)
-                width: 288; height: 218
-                rotation: 1.5
-                Text {
-                    x: 18; y: 10; width: parent.width - 36
-                    elide: Text.ElideRight
-                    text: songSlip.s ? (win.recSel + 1) + ". " + songSlip.s.title : ""
-                    font.family: win.handFont; font.pixelSize: 19; color: win.ink
-                }
-                Rectangle { x: 0; y: 44; width: parent.width; height: 1; color: Qt.rgba(0.75, 0.3, 0.25, 0.55) }
-                Column {
-                    x: 18; y: 54
-                    spacing: 6
-                    SlipAction {
-                        label: songSlip.s && win.isTrimmed(songSlip.s)
-                            ? win.tr("sửa đoạn cắt (" + win.fmt(songSlip.s.clipStart) + "–" + win.fmt(songSlip.s.clipEnd) + ")",
-                                     "edit clip (" + win.fmt(songSlip.s.clipStart) + "–" + win.fmt(songSlip.s.clipEnd) + ")")
-                            : win.tr("cắt một đoạn của bài này", "trim a clip of this song")
-                        onClicked: clipSheet.openFor(win.recSel)
+                // ---- phiếu một bài: cắt đoạn, kẹp thư, ghim giây, gạch bỏ ----
+                PaperSlip {
+                    id: songSlip
+                    readonly property var at: win.recSel >= 0 ? (win.recSides.list[win.recSel] || null) : null
+                    readonly property var s: win.recSel >= 0 && win.recSel < recList.count ? recList.get(win.recSel) : null
+                    readonly property point anchorPt: at ? win.cardPt(win.colX(at.side) + 40, win.rowBase(at.row) + 8) : Qt.point(500, 400)
+                    shown: win.recPanel === "song" && s !== null
+                    x: Math.max(16, Math.min(1000 - width - 16, anchorPt.x - 30)); y: Math.min(780 - height - 16, anchorPt.y)
+                    width: 288; height: 218
+                    rotation: 1.5
+                    Text {
+                        x: 18; y: 10; width: parent.width - 36
+                        elide: Text.ElideRight
+                        text: songSlip.s ? (win.recSel + 1) + ". " + songSlip.s.title : ""
+                        font.family: win.handFont; font.pixelSize: 19; color: win.ink
                     }
-                    SlipAction {
-                        label: songSlip.s && songSlip.s.letter !== "" ? win.tr("sửa thư kẹp sau bài này", "edit the letter after this song")
-                                                                      : win.tr("kẹp thư sau bài này", "tuck a letter after this song")
-                        onClicked: { letterIn.text = songSlip.s.letter; win.recPanel = "letter"; letterIn.forceActiveFocus(); }
-                    }
-                    SlipAction {
-                        label: songSlip.s && songSlip.s.pinAt >= 0 ? win.tr("sửa ghim ở " + win.fmt(songSlip.s.pinAt), "edit the note at " + win.fmt(songSlip.s.pinAt))
-                                                                   : win.tr("ghim lời nhắn vào một giây", "pin a note to a moment")
-                        onClicked: {
-                            var st = songSlip.s.clipStart || 0;
-                            var en = songSlip.s.clipEnd > st ? songSlip.s.clipEnd : songSlip.s.dur;
-                            pinNote.at = songSlip.s.pinAt >= 0 ? Math.max(st, Math.min(en, songSlip.s.pinAt)) : Math.round(st + (en - st) * 0.3);
-                            pinIn.text = songSlip.s.pinText;
-                            win.recPanel = "pin"; pinIn.forceActiveFocus();
+                    Rectangle { x: 0; y: 44; width: parent.width; height: 1; color: Qt.rgba(0.75, 0.3, 0.25, 0.55) }
+                    Column {
+                        x: 18; y: 54
+                        spacing: 6
+                        SlipAction {
+                            label: songSlip.s && win.isTrimmed(songSlip.s)
+                                ? win.tr("sửa đoạn cắt (" + win.fmt(songSlip.s.clipStart) + "–" + win.fmt(songSlip.s.clipEnd) + ")",
+                                         "edit clip (" + win.fmt(songSlip.s.clipStart) + "–" + win.fmt(songSlip.s.clipEnd) + ")")
+                                : win.tr("cắt một đoạn của bài này", "trim a clip of this song")
+                            onClicked: clipSheet.openFor(win.recSel)
+                        }
+                        SlipAction {
+                            label: songSlip.s && songSlip.s.letter !== "" ? win.tr("sửa thư kẹp sau bài này", "edit the letter after this song")
+                                                                          : win.tr("kẹp thư sau bài này", "tuck a letter after this song")
+                            onClicked: { letterIn.text = songSlip.s.letter; win.recPanel = "letter"; letterIn.forceActiveFocus(); }
+                        }
+                        SlipAction {
+                            label: songSlip.s && songSlip.s.pinAt >= 0 ? win.tr("sửa ghim ở " + win.fmt(songSlip.s.pinAt), "edit the note at " + win.fmt(songSlip.s.pinAt))
+                                                                       : win.tr("ghim lời nhắn vào một giây", "pin a note to a moment")
+                            onClicked: {
+                                var st = songSlip.s.clipStart || 0;
+                                var en = songSlip.s.clipEnd > st ? songSlip.s.clipEnd : songSlip.s.dur;
+                                pinNote.at = songSlip.s.pinAt >= 0 ? Math.max(st, Math.min(en, songSlip.s.pinAt)) : Math.round(st + (en - st) * 0.3);
+                                pinIn.text = songSlip.s.pinText;
+                                win.recPanel = "pin"; pinIn.forceActiveFocus();
+                            }
+                        }
+                        SlipAction {
+                            label: win.tr("gạch bài này", "cross this song out")
+                            danger: true
+                            onClicked: win.removeSong(win.recSel)
                         }
                     }
-                    SlipAction {
-                        label: win.tr("gạch bài này", "cross this song out")
-                        danger: true
-                        onClicked: win.removeSong(win.recSel)
-                    }
                 }
-            }
 
-            // ---- viết thư / ghim giây / cắt đoạn: nền tối dịu ----
-            Rectangle {
-                anchors.fill: parent
-                color: "#000000"
-                opacity: win.recPanel === "letter" || win.recPanel === "pin" || win.recPanel === "clip" ? 0.5 : 0
-                visible: opacity > 0
-                Behavior on opacity { NumberAnimation { duration: win.lite ? 0 : 300 } }
-                MouseArea { anchors.fill: parent; onClicked: { win.recPanel = ""; win.recSel = -1; } }
-            }
-            PaperSlip {
-                id: letterSheet
-                shown: win.recPanel === "letter"
-                width: 420; height: 560
-                x: (1000 - width) / 2; y: (780 - height) / 2 + (shown ? 0 : 60)
-                Behavior on y { NumberAnimation { duration: win.lite ? 0 : 420; easing.type: Easing.OutCubic } }
-                rotation: -1
-                readonly property int n: win.words(letterIn.text)
-                Text {
-                    x: 24; y: 16; width: parent.width - 48
-                    elide: Text.ElideRight
-                    text: songSlip.s ? win.tr("kẹp sau bài " + (win.recSel + 1) + ", " + songSlip.s.title, "after song " + (win.recSel + 1) + ", " + songSlip.s.title) : ""
-                    font.family: win.handFont; font.pixelSize: 15
-                    color: Qt.rgba(0.2, 0.15, 0.11, 0.6)
+                // ---- viết thư / ghim giây / cắt đoạn: nền tối dịu ----
+                Rectangle {
+                    anchors.fill: parent
+                    color: "#000000"
+                    opacity: win.recPanel === "letter" || win.recPanel === "pin" || win.recPanel === "clip" ? 0.5 : 0
+                    visible: opacity > 0
+                    Behavior on opacity { NumberAnimation { duration: win.lite ? 0 : 300 } }
+                    MouseArea { anchors.fill: parent; onClicked: { win.recPanel = ""; win.recSel = -1; } }
                 }
-                // giấy kẻ dòng mờ như tờ thư bên người nhận
-                Repeater {
-                    model: 15
-                    Rectangle { x: 24; y: 76 + index * 28; width: letterSheet.width - 48; height: 1; color: Qt.rgba(0.35, 0.5, 0.7, 0.2) }
-                }
-                TextEdit {
-                    id: letterIn
-                    x: 24; y: 56; width: parent.width - 48; height: 15 * 28
-                    wrapMode: TextEdit.Wrap
-                    font.family: win.handFont; font.pixelSize: 19
-                    color: win.ink
-                    selectByMouse: true
-                    property string ok: ""
-                    // quá 200 chữ thì không nhận thêm chữ mới
-                    onTextChanged: {
-                        if (win.words(text) > 200) { var c = cursorPosition; text = win.wordCap(text, 200); cursorPosition = Math.min(c, text.length); }
+                PaperSlip {
+                    id: letterSheet
+                    shown: win.recPanel === "letter"
+                    width: 420; height: 560
+                    x: (1000 - width) / 2; y: (780 - height) / 2 + (shown ? 0 : 60)
+                    Behavior on y { NumberAnimation { duration: win.lite ? 0 : 420; easing.type: Easing.OutCubic } }
+                    rotation: -1
+                    readonly property int n: win.words(letterIn.text)
+                    Text {
+                        x: 24; y: 16; width: parent.width - 48
+                        elide: Text.ElideRight
+                        text: songSlip.s ? win.tr("kẹp sau bài " + (win.recSel + 1) + ", " + songSlip.s.title, "after song " + (win.recSel + 1) + ", " + songSlip.s.title) : ""
+                        font.family: win.handFont; font.pixelSize: 15
+                        color: Qt.rgba(0.2, 0.15, 0.11, 0.6)
+                    }
+                    // giấy kẻ dòng mờ như tờ thư bên người nhận
+                    Repeater {
+                        model: 15
+                        Rectangle { x: 24; y: 76 + index * 28; width: letterSheet.width - 48; height: 1; color: Qt.rgba(0.35, 0.5, 0.7, 0.2) }
+                    }
+                    TextEdit {
+                        id: letterIn
+                        x: 24; y: 56; width: parent.width - 48; height: 15 * 28
+                        wrapMode: TextEdit.Wrap
+                        font.family: win.handFont; font.pixelSize: 19
+                        color: win.ink
+                        selectByMouse: true
+                        property string ok: ""
+                        // quá 200 chữ thì không nhận thêm chữ mới
+                        onTextChanged: {
+                            if (win.words(text) > 200) { var c = cursorPosition; text = win.wordCap(text, 200); cursorPosition = Math.min(c, text.length); }
+                        }
+                        Text {
+                            visible: letterIn.text === "" && !letterIn.inputMethodComposing && letterIn.preeditText === ""
+                            width: parent.width; wrapMode: Text.WordWrap
+                            text: win.tr("viết gì đó cho bạn ấy đọc lúc nghe tới đây...", "write something they will read when the tape gets here...")
+                            font: letterIn.font
+                            color: Qt.rgba(0.2, 0.15, 0.11, 0.35)
+                        }
                     }
                     Text {
-                        visible: letterIn.text === "" && !letterIn.inputMethodComposing && letterIn.preeditText === ""
-                        width: parent.width; wrapMode: Text.WordWrap
-                        text: win.tr("viết gì đó cho bạn ấy đọc lúc nghe tới đây...", "write something they will read when the tape gets here...")
-                        font: letterIn.font
-                        color: Qt.rgba(0.2, 0.15, 0.11, 0.35)
+                        x: 24; anchors.bottom: parent.bottom; anchors.bottomMargin: 18
+                        text: win.tr(letterSheet.n + " / 200 chữ", letterSheet.n + " / 200 words")
+                        font.family: win.handFont; font.pixelSize: 14
+                        color: letterSheet.n >= 200 ? win.rust : Qt.rgba(0.2, 0.15, 0.11, 0.6)
+                    }
+                    Row {
+                        anchors.right: parent.right; anchors.rightMargin: 24
+                        anchors.bottom: parent.bottom; anchors.bottomMargin: 14
+                        spacing: 22
+                        SlipAction {
+                            visible: songSlip.s !== null && songSlip.s.letter !== ""
+                            label: win.tr("bỏ thư", "drop it"); danger: true
+                            onClicked: { recList.setProperty(win.recSel, "letter", ""); win.recRev++; win.recPanel = ""; }
+                        }
+                        SlipAction {
+                            label: win.tr("gấp lại, kẹp vào", "fold it in")
+                            big: true
+                            onClicked: { recList.setProperty(win.recSel, "letter", letterIn.text.trim()); win.recRev++; win.recPanel = ""; win.recSel = -1; }
+                        }
                     }
                 }
-                Text {
-                    x: 24; anchors.bottom: parent.bottom; anchors.bottomMargin: 18
-                    text: win.tr(letterSheet.n + " / 200 chữ", letterSheet.n + " / 200 words")
-                    font.family: win.handFont; font.pixelSize: 14
-                    color: letterSheet.n >= 200 ? win.rust : Qt.rgba(0.2, 0.15, 0.11, 0.6)
-                }
-                Row {
-                    anchors.right: parent.right; anchors.rightMargin: 24
-                    anchors.bottom: parent.bottom; anchors.bottomMargin: 14
-                    spacing: 22
-                    SlipAction {
-                        visible: songSlip.s !== null && songSlip.s.letter !== ""
-                        label: win.tr("bỏ thư", "drop it"); danger: true
-                        onClicked: { recList.setProperty(win.recSel, "letter", ""); win.recRev++; win.recPanel = ""; }
-                    }
-                    SlipAction {
-                        label: win.tr("gấp lại, kẹp vào", "fold it in")
-                        big: true
-                        onClicked: { recList.setProperty(win.recSel, "letter", letterIn.text.trim()); win.recRev++; win.recPanel = ""; win.recSel = -1; }
-                    }
-                }
-            }
 
-            // ---- ghim một giây: tờ giấy note bóc từ tập, nghe thử và chọn giây trên dòng kẻ ----
-            Item {
-                id: pinNote
-                property int at: 0
-                property real previewPos: 0
-                property bool previewing: false
-                readonly property bool shown: win.recPanel === "pin"
-                readonly property var s: songSlip.s
-                readonly property int lo: s ? (s.clipStart || 0) : 0
-                readonly property int hi: s ? ((s.clipEnd > lo) ? s.clipEnd : s.dur) : 1
-                readonly property int span: Math.max(1, hi - lo)
-                readonly property int n: win.words(pinIn.text)
-                readonly property real dispPos: previewing ? previewPos : at
-                onShownChanged: {
-                    if (!shown) previewing = false;
-                    else previewPos = Math.max(lo, Math.min(hi, at));
-                }
-                onAtChanged: if (!previewing) previewPos = at
-                Timer {
-                    interval: 50; repeat: true
-                    running: pinNote.shown && pinNote.previewing && pinNote.s !== null
-                    onTriggered: {
-                        var nxt = pinNote.previewPos + 0.05;
-                        if (nxt >= pinNote.hi) {
-                            pinNote.previewPos = pinNote.hi;
-                            pinNote.at = pinNote.hi;
-                            pinNote.previewing = false;
-                        } else {
-                            pinNote.previewPos = nxt;
-                            pinNote.at = Math.floor(nxt);
-                        }
-                    }
-                }
-                width: 360; height: 300
-                // bay lên từ tập giấy note góc dưới phải
-                x: shown ? (1000 - width) / 2 : recDesk.rr.pad.rest[0] - width / 2
-                y: shown ? (780 - height) / 2 : recDesk.rr.pad.rest[1] - 40
-                scale: shown ? 1 : 0.4
-                rotation: shown ? -2 : -6
-                opacity: shown ? 1 : 0
-                visible: opacity > 0
-                Behavior on x { NumberAnimation { duration: win.lite ? 0 : 520; easing.type: Easing.OutCubic } }
-                Behavior on y { NumberAnimation { duration: win.lite ? 0 : 520; easing.type: Easing.OutCubic } }
-                Behavior on scale { NumberAnimation { duration: win.lite ? 0 : 520; easing.type: Easing.OutCubic } }
-                Behavior on rotation { NumberAnimation { duration: win.lite ? 0 : 520; easing.type: Easing.OutCubic } }
-                Behavior on opacity { NumberAnimation { duration: win.lite ? 0 : 200 } }
+                // ---- ghim một giây: tờ giấy note bóc từ tập, nghe thử và chọn giây trên dòng kẻ ----
                 Item {
-                    anchors.fill: parent
-                    layer.enabled: !win.lite
-                    layer.effect: MultiEffect { shadowEnabled: true; shadowOpacity: 0.45; shadowBlur: 0.35; shadowHorizontalOffset: 3; shadowVerticalOffset: 6 }
-                    Image { asynchronous: true; anchors.fill: parent; source: win.asset("tex/sticky_y.png"); fillMode: Image.Stretch }
-                }
-                MouseArea { anchors.fill: parent }
-                Text {
-                    x: 22; y: 14; width: parent.width - 44
-                    elide: Text.ElideRight
-                    text: pinNote.s ? win.tr("ghim ở " + win.fmt(pinNote.at) + " của " + pinNote.s.title, "pinned at " + win.fmt(pinNote.at) + " in " + pinNote.s.title) : ""
-                    font.family: win.handFont; font.pixelSize: 18; color: win.ink
-                }
-                // nút nghe thử mực xanh + thước thời gian bút chì để nghe đúng đoạn rồi ghim
-                Item {
-                    id: pinPlayBtn
-                    x: 20; y: 55; width: 28; height: 28
-                    Rectangle {
-                        anchors.fill: parent; radius: 14
-                        color: pinNote.previewing
-                            ? win.accentA(0.28)
-                            : (pinPlayMa.containsMouse ? win.accentA(0.18) : "transparent")
-                        border.width: 1.4
-                        border.color: pinNote.previewing || pinPlayMa.containsMouse ? win.ink : Qt.rgba(0.17, 0.13, 0.1, 0.45)
-                        Behavior on color { enabled: !win.lite; ColorAnimation { duration: 150 } }
+                    id: pinNote
+                    property int at: 0
+                    property real previewPos: 0
+                    property bool previewing: false
+                    readonly property bool shown: win.recPanel === "pin"
+                    readonly property var s: songSlip.s
+                    readonly property int lo: s ? (s.clipStart || 0) : 0
+                    readonly property int hi: s ? ((s.clipEnd > lo) ? s.clipEnd : s.dur) : 1
+                    readonly property int span: Math.max(1, hi - lo)
+                    readonly property int n: win.words(pinIn.text)
+                    readonly property real dispPos: previewing ? previewPos : at
+                    onShownChanged: {
+                        if (!shown) previewing = false;
+                        else previewPos = Math.max(lo, Math.min(hi, at));
                     }
-                    // biểu tượng phát / tạm dừng nét mực vector (không emoji)
-                    Shape {
-                        visible: !pinNote.previewing
-                        anchors.centerIn: parent
-                        width: 12; height: 12
-                        preferredRendererType: Shape.CurveRenderer
-                        ShapePath {
-                            strokeColor: win.ink; strokeWidth: 1.4; fillColor: win.ink
-                            joinStyle: ShapePath.RoundJoin
-                            startX: 3.4; startY: 1.6
-                            PathLine { x: 10.6; y: 6.0 }
-                            PathLine { x: 3.4; y: 10.4 }
-                            PathLine { x: 3.4; y: 1.6 }
-                        }
-                    }
-                    Shape {
-                        visible: pinNote.previewing
-                        anchors.centerIn: parent
-                        width: 12; height: 12
-                        preferredRendererType: Shape.CurveRenderer
-                        ShapePath {
-                            strokeColor: win.ink; strokeWidth: 2.2; fillColor: "transparent"
-                            capStyle: ShapePath.RoundCap
-                            startX: 3.8; startY: 2.2
-                            PathLine { x: 3.8; y: 9.8 }
-                            PathMove { x: 8.2; y: 2.2 }
-                            PathLine { x: 8.2; y: 9.8 }
-                        }
-                    }
-                    MouseArea {
-                        id: pinPlayMa
-                        anchors.fill: parent; anchors.margins: -4
-                        hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                        onClicked: {
-                            if (!pinNote.s) return;
-                            if (pinNote.previewing) {
+                    onAtChanged: if (!previewing) previewPos = at
+                    Timer {
+                        interval: 50; repeat: true
+                        running: pinNote.shown && pinNote.previewing && pinNote.s !== null
+                        onTriggered: {
+                            var nxt = pinNote.previewPos + 0.05;
+                            if (nxt >= pinNote.hi) {
+                                pinNote.previewPos = pinNote.hi;
+                                pinNote.at = pinNote.hi;
                                 pinNote.previewing = false;
                             } else {
-                                if (pinNote.at >= pinNote.hi) pinNote.at = pinNote.lo;
-                                pinNote.previewPos = Math.max(pinNote.lo, pinNote.at);
-                                pinNote.previewing = true;
+                                pinNote.previewPos = nxt;
+                                pinNote.at = Math.floor(nxt);
                             }
                         }
                     }
-                }
-                Item {
-                    id: scrub
-                    x: 56; y: 54; width: parent.width - 78; height: 38
-                    readonly property real frac: Math.max(0, Math.min(1, (pinNote.dispPos - pinNote.lo) / pinNote.span))
-                    Rectangle { y: 14; width: parent.width; height: 1.6; radius: 1; color: Qt.rgba(0.17, 0.13, 0.1, 0.36) }
-                    Rectangle { y: 14; width: parent.width * scrub.frac; height: 2.0; radius: 1; color: Qt.rgba(0.13, 0.2, 0.44, 0.72) }
-                    Rectangle {
-                        x: parent.width * scrub.frac - 1.3
-                        y: 4; width: 2.6; height: 21; radius: 1.2
-                        color: win.ink
+                    width: 360; height: 300
+                    // bay lên từ tập giấy note góc dưới phải
+                    x: shown ? (1000 - width) / 2 : recDesk.rr.pad.rest[0] - width / 2
+                    y: shown ? (780 - height) / 2 : recDesk.rr.pad.rest[1] - 40
+                    scale: shown ? 1 : 0.4
+                    rotation: shown ? -2 : -6
+                    opacity: shown ? 1 : 0
+                    visible: opacity > 0
+                    Behavior on x { NumberAnimation { duration: win.lite ? 0 : 520; easing.type: Easing.OutCubic } }
+                    Behavior on y { NumberAnimation { duration: win.lite ? 0 : 520; easing.type: Easing.OutCubic } }
+                    Behavior on scale { NumberAnimation { duration: win.lite ? 0 : 520; easing.type: Easing.OutCubic } }
+                    Behavior on rotation { NumberAnimation { duration: win.lite ? 0 : 520; easing.type: Easing.OutCubic } }
+                    Behavior on opacity { NumberAnimation { duration: win.lite ? 0 : 200 } }
+                    Item {
+                        anchors.fill: parent
+                        layer.enabled: !win.lite
+                        layer.effect: MultiEffect { shadowEnabled: true; shadowOpacity: 0.45; shadowBlur: 0.35; shadowHorizontalOffset: 3; shadowVerticalOffset: 6 }
+                        Image { sourceSize.width: Math.ceil(width * win.texScale); asynchronous: true; anchors.fill: parent; source: win.asset("tex/sticky_y.png"); fillMode: Image.Stretch }
                     }
-                    Text { y: 21; text: win.fmt(pinNote.lo); font.family: win.handFont; font.pixelSize: 11; color: Qt.rgba(0.17, 0.13, 0.1, 0.6) }
+                    MouseArea { anchors.fill: parent }
                     Text {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        y: 21
-                        text: pinNote.previewing
-                            ? win.tr("đang nghe · bấm dừng để chốt", "playing · pause to lock")
-                            : win.tr("bấm phát để nghe thử đoạn này", "press play to preview")
-                        font.family: win.handFont; font.pixelSize: 11
-                        color: pinNote.previewing ? win.ink : Qt.rgba(0.17, 0.13, 0.1, 0.52)
+                        x: 22; y: 14; width: parent.width - 44
+                        elide: Text.ElideRight
+                        text: pinNote.s ? win.tr("ghim ở " + win.fmt(pinNote.at) + " của " + pinNote.s.title, "pinned at " + win.fmt(pinNote.at) + " in " + pinNote.s.title) : ""
+                        font.family: win.handFont; font.pixelSize: 18; color: win.ink
                     }
-                    Text { anchors.right: parent.right; y: 21; text: pinNote.s ? win.fmt(pinNote.hi) : ""; font.family: win.handFont; font.pixelSize: 11; color: Qt.rgba(0.17, 0.13, 0.1, 0.6) }
-                    MouseArea {
-                        anchors.fill: parent; anchors.margins: -6
-                        cursorShape: Qt.SizeHorCursor
-                        function setAt(mx) {
-                            if (!pinNote.s) return;
-                            var sec = pinNote.lo + Math.max(0, Math.min(1, mx / scrub.width)) * pinNote.span;
-                            pinNote.previewPos = sec;
-                            pinNote.at = Math.round(sec);
+                    // nút nghe thử mực xanh + thước thời gian bút chì để nghe đúng đoạn rồi ghim
+                    Item {
+                        id: pinPlayBtn
+                        x: 20; y: 55; width: 28; height: 28
+                        Rectangle {
+                            anchors.fill: parent; radius: 14
+                            color: pinNote.previewing
+                                ? win.accentA(0.28)
+                                : (pinPlayMa.containsMouse ? win.accentA(0.18) : "transparent")
+                            border.width: 1.4
+                            border.color: pinNote.previewing || pinPlayMa.containsMouse ? win.ink : Qt.rgba(0.17, 0.13, 0.1, 0.45)
+                            Behavior on color { enabled: !win.lite; ColorAnimation { duration: 150 } }
                         }
-                        onPressed: (m) => setAt(m.x - 6)
-                        onPositionChanged: (m) => { if (pressed) setAt(m.x - 6); }
+                        // biểu tượng phát / tạm dừng nét mực vector (không emoji)
+                        Shape {
+                            visible: !pinNote.previewing
+                            anchors.centerIn: parent
+                            width: 12; height: 12
+                            preferredRendererType: Shape.CurveRenderer
+                            ShapePath {
+                                strokeColor: win.ink; strokeWidth: 1.4; fillColor: win.ink
+                                joinStyle: ShapePath.RoundJoin
+                                startX: 3.4; startY: 1.6
+                                PathLine { x: 10.6; y: 6.0 }
+                                PathLine { x: 3.4; y: 10.4 }
+                                PathLine { x: 3.4; y: 1.6 }
+                            }
+                        }
+                        Shape {
+                            visible: pinNote.previewing
+                            anchors.centerIn: parent
+                            width: 12; height: 12
+                            preferredRendererType: Shape.CurveRenderer
+                            ShapePath {
+                                strokeColor: win.ink; strokeWidth: 2.2; fillColor: "transparent"
+                                capStyle: ShapePath.RoundCap
+                                startX: 3.8; startY: 2.2
+                                PathLine { x: 3.8; y: 9.8 }
+                                PathMove { x: 8.2; y: 2.2 }
+                                PathLine { x: 8.2; y: 9.8 }
+                            }
+                        }
+                        MouseArea {
+                            id: pinPlayMa
+                            anchors.fill: parent; anchors.margins: -4
+                            hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                if (!pinNote.s) return;
+                                if (pinNote.previewing) {
+                                    pinNote.previewing = false;
+                                } else {
+                                    if (pinNote.at >= pinNote.hi) pinNote.at = pinNote.lo;
+                                    pinNote.previewPos = Math.max(pinNote.lo, pinNote.at);
+                                    pinNote.previewing = true;
+                                }
+                            }
+                        }
                     }
-                }
-                TextEdit {
-                    id: pinIn
-                    x: 22; y: 104; width: parent.width - 44; height: 130
-                    wrapMode: TextEdit.Wrap
-                    font.family: win.handFont; font.pixelSize: 20
-                    color: win.ink
-                    selectByMouse: true
-                    onTextChanged: {
-                        if (win.words(text) > 30) { var c = cursorPosition; text = win.wordCap(text, 30); cursorPosition = Math.min(c, text.length); }
+                    Item {
+                        id: scrub
+                        x: 56; y: 54; width: parent.width - 78; height: 38
+                        readonly property real frac: Math.max(0, Math.min(1, (pinNote.dispPos - pinNote.lo) / pinNote.span))
+                        Rectangle { y: 14; width: parent.width; height: 1.6; radius: 1; color: Qt.rgba(0.17, 0.13, 0.1, 0.36) }
+                        Rectangle { y: 14; width: parent.width * scrub.frac; height: 2.0; radius: 1; color: Qt.rgba(0.13, 0.2, 0.44, 0.72) }
+                        Rectangle {
+                            x: parent.width * scrub.frac - 1.3
+                            y: 4; width: 2.6; height: 21; radius: 1.2
+                            color: win.ink
+                        }
+                        Text { y: 21; text: win.fmt(pinNote.lo); font.family: win.handFont; font.pixelSize: 11; color: Qt.rgba(0.17, 0.13, 0.1, 0.6) }
+                        Text {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            y: 21
+                            text: pinNote.previewing
+                                ? win.tr("đang nghe · bấm dừng để chốt", "playing · pause to lock")
+                                : win.tr("bấm phát để nghe thử đoạn này", "press play to preview")
+                            font.family: win.handFont; font.pixelSize: 11
+                            color: pinNote.previewing ? win.ink : Qt.rgba(0.17, 0.13, 0.1, 0.52)
+                        }
+                        Text { anchors.right: parent.right; y: 21; text: pinNote.s ? win.fmt(pinNote.hi) : ""; font.family: win.handFont; font.pixelSize: 11; color: Qt.rgba(0.17, 0.13, 0.1, 0.6) }
+                        MouseArea {
+                            anchors.fill: parent; anchors.margins: -6
+                            cursorShape: Qt.SizeHorCursor
+                            function setAt(mx) {
+                                if (!pinNote.s) return;
+                                var sec = pinNote.lo + Math.max(0, Math.min(1, mx / scrub.width)) * pinNote.span;
+                                pinNote.previewPos = sec;
+                                pinNote.at = Math.round(sec);
+                            }
+                            onPressed: (m) => setAt(m.x - 6)
+                            onPositionChanged: (m) => { if (pressed) setAt(m.x - 6); }
+                        }
+                    }
+                    TextEdit {
+                        id: pinIn
+                        x: 22; y: 104; width: parent.width - 44; height: 130
+                        wrapMode: TextEdit.Wrap
+                        font.family: win.handFont; font.pixelSize: 20
+                        color: win.ink
+                        selectByMouse: true
+                        onTextChanged: {
+                            if (win.words(text) > 30) { var c = cursorPosition; text = win.wordCap(text, 30); cursorPosition = Math.min(c, text.length); }
+                        }
+                        Text {
+                            visible: pinIn.text === "" && !pinIn.inputMethodComposing && pinIn.preeditText === ""
+                            width: parent.width; wrapMode: Text.WordWrap
+                            text: win.tr("một câu ngắn, hiện lên đúng giây này lúc bạn ấy nghe", "a short line that pops up right at this second")
+                            font: pinIn.font
+                            color: Qt.rgba(0.2, 0.15, 0.11, 0.4)
+                        }
                     }
                     Text {
-                        visible: pinIn.text === "" && !pinIn.inputMethodComposing && pinIn.preeditText === ""
-                        width: parent.width; wrapMode: Text.WordWrap
-                        text: win.tr("một câu ngắn, hiện lên đúng giây này lúc bạn ấy nghe", "a short line that pops up right at this second")
-                        font: pinIn.font
-                        color: Qt.rgba(0.2, 0.15, 0.11, 0.4)
+                        x: 22; anchors.bottom: parent.bottom; anchors.bottomMargin: 16
+                        text: win.tr(pinNote.n + " / 30 chữ", pinNote.n + " / 30 words")
+                        font.family: win.handFont; font.pixelSize: 13
+                        color: pinNote.n >= 30 ? win.rust : Qt.rgba(0.2, 0.15, 0.11, 0.6)
+                    }
+                    Row {
+                        anchors.right: parent.right; anchors.rightMargin: 22
+                        anchors.bottom: parent.bottom; anchors.bottomMargin: 12
+                        spacing: 20
+                        SlipAction {
+                            visible: pinNote.s !== null && pinNote.s.pinAt >= 0
+                            label: win.tr("bóc ra", "peel it off"); danger: true
+                            onClicked: { recList.setProperty(win.recSel, "pinAt", -1); recList.setProperty(win.recSel, "pinText", ""); win.recRev++; win.recPanel = ""; }
+                        }
+                        SlipAction {
+                            label: win.tr("dán lên", "stick it on")
+                            big: true
+                            enabled: pinIn.text.trim() !== ""
+                            onClicked: { recList.setProperty(win.recSel, "pinAt", pinNote.at); recList.setProperty(win.recSel, "pinText", pinIn.text.trim()); win.recRev++; win.recPanel = ""; win.recSel = -1; }
+                        }
                     }
                 }
-                Text {
-                    x: 22; anchors.bottom: parent.bottom; anchors.bottomMargin: 16
-                    text: win.tr(pinNote.n + " / 30 chữ", pinNote.n + " / 30 words")
-                    font.family: win.handFont; font.pixelSize: 13
-                    color: pinNote.n >= 30 ? win.rust : Qt.rgba(0.2, 0.15, 0.11, 0.6)
-                }
-                Row {
-                    anchors.right: parent.right; anchors.rightMargin: 22
-                    anchors.bottom: parent.bottom; anchors.bottomMargin: 12
-                    spacing: 20
-                    SlipAction {
-                        visible: pinNote.s !== null && pinNote.s.pinAt >= 0
-                        label: win.tr("bóc ra", "peel it off"); danger: true
-                        onClicked: { recList.setProperty(win.recSel, "pinAt", -1); recList.setProperty(win.recSel, "pinText", ""); win.recRev++; win.recPanel = ""; }
+
+                // ---- cắt một đoạn của bài: tờ giấy nháp chọn [từ – đến], nghe thử, tự mờ nhẹ 1.5s hai đầu ----
+                PaperSlip {
+                    id: clipSheet
+                    shown: win.recPanel === "clip" && songSlip.s !== null
+                    readonly property var s: songSlip.s
+                    readonly property int total: s ? Math.max(15, s.dur) : 180
+                    readonly property int minLen: 15
+                    property int cStart: 0
+                    property int cEnd: 180
+                    property real previewPos: 0
+                    property bool previewing: false
+                    property string dragEnd: ""           // "" | "start" | "end"
+                    readonly property bool dirty: s !== null && (cStart > 0 || cEnd < s.dur)
+                    width: 416; height: 274
+                    x: (1000 - width) / 2; y: (780 - height) / 2 + (shown ? 0 : 40)
+                    Behavior on y { NumberAnimation { duration: win.lite ? 0 : 380; easing.type: Easing.OutCubic } }
+                    rotation: -1.1
+                    function openFor(idx) {
+                        if (idx < 0 || idx >= recList.count) return;
+                        var t = recList.get(idx);
+                        win.recSel = idx;
+                        cStart = t.clipStart || 0;
+                        cEnd = (t.clipEnd && t.clipEnd > cStart) ? t.clipEnd : t.dur;
+                        previewPos = cStart;
+                        previewing = false;
+                        win.recPanel = "clip";
                     }
-                    SlipAction {
-                        label: win.tr("dán lên", "stick it on")
-                        big: true
-                        enabled: pinIn.text.trim() !== ""
-                        onClicked: { recList.setProperty(win.recSel, "pinAt", pinNote.at); recList.setProperty(win.recSel, "pinText", pinIn.text.trim()); win.recRev++; win.recPanel = ""; win.recSel = -1; }
+                    onShownChanged: if (!shown) previewing = false
+                    Timer {
+                        interval: 50; repeat: true
+                        running: clipSheet.shown && clipSheet.previewing && clipSheet.s !== null
+                        onTriggered: {
+                            var nxt = clipSheet.previewPos + 0.05;
+                            if (nxt >= clipSheet.cEnd) {
+                                clipSheet.previewPos = clipSheet.cStart;
+                                clipSheet.previewing = false;
+                            } else {
+                                clipSheet.previewPos = nxt;
+                            }
+                        }
+                    }
+                    // dòng kẻ mờ giấy nháp
+                    Repeater {
+                        model: 6
+                        Rectangle { x: 22; y: 66 + index * 34; width: clipSheet.width - 44; height: 1; color: Qt.rgba(0.35, 0.5, 0.7, 0.16) }
+                    }
+                    Text {
+                        x: 24; y: 14; width: parent.width - 48
+                        elide: Text.ElideRight
+                        text: clipSheet.s ? win.tr("cắt một đoạn của " + clipSheet.s.title, "trim a clip from " + clipSheet.s.title) : ""
+                        font.family: win.handFont; font.pixelSize: 20; color: win.ink
+                    }
+                    Text {
+                        x: 24; y: 44; width: parent.width - 48
+                        elide: Text.ElideRight
+                        text: win.tr("đoạn " + win.fmt(clipSheet.cEnd - clipSheet.cStart) + "  (" + win.fmt(clipSheet.cStart) + " – " + win.fmt(clipSheet.cEnd) + ")",
+                                     win.fmt(clipSheet.cEnd - clipSheet.cStart) + " clip  (" + win.fmt(clipSheet.cStart) + " – " + win.fmt(clipSheet.cEnd) + ")")
+                        font.family: win.handFont; font.pixelSize: 15
+                        color: clipSheet.dirty ? win.ink : Qt.rgba(0.2, 0.15, 0.11, 0.62)
+                    }
+                    // nút phát thử đoạn đã cắt
+                    Item {
+                        id: clipPlayBtn
+                        x: 22; y: 100; width: 32; height: 32
+                        Rectangle {
+                            anchors.fill: parent; radius: 16
+                            color: clipSheet.previewing
+                                ? win.accentA(0.28)
+                                : (clipPlayMa.containsMouse ? win.accentA(0.18) : "transparent")
+                            border.width: 1.5
+                            border.color: clipSheet.previewing || clipPlayMa.containsMouse ? win.ink : Qt.rgba(0.17, 0.13, 0.1, 0.45)
+                            Behavior on color { enabled: !win.lite; ColorAnimation { duration: 150 } }
+                        }
+                        Shape {
+                            visible: !clipSheet.previewing
+                            anchors.centerIn: parent; width: 12; height: 12
+                            preferredRendererType: Shape.CurveRenderer
+                            ShapePath {
+                                strokeColor: win.ink; strokeWidth: 1.4; fillColor: win.ink
+                                joinStyle: ShapePath.RoundJoin
+                                startX: 3.4; startY: 1.6
+                                PathLine { x: 10.6; y: 6.0 }
+                                PathLine { x: 3.4; y: 10.4 }
+                                PathLine { x: 3.4; y: 1.6 }
+                            }
+                        }
+                        Shape {
+                            visible: clipSheet.previewing
+                            anchors.centerIn: parent; width: 12; height: 12
+                            preferredRendererType: Shape.CurveRenderer
+                            ShapePath {
+                                strokeColor: win.ink; strokeWidth: 2.2; fillColor: "transparent"
+                                capStyle: ShapePath.RoundCap
+                                startX: 3.8; startY: 2.2
+                                PathLine { x: 3.8; y: 9.8 }
+                                PathMove { x: 8.2; y: 2.2 }
+                                PathLine { x: 8.2; y: 9.8 }
+                            }
+                        }
+                        MouseArea {
+                            id: clipPlayMa
+                            anchors.fill: parent; anchors.margins: -4
+                            hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                if (!clipSheet.s) return;
+                                if (clipSheet.previewing) {
+                                    clipSheet.previewing = false;
+                                } else {
+                                    if (clipSheet.previewPos < clipSheet.cStart || clipSheet.previewPos >= clipSheet.cEnd)
+                                        clipSheet.previewPos = clipSheet.cStart;
+                                    clipSheet.previewing = true;
+                                }
+                            }
+                        }
+                    }
+                    // thanh kéo 2 đầu mút [bắt đầu – kết thúc]
+                    Item {
+                        id: clipScrub
+                        x: 66; y: 90; width: parent.width - 90; height: 64
+                        readonly property real f0: Math.max(0, Math.min(1, clipSheet.cStart / clipSheet.total))
+                        readonly property real f1: Math.max(f0, Math.min(1, clipSheet.cEnd / clipSheet.total))
+                        readonly property real fp: Math.max(f0, Math.min(f1, clipSheet.previewPos / clipSheet.total))
+                        // đường nền mờ toàn bộ bài
+                        Rectangle { y: 25; width: parent.width; height: 2; radius: 1; color: Qt.rgba(0.17, 0.13, 0.1, 0.28) }
+                        // vùng đoạn được chọn nổi bằng sắc màu accent + đường mực xanh
+                        Rectangle {
+                            x: parent.width * clipScrub.f0
+                            y: 12; width: Math.max(4, parent.width * (clipScrub.f1 - clipScrub.f0)); height: 28; radius: 3
+                            color: win.accentA(0.28)
+                            border.width: 1; border.color: Qt.rgba(0.13, 0.2, 0.44, 0.35)
+                        }
+                        Rectangle {
+                            x: parent.width * clipScrub.f0
+                            y: 25; width: Math.max(4, parent.width * (clipScrub.f1 - clipScrub.f0)); height: 2.2; radius: 1
+                            color: win.ink
+                        }
+                        // kim đang phát thử
+                        Rectangle {
+                            visible: clipSheet.previewing
+                            x: parent.width * clipScrub.fp - 1
+                            y: 10; width: 2; height: 32; radius: 1
+                            color: "#be3455"
+                        }
+                        // tay kéo đầu trái (bắt đầu)
+                        Item {
+                            x: parent.width * clipScrub.f0 - 6; y: 6; width: 12; height: 40
+                            Rectangle { anchors.horizontalCenter: parent.horizontalCenter; y: 4; width: 3; height: 32; radius: 1.5; color: win.ink }
+                            Rectangle { anchors.horizontalCenter: parent.horizontalCenter; y: 0; width: 9; height: 9; radius: 4.5; color: win.ink }
+                        }
+                        // tay kéo đầu phải (kết thúc)
+                        Item {
+                            x: parent.width * clipScrub.f1 - 6; y: 6; width: 12; height: 40
+                            Rectangle { anchors.horizontalCenter: parent.horizontalCenter; y: 4; width: 3; height: 32; radius: 1.5; color: win.ink }
+                            Rectangle { anchors.horizontalCenter: parent.horizontalCenter; y: 0; width: 9; height: 9; radius: 4.5; color: win.ink }
+                        }
+                        Text { y: 44; text: "0:00"; font.family: win.handFont; font.pixelSize: 11; color: Qt.rgba(0.17, 0.13, 0.1, 0.55) }
+                        Text {
+                            anchors.horizontalCenter: parent.horizontalCenter; y: 44
+                            text: clipSheet.previewing
+                                ? win.tr("đang nghe " + win.fmt(clipSheet.previewPos), "playing " + win.fmt(clipSheet.previewPos))
+                                : win.tr("kéo 2 đầu mực để chọn đoạn", "drag both ink handles to trim")
+                            font.family: win.handFont; font.pixelSize: 11
+                            color: clipSheet.previewing ? win.ink : Qt.rgba(0.17, 0.13, 0.1, 0.56)
+                        }
+                        Text { anchors.right: parent.right; y: 44; text: win.fmt(clipSheet.total); font.family: win.handFont; font.pixelSize: 11; color: Qt.rgba(0.17, 0.13, 0.1, 0.55) }
+                        MouseArea {
+                            anchors.fill: parent; anchors.margins: -6
+                            cursorShape: Qt.SizeHorCursor
+                            function secAt(mx) {
+                                return Math.round(Math.max(0, Math.min(1, mx / clipScrub.width)) * clipSheet.total);
+                            }
+                            onPressed: (m) => {
+                                var mx = m.x - 6;
+                                var x0 = clipScrub.width * clipScrub.f0;
+                                var x1 = clipScrub.width * clipScrub.f1;
+                                clipSheet.dragEnd = Math.abs(mx - x0) <= Math.abs(mx - x1) ? "start" : "end";
+                                var sec = secAt(mx);
+                                if (clipSheet.dragEnd === "start") {
+                                    clipSheet.cStart = Math.max(0, Math.min(clipSheet.cEnd - clipSheet.minLen, sec));
+                                    clipSheet.previewPos = clipSheet.cStart;
+                                } else {
+                                    clipSheet.cEnd = Math.min(clipSheet.total, Math.max(clipSheet.cStart + clipSheet.minLen, sec));
+                                    if (clipSheet.previewPos > clipSheet.cEnd) clipSheet.previewPos = clipSheet.cStart;
+                                }
+                            }
+                            onPositionChanged: (m) => {
+                                if (!pressed || clipSheet.dragEnd === "") return;
+                                var sec = secAt(m.x - 6);
+                                if (clipSheet.dragEnd === "start") {
+                                    clipSheet.cStart = Math.max(0, Math.min(clipSheet.cEnd - clipSheet.minLen, sec));
+                                    if (clipSheet.previewPos < clipSheet.cStart) clipSheet.previewPos = clipSheet.cStart;
+                                } else {
+                                    clipSheet.cEnd = Math.min(clipSheet.total, Math.max(clipSheet.cStart + clipSheet.minLen, sec));
+                                    if (clipSheet.previewPos > clipSheet.cEnd) clipSheet.previewPos = clipSheet.cEnd;
+                                }
+                            }
+                            onReleased: clipSheet.dragEnd = ""
+                        }
+                    }
+                    // ghi chú nhỏ về fade mượt
+                    Text {
+                        x: 24; y: 170; width: parent.width - 48
+                        wrapMode: Text.WordWrap
+                        text: win.tr("khi phát thật, đoạn cắt sẽ tự mờ nhẹ 1.5 giây ở hai đầu để chuyển bài êm như thu băng.",
+                                     "when played, clips gently fade 1.5s in and out for smooth tape transitions.")
+                        font.family: win.handFont; font.pixelSize: 13
+                        color: Qt.rgba(0.2, 0.15, 0.11, 0.58)
+                    }
+                    Row {
+                        anchors.right: parent.right; anchors.rightMargin: 24
+                        anchors.bottom: parent.bottom; anchors.bottomMargin: 16
+                        spacing: 22
+                        SlipAction {
+                            visible: clipSheet.dirty
+                            label: win.tr("lấy cả bài", "use full song"); danger: true
+                            onClicked: {
+                                if (!clipSheet.s) return;
+                                clipSheet.cStart = 0;
+                                clipSheet.cEnd = clipSheet.s.dur;
+                                clipSheet.previewPos = 0;
+                            }
+                        }
+                        SlipAction {
+                            label: win.tr("giữ đoạn này", "keep this clip")
+                            big: true
+                            onClicked: {
+                                if (!clipSheet.s) return;
+                                recList.setProperty(win.recSel, "clipStart", clipSheet.cStart);
+                                recList.setProperty(win.recSel, "clipEnd", clipSheet.cEnd);
+                                if (clipSheet.s.pinAt >= 0 && (clipSheet.s.pinAt < clipSheet.cStart || clipSheet.s.pinAt > clipSheet.cEnd)) {
+                                    recList.setProperty(win.recSel, "pinAt", Math.max(clipSheet.cStart, Math.min(clipSheet.cEnd, clipSheet.s.pinAt)));
+                                }
+                                win.recRev++;
+                                win.recPanel = "";
+                                win.recSel = -1;
+                            }
+                        }
                     }
                 }
             }
-
-            // ---- cắt một đoạn của bài: tờ giấy nháp chọn [từ – đến], nghe thử, tự mờ nhẹ 1.5s hai đầu ----
-            PaperSlip {
-                id: clipSheet
-                shown: win.recPanel === "clip" && songSlip.s !== null
-                readonly property var s: songSlip.s
-                readonly property int total: s ? Math.max(15, s.dur) : 180
-                readonly property int minLen: 15
-                property int cStart: 0
-                property int cEnd: 180
-                property real previewPos: 0
-                property bool previewing: false
-                property string dragEnd: ""           // "" | "start" | "end"
-                readonly property bool dirty: s !== null && (cStart > 0 || cEnd < s.dur)
-                width: 416; height: 274
-                x: (1000 - width) / 2; y: (780 - height) / 2 + (shown ? 0 : 40)
-                Behavior on y { NumberAnimation { duration: win.lite ? 0 : 380; easing.type: Easing.OutCubic } }
-                rotation: -1.1
-                function openFor(idx) {
-                    if (idx < 0 || idx >= recList.count) return;
-                    var t = recList.get(idx);
-                    win.recSel = idx;
-                    cStart = t.clipStart || 0;
-                    cEnd = (t.clipEnd && t.clipEnd > cStart) ? t.clipEnd : t.dur;
-                    previewPos = cStart;
-                    previewing = false;
-                    win.recPanel = "clip";
-                }
-                onShownChanged: if (!shown) previewing = false
-                Timer {
-                    interval: 50; repeat: true
-                    running: clipSheet.shown && clipSheet.previewing && clipSheet.s !== null
-                    onTriggered: {
-                        var nxt = clipSheet.previewPos + 0.05;
-                        if (nxt >= clipSheet.cEnd) {
-                            clipSheet.previewPos = clipSheet.cStart;
-                            clipSheet.previewing = false;
-                        } else {
-                            clipSheet.previewPos = nxt;
-                        }
-                    }
-                }
-                // dòng kẻ mờ giấy nháp
-                Repeater {
-                    model: 6
-                    Rectangle { x: 22; y: 66 + index * 34; width: clipSheet.width - 44; height: 1; color: Qt.rgba(0.35, 0.5, 0.7, 0.16) }
-                }
-                Text {
-                    x: 24; y: 14; width: parent.width - 48
-                    elide: Text.ElideRight
-                    text: clipSheet.s ? win.tr("cắt một đoạn của " + clipSheet.s.title, "trim a clip from " + clipSheet.s.title) : ""
-                    font.family: win.handFont; font.pixelSize: 20; color: win.ink
-                }
-                Text {
-                    x: 24; y: 44; width: parent.width - 48
-                    elide: Text.ElideRight
-                    text: win.tr("đoạn " + win.fmt(clipSheet.cEnd - clipSheet.cStart) + "  (" + win.fmt(clipSheet.cStart) + " – " + win.fmt(clipSheet.cEnd) + ")",
-                                 win.fmt(clipSheet.cEnd - clipSheet.cStart) + " clip  (" + win.fmt(clipSheet.cStart) + " – " + win.fmt(clipSheet.cEnd) + ")")
-                    font.family: win.handFont; font.pixelSize: 15
-                    color: clipSheet.dirty ? win.ink : Qt.rgba(0.2, 0.15, 0.11, 0.62)
-                }
-                // nút phát thử đoạn đã cắt
-                Item {
-                    id: clipPlayBtn
-                    x: 22; y: 100; width: 32; height: 32
-                    Rectangle {
-                        anchors.fill: parent; radius: 16
-                        color: clipSheet.previewing
-                            ? win.accentA(0.28)
-                            : (clipPlayMa.containsMouse ? win.accentA(0.18) : "transparent")
-                        border.width: 1.5
-                        border.color: clipSheet.previewing || clipPlayMa.containsMouse ? win.ink : Qt.rgba(0.17, 0.13, 0.1, 0.45)
-                        Behavior on color { enabled: !win.lite; ColorAnimation { duration: 150 } }
-                    }
-                    Shape {
-                        visible: !clipSheet.previewing
-                        anchors.centerIn: parent; width: 12; height: 12
-                        preferredRendererType: Shape.CurveRenderer
-                        ShapePath {
-                            strokeColor: win.ink; strokeWidth: 1.4; fillColor: win.ink
-                            joinStyle: ShapePath.RoundJoin
-                            startX: 3.4; startY: 1.6
-                            PathLine { x: 10.6; y: 6.0 }
-                            PathLine { x: 3.4; y: 10.4 }
-                            PathLine { x: 3.4; y: 1.6 }
-                        }
-                    }
-                    Shape {
-                        visible: clipSheet.previewing
-                        anchors.centerIn: parent; width: 12; height: 12
-                        preferredRendererType: Shape.CurveRenderer
-                        ShapePath {
-                            strokeColor: win.ink; strokeWidth: 2.2; fillColor: "transparent"
-                            capStyle: ShapePath.RoundCap
-                            startX: 3.8; startY: 2.2
-                            PathLine { x: 3.8; y: 9.8 }
-                            PathMove { x: 8.2; y: 2.2 }
-                            PathLine { x: 8.2; y: 9.8 }
-                        }
-                    }
-                    MouseArea {
-                        id: clipPlayMa
-                        anchors.fill: parent; anchors.margins: -4
-                        hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                        onClicked: {
-                            if (!clipSheet.s) return;
-                            if (clipSheet.previewing) {
-                                clipSheet.previewing = false;
-                            } else {
-                                if (clipSheet.previewPos < clipSheet.cStart || clipSheet.previewPos >= clipSheet.cEnd)
-                                    clipSheet.previewPos = clipSheet.cStart;
-                                clipSheet.previewing = true;
-                            }
-                        }
-                    }
-                }
-                // thanh kéo 2 đầu mút [bắt đầu – kết thúc]
-                Item {
-                    id: clipScrub
-                    x: 66; y: 90; width: parent.width - 90; height: 64
-                    readonly property real f0: Math.max(0, Math.min(1, clipSheet.cStart / clipSheet.total))
-                    readonly property real f1: Math.max(f0, Math.min(1, clipSheet.cEnd / clipSheet.total))
-                    readonly property real fp: Math.max(f0, Math.min(f1, clipSheet.previewPos / clipSheet.total))
-                    // đường nền mờ toàn bộ bài
-                    Rectangle { y: 25; width: parent.width; height: 2; radius: 1; color: Qt.rgba(0.17, 0.13, 0.1, 0.28) }
-                    // vùng đoạn được chọn nổi bằng sắc màu accent + đường mực xanh
-                    Rectangle {
-                        x: parent.width * clipScrub.f0
-                        y: 12; width: Math.max(4, parent.width * (clipScrub.f1 - clipScrub.f0)); height: 28; radius: 3
-                        color: win.accentA(0.28)
-                        border.width: 1; border.color: Qt.rgba(0.13, 0.2, 0.44, 0.35)
-                    }
-                    Rectangle {
-                        x: parent.width * clipScrub.f0
-                        y: 25; width: Math.max(4, parent.width * (clipScrub.f1 - clipScrub.f0)); height: 2.2; radius: 1
-                        color: win.ink
-                    }
-                    // kim đang phát thử
-                    Rectangle {
-                        visible: clipSheet.previewing
-                        x: parent.width * clipScrub.fp - 1
-                        y: 10; width: 2; height: 32; radius: 1
-                        color: "#be3455"
-                    }
-                    // tay kéo đầu trái (bắt đầu)
-                    Item {
-                        x: parent.width * clipScrub.f0 - 6; y: 6; width: 12; height: 40
-                        Rectangle { anchors.horizontalCenter: parent.horizontalCenter; y: 4; width: 3; height: 32; radius: 1.5; color: win.ink }
-                        Rectangle { anchors.horizontalCenter: parent.horizontalCenter; y: 0; width: 9; height: 9; radius: 4.5; color: win.ink }
-                    }
-                    // tay kéo đầu phải (kết thúc)
-                    Item {
-                        x: parent.width * clipScrub.f1 - 6; y: 6; width: 12; height: 40
-                        Rectangle { anchors.horizontalCenter: parent.horizontalCenter; y: 4; width: 3; height: 32; radius: 1.5; color: win.ink }
-                        Rectangle { anchors.horizontalCenter: parent.horizontalCenter; y: 0; width: 9; height: 9; radius: 4.5; color: win.ink }
-                    }
-                    Text { y: 44; text: "0:00"; font.family: win.handFont; font.pixelSize: 11; color: Qt.rgba(0.17, 0.13, 0.1, 0.55) }
-                    Text {
-                        anchors.horizontalCenter: parent.horizontalCenter; y: 44
-                        text: clipSheet.previewing
-                            ? win.tr("đang nghe " + win.fmt(clipSheet.previewPos), "playing " + win.fmt(clipSheet.previewPos))
-                            : win.tr("kéo 2 đầu mực để chọn đoạn", "drag both ink handles to trim")
-                        font.family: win.handFont; font.pixelSize: 11
-                        color: clipSheet.previewing ? win.ink : Qt.rgba(0.17, 0.13, 0.1, 0.56)
-                    }
-                    Text { anchors.right: parent.right; y: 44; text: win.fmt(clipSheet.total); font.family: win.handFont; font.pixelSize: 11; color: Qt.rgba(0.17, 0.13, 0.1, 0.55) }
-                    MouseArea {
-                        anchors.fill: parent; anchors.margins: -6
-                        cursorShape: Qt.SizeHorCursor
-                        function secAt(mx) {
-                            return Math.round(Math.max(0, Math.min(1, mx / clipScrub.width)) * clipSheet.total);
-                        }
-                        onPressed: (m) => {
-                            var mx = m.x - 6;
-                            var x0 = clipScrub.width * clipScrub.f0;
-                            var x1 = clipScrub.width * clipScrub.f1;
-                            clipSheet.dragEnd = Math.abs(mx - x0) <= Math.abs(mx - x1) ? "start" : "end";
-                            var sec = secAt(mx);
-                            if (clipSheet.dragEnd === "start") {
-                                clipSheet.cStart = Math.max(0, Math.min(clipSheet.cEnd - clipSheet.minLen, sec));
-                                clipSheet.previewPos = clipSheet.cStart;
-                            } else {
-                                clipSheet.cEnd = Math.min(clipSheet.total, Math.max(clipSheet.cStart + clipSheet.minLen, sec));
-                                if (clipSheet.previewPos > clipSheet.cEnd) clipSheet.previewPos = clipSheet.cStart;
-                            }
-                        }
-                        onPositionChanged: (m) => {
-                            if (!pressed || clipSheet.dragEnd === "") return;
-                            var sec = secAt(m.x - 6);
-                            if (clipSheet.dragEnd === "start") {
-                                clipSheet.cStart = Math.max(0, Math.min(clipSheet.cEnd - clipSheet.minLen, sec));
-                                if (clipSheet.previewPos < clipSheet.cStart) clipSheet.previewPos = clipSheet.cStart;
-                            } else {
-                                clipSheet.cEnd = Math.min(clipSheet.total, Math.max(clipSheet.cStart + clipSheet.minLen, sec));
-                                if (clipSheet.previewPos > clipSheet.cEnd) clipSheet.previewPos = clipSheet.cEnd;
-                            }
-                        }
-                        onReleased: clipSheet.dragEnd = ""
-                    }
-                }
-                // ghi chú nhỏ về fade mượt
-                Text {
-                    x: 24; y: 170; width: parent.width - 48
-                    wrapMode: Text.WordWrap
-                    text: win.tr("khi phát thật, đoạn cắt sẽ tự mờ nhẹ 1.5 giây ở hai đầu để chuyển bài êm như thu băng.",
-                                 "when played, clips gently fade 1.5s in and out for smooth tape transitions.")
-                    font.family: win.handFont; font.pixelSize: 13
-                    color: Qt.rgba(0.2, 0.15, 0.11, 0.58)
-                }
-                Row {
-                    anchors.right: parent.right; anchors.rightMargin: 24
-                    anchors.bottom: parent.bottom; anchors.bottomMargin: 16
-                    spacing: 22
-                    SlipAction {
-                        visible: clipSheet.dirty
-                        label: win.tr("lấy cả bài", "use full song"); danger: true
-                        onClicked: {
-                            if (!clipSheet.s) return;
-                            clipSheet.cStart = 0;
-                            clipSheet.cEnd = clipSheet.s.dur;
-                            clipSheet.previewPos = 0;
-                        }
-                    }
-                    SlipAction {
-                        label: win.tr("giữ đoạn này", "keep this clip")
-                        big: true
-                        onClicked: {
-                            if (!clipSheet.s) return;
-                            recList.setProperty(win.recSel, "clipStart", clipSheet.cStart);
-                            recList.setProperty(win.recSel, "clipEnd", clipSheet.cEnd);
-                            if (clipSheet.s.pinAt >= 0 && (clipSheet.s.pinAt < clipSheet.cStart || clipSheet.s.pinAt > clipSheet.cEnd)) {
-                                recList.setProperty(win.recSel, "pinAt", Math.max(clipSheet.cStart, Math.min(clipSheet.cEnd, clipSheet.s.pinAt)));
-                            }
-                            win.recRev++;
-                            win.recPanel = "";
-                            win.recSel = -1;
-                        }
-                    }
-                }
             }
         }
     }
@@ -4253,7 +4289,7 @@ Item {
         running: !win.lite && win.ownEdges
         onTriggered: { grain.x = -Math.floor(Math.random() * 64); grain.y = -Math.floor(Math.random() * 64); }
     }
-    Image { asynchronous: true; anchors.fill: parent; visible: win.ownEdges; source: win.asset("tex/vignette.png"); smooth: true }
+    Image { sourceSize.width: Math.ceil(width * win.texScale); asynchronous: true; anchors.fill: parent; visible: win.ownEdges; source: win.asset("tex/vignette.png"); smooth: true }
 
     } // canvas
 
@@ -4555,7 +4591,7 @@ Item {
         property string title
         property string who
         readonly property var c: win.lay.wall.cases[Math.max(0, Math.min(6, idx))]
-        Image {
+        Image { sourceSize.width: Math.ceil(width * win.texScale);
             anchors.fill: parent
             source: win.asset("render/cut" + cc.idx + (cc.kind !== "" ? cc.kind : (cc.art !== cc.idx ? "_a" + cc.art : "")) + ".png")
             smooth: true; mipmap: true
@@ -4635,7 +4671,7 @@ Item {
         }
     }
 
-    component TapePiece: Image {
+    component TapePiece: Image { sourceSize.width: Math.ceil(width * win.texScale);
         property string src
         source: src
         width: 150; height: 44

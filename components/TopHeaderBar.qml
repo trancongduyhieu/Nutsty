@@ -889,7 +889,12 @@ Rectangle {
         readonly property bool busy: headerRoot.islandMorph > 0.02 || headerRoot.isMoodIslandExpanded || headerRoot.searchOpen
                                      || headerRoot.upListOpen || headerRoot.isNowPlayingOpen
         readonly property bool wanted: headerRoot.notchMode && notchFrame.centerVisible && !busy
-        readonly property bool hot: slotHover.hovered || tapeHover.hovered || pullDrag.active
+        // the pointer is over the slot or the tape; leaving only counts after a short hold, so a hand
+        // resting on the tape's moving edge never flips it in and out
+        readonly property bool hotRaw: slotHover.hovered || tapeHover.hovered || pullDrag.active
+        readonly property bool hot: hotRaw || leaveHold.running
+        onHotRawChanged: if (!hotRaw) leaveHold.restart(); else leaveHold.stop()
+        Timer { id: leaveHold; interval: 180 }
         property bool ejecting: false
         property real pullY: 0
 
@@ -913,7 +918,7 @@ Rectangle {
         property real springOut: target
         Behavior on springOut {
             enabled: !headerRoot.liteMode
-            SpringAnimation { spring: 3.2; damping: 0.3; epsilon: 0.05 }
+            SpringAnimation { spring: 3.2; damping: 0.42; epsilon: 0.05 }
         }
         // the pull follows the hand frame by frame with some resistance (no animation: anything
         // retargeted every frame never gets going), and springs back once let go
@@ -942,7 +947,9 @@ Rectangle {
             id: slotZone
             x: 0; y: -8
             width: parent.width
-            height: 8 + Math.max(6, mixtapeLip.out)
+            // a fixed band: as tall as the tape at full reach once the hand is in, the slot edge before;
+            // following the moving tape made the band slide out from under a still pointer
+            height: 8 + (mixtapeLip.hot ? mixtapeLip.outFull + 12 : Math.max(10, mixtapeLip.springOut))
             enabled: mixtapeLip.wanted
             HoverHandler { id: slotHover }
         }

@@ -473,7 +473,25 @@ Scope {
     function openMixtapeShelf() {
         win.mixtapeFirstRunSeen = true;
         win.isNowPlayingOpen = false;
-        mixtapeViewLoader.ensure().openShelf();
+        if (win.mixtapePerf) { win.mixtapePerfT0 = Date.now(); console.log("MXPERF open"); }
+        var v = mixtapeViewLoader.ensure();
+        v.perfT0 = win.mixtapePerfT0;
+        if (win.mixtapePerf) console.log("MXPERF view ready", Date.now() - win.mixtapePerfT0);
+        v.openShelf();
+        if (win.mixtapePerf) console.log("MXPERF openShelf returned", Date.now() - win.mixtapePerfT0);
+    }
+    // NUTSTY_PERF=1: log every frame longer than 24 ms for 5 s after the room is asked for
+    readonly property bool mixtapePerf: Quickshell.env("NUTSTY_PERF") === "1"
+    property real mixtapePerfT0: 0
+    FrameAnimation {
+        running: win.mixtapePerf && win.mixtapePerfT0 > 0
+        property real last: 0
+        onTriggered: {
+            var n = Date.now();
+            if (last > 0 && n - last > 24) console.log("MXPERF gap", n - last, "at", n - win.mixtapePerfT0);
+            last = n;
+            if (n - win.mixtapePerfT0 > 5000) { win.mixtapePerfT0 = 0; last = 0; console.log("MXPERF done"); }
+        }
     }
     function openMixtapeForFriend(friendObj) {
         win.mixtapeFirstRunSeen = true;
@@ -6914,6 +6932,8 @@ Scope {
         target: "nutsty"
         function openWhatsNew() { frostifyIpc.openWhatsNew(); }
         function openWindow() { frostifyIpc.openWindow(); }
+        function openMixtape() { frostifyIpc.openWindow(); win.openMixtapeShelf(); }
+        function closeMixtape() { if (mixtapeViewLoader.item) mixtapeViewLoader.item.close(); }
         function closeWindow() { frostifyIpc.closeWindow(); }
         function toggle() { frostifyIpc.toggle(); }
         function toggleDetails() { frostifyIpc.toggleDetails(); }
