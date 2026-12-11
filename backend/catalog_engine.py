@@ -92,6 +92,26 @@ def _liked_lock():
     return pm.locked()
 
 
+def set_liked_duration(video_id, duration):
+    """Backfill the length of a liked song once the player knows it (many were saved as "0").
+    Only the duration changes: the like date (timestamp) keeps the song in its timeline group."""
+    clean_vid = str(video_id or "").strip().replace("ytdl://", "").replace("yt_", "")
+    try:
+        secs = int(round(float(duration)))
+    except (TypeError, ValueError):
+        return False
+    if not clean_vid or secs <= 0:
+        return False
+    with _liked_lock():
+        data = load_liked_songs()
+        item = data.get(clean_vid)
+        if not isinstance(item, dict):
+            return False
+        item["duration"] = f"{secs // 60}:{secs % 60:02d}"
+        save_liked_songs(data)
+        return True
+
+
 def add_liked_song(video_id, title="", artist="", image="", duration="", path=""):
     with _liked_lock():
         return _add_liked_song(video_id, title, artist, image, duration, path)

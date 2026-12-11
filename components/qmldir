@@ -185,3 +185,7 @@ CrookedCrown 1.0 CrookedCrown.qml
 MixtapeStage 1.0 MixtapeStage.qml
 MixtapeView 1.0 MixtapeView.qml
 MixtapeCassetteArt 1.0 MixtapeCassetteArt.qml
+LibraryRail 1.0 LibraryRail.qml
+LibraryGroupHeader 1.0 LibraryGroupHeader.qml
+LibraryControlBar 1.0 LibraryControlBar.qml
+LibrarySelectionBar 1.0 LibrarySelectionBar.qml

@@ -3,6 +3,7 @@ import QtQuick.Layouts
 import QtQuick.Controls.Basic
 import QtQuick.Effects
 import "."
+import "library_timeline.js" as Timeline
 
 Rectangle {
     id: root
@@ -30,6 +31,7 @@ Rectangle {
     signal deletePlaylistRequested(string plId)
     signal toggleFavoritePlaylistRequested(var playlist)
     signal spotifyImportRequested()
+    signal groupPlayRequested(var tracks)
 
     property var albumMetadata: null
     property string downloadsSubTab: "playlists" // "playlists", "favorites", "tracks" (Đã tải)
@@ -43,6 +45,11 @@ Rectangle {
         if (typeof win !== "undefined" && win) {
             win.lastLibrarySubTab = downloadsSubTab;
         }
+        root.searchQuery = "";
+        // Selection belongs to one list: switching tabs ends it
+        root.isSelectionMode = false;
+        root.clearSelection();
+        scrollArea.contentY = 0;
     }
     property var localAlbums: []
     property var customPlaylists: []
@@ -52,7 +59,21 @@ Rectangle {
 
     readonly property bool isDownloadsView: root.sectionTitle.includes("Download") || (typeof win !== "undefined" && win && win.currentView === "library")
     readonly property bool isPlaylistView: typeof win !== "undefined" && win && win.currentView === "playlist"
-    property string sortBy: "recent" // "recent", "title", "artist"
+    property string sortBy: "recent" // "recent", "oldest" (legacy), "title", "artist", "duration"
+    // Direction for the library chips; each key starts in its natural direction (newest / longest first, A-Z)
+    property bool sortDesc: true
+    onSortByChanged: sortDesc = Timeline.defaultDesc(sortBy)
+    property string searchQuery: ""
+
+    // Favorites and Downloaded are one timeline surface: rail on the left, rows grouped by date / letter / artist
+    readonly property bool isLibraryShell: isDownloadsView && albumMetadata === null
+    readonly property bool isLibraryTimeline: isLibraryShell && (downloadsSubTab === "favorites" || downloadsSubTab === "tracks")
+    // Narrow window (Mochy panel open): the rail folds away and the segmented tabs come back
+    readonly property bool showLibraryRail: isLibraryShell && width >= 900
+    readonly property var timeline: isLibraryTimeline ? Timeline.buildGroups(sortedTracks, sortKey, Date.now()) : ({ starts: ({}), groups: [] })
+    readonly property var railEntries: Timeline.railEntries(timeline.groups, sortKey)
+    readonly property string sortKey: sortBy === "oldest" ? "recent" : sortBy
+    property string activeGroupKey: ""
     property bool isSelectionMode: false
     property var selectedTrackPaths: []
 
@@ -124,44 +145,94 @@ Rectangle {
 
     readonly property var sortedTracks: {
         if (!root.tracks || root.tracks.length === 0) return [];
-        var list = root.tracks.slice();
-        if (sortBy === "recent") {
-            list.sort((a, b) => {
-                var ta = getTrackTime(a);
-                var tb = getTrackTime(b);
-                if (ta !== tb) return tb - ta;
-                return 0;
-            });
-        } else if (sortBy === "oldest") {
-            var anyTime = list.some(t => getTrackTime(t) > 0);
-            if (anyTime) {
-                list.sort((a, b) => {
-                    var ta = getTrackTime(a);
-                    var tb = getTrackTime(b);
-                    if (ta !== tb) return ta - tb;
-                    return 0;
-                });
-            } else {
-                list.reverse();
-            }
-        } else if (sortBy === "title") {
-            list.sort((a, b) => (a.name || a.title || "").localeCompare(b.name || b.title || ""));
-        } else if (sortBy === "artist") {
-            list.sort((a, b) => (a.artist || "").localeCompare(b.artist || ""));
-        } else if (sortBy === "duration") {
-            list.sort((a, b) => {
-                var da = a.durationMs || root.parseDurationSecs(a.duration);
-                var db = b.durationMs || root.parseDurationSecs(b.duration);
-                return db - da;
-            });
+        var list = root.tracks;
+        if (root.isLibraryTimeline && root.searchQuery.trim() !== "") {
+            var q = root.searchQuery;
+            list = list.filter(t => t && Timeline.matches(t, q));
         }
-        return list;
+        var desc = root.sortBy === "oldest" ? false : root.sortDesc;
+        var out = Timeline.sortTracks(list, root.sortKey, desc);
+        // No dates at all: "oldest" still means the reverse of the stored order
+        if (root.sortKey === "recent" && !desc && !out.some(t => Timeline.addedAt(t) > 0)) out.reverse();
+        return out;
+    }
+
+    // Scroll so the group starting at row `idx` sits at the top
+    function jumpToRow(idx) {
+        var item = rowsRepeater.itemAt(idx);
+        if (!item) return;
+        var y = item.mapToItem(scrollArea.contentItem, 0, 0).y;
+        jumpAnim.to = Math.max(0, Math.min(y, scrollArea.contentHeight - scrollArea.height));
+        jumpAnim.restart();
+    }
+
+    // Which group the top of the list is in: drives the rail highlight
+    function updateActiveGroup() {
+        var groups = root.timeline.groups;
+        if (!root.isLibraryTimeline || groups.length === 0) { root.activeGroupKey = ""; return; }
+        var current = null;
+        for (var i = 0; i < groups.length; i++) {
+            var item = rowsRepeater.itemAt(groups[i].index);
+            if (!item) continue;
+            var y = item.mapToItem(scrollArea, 0, 0).y;
+            if (y <= 8 || current === null) current = groups[i];
+            else break;
+        }
+        root.activeGroupKey = current ? current.key : "";
+    }
+    onTimelineChanged: Qt.callLater(updateActiveGroup)
+
+    LibraryRail {
+        id: libraryRail
+        visible: root.showLibraryRail
+        anchors.left: parent.left
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        anchors.topMargin: 20
+        anchors.bottomMargin: 96   // clear of the floating player bar
+        width: 248
+        accentColor: root.accentColor
+        activeTab: root.downloadsSubTab
+        favoritesCount: (typeof win !== "undefined" && win && win.likedTracksList) ? win.likedTracksList.length : 0
+        downloadedCount: (typeof win !== "undefined" && win && win.allTracks) ? win.allTracks.length : 0
+        playlists: root.customPlaylists
+        savedCount: root.favoritePlaylists ? root.favoritePlaylists.length : 0
+        jumpEntries: root.isLibraryTimeline && root.searchQuery.trim() === "" ? root.railEntries : []
+        jumpByLetter: root.sortKey === "title" || root.sortKey === "artist"
+        activeJumpKey: root.sortKey === "artist" && root.activeGroupKey !== ""
+                       ? ("r" + ((root.timeline.groups.find(g => g.key === root.activeGroupKey) || { short: { vi: "" } }).short.vi))
+                       : root.activeGroupKey
+        onTabRequested: key => root.downloadsSubTab = key
+        onPlaylistRequested: pl => root.playlistSelected(pl)
+        onCreatePlaylistRequested: root.createPlaylistRequested([])
+        onJumpRequested: idx => root.jumpToRow(idx)
+    }
+
+    Shortcut {
+        sequence: "Escape"
+        enabled: root.visible && root.isSelectionMode
+        onActivated: { root.isSelectionMode = false; root.clearSelection(); }
+    }
+
+    Shortcut {
+        sequence: StandardKey.Find
+        enabled: root.visible && root.isLibraryTimeline && libraryTools.visible
+        onActivated: libraryTools.openSearch()
+    }
+
+    NumberAnimation {
+        id: jumpAnim
+        target: scrollArea
+        property: "contentY"
+        duration: 380
+        easing.type: Easing.OutExpo
     }
 
     Flickable {
         id: scrollArea
         anchors.fill: parent
         anchors.margins: 20
+        anchors.leftMargin: root.showLibraryRail ? libraryRail.width + 28 : 20
         contentWidth: width
         contentHeight: contentCol.implicitHeight + 110
         clip: true
@@ -171,6 +242,7 @@ Rectangle {
             if (typeof win !== "undefined" && win && typeof win.triggerBackdropUpdate === "function") {
                 win.triggerBackdropUpdate();
             }
+            if (root.isLibraryTimeline) root.updateActiveGroup();
         }
 
         ScrollBar.vertical: LiquidScrollBar {}
@@ -355,7 +427,7 @@ Rectangle {
                             elide: Text.ElideRight
                             text: {
                                 if (!root.isDownloadsView) return root.sectionTitle;
-                                if (root.downloadsSubTab === "playlists") return I18n.tr("Danh sách phát cá nhân của bạn", "Your Personal Playlists");
+                                if (root.downloadsSubTab === "playlists") return I18n.tr("Danh sách phát", "Playlists");
                                 if (root.downloadsSubTab === "favorites") return I18n.tr("Bài hát yêu thích", "Favorite Songs");
                                 return I18n.tr("Đã tải", "Downloaded");
                             }
@@ -367,26 +439,39 @@ Rectangle {
 
                         // Plain static text (No capsule, no border)
                         Text {
-                            visible: {
-                                if (!root.isDownloadsView) return false;
-                                if (root.downloadsSubTab === "tracks") return true;
-                                if (root.downloadsSubTab === "favorites") return (root.favoritePlaylists && root.favoritePlaylists.length > 0);
-                                return false; // In playlists, hide count text completely as requested!
-                            }
+                            visible: root.isLibraryTimeline && root.tracks && root.tracks.length > 0
+                            // "48 bài · 3 giờ 12 phút": the whole collection, whatever the search shows
                             text: {
-                                if (root.downloadsSubTab === "tracks") {
-                                    return (root.sortedTracks ? root.sortedTracks.length : 0) + I18n.tr(" bài hát", " songs");
-                                }
-                                if (root.downloadsSubTab === "favorites") {
-                                    return (root.favoritePlaylists ? root.favoritePlaylists.length : 0) + I18n.tr(" danh sách phát", " playlists");
-                                }
-                                return "";
+                                if (!visible) return "";
+                                var n = root.tracks.length;
+                                var len = Timeline.totalLength(root.tracks);
+                                // While searching: how many of the collection are showing
+                                var count = root.searchQuery.trim() !== "" ? (root.sortedTracks.length + " / " + n) : String(n);
+                                return count + I18n.tr(" bài", n === 1 ? " song" : " songs") + (len ? " · " + I18n.tr(len.vi, len.en) : "");
                             }
                             font.family: Theme.fontFamily
                             font.pixelSize: 13
                             font.bold: false
                             color: Theme.textSecondary
                             Layout.alignment: Qt.AlignBaseline
+                        }
+
+                        // Delight: the length as a moment of the day, in the serif voice of the group headings
+                        Text {
+                            id: lengthMoment
+                            readonly property var moment: root.isLibraryTimeline && root.tracks ? Timeline.lengthMoment(root.tracks) : null
+                            visible: moment !== null && headerGrid.width > 640
+                            text: moment ? I18n.tr(moment.vi, moment.en) : ""
+                            readonly property bool hasVietnamese: /[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/i.test(text)
+                            font.family: hasVietnamese ? "Noto Serif" : "Instrument Serif"
+                            font.italic: true
+                            font.pixelSize: hasVietnamese ? 13 : 16
+                            color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.85)
+                            Layout.alignment: Qt.AlignBaseline
+                            opacity: 0
+                            onTextChanged: { opacity = 0; fadeIn.restart(); }
+                            Component.onCompleted: fadeIn.restart()
+                            NumberAnimation { id: fadeIn; target: lengthMoment; property: "opacity"; to: 1; duration: 600; easing.type: Easing.OutCubic }
                         }
                     }
 
@@ -396,7 +481,7 @@ Rectangle {
                     // the last one is remembered in win.lastLibrarySubTab
                     Rectangle {
                         id: subTabTrack
-                        visible: root.isDownloadsView
+                        visible: root.isDownloadsView && !root.showLibraryRail
                         Layout.alignment: headerGrid.roomy ? (Qt.AlignVCenter | Qt.AlignRight) : (Qt.AlignVCenter | Qt.AlignLeft)
                         implicitWidth: subTabRow.implicitWidth + 8
                         Layout.preferredWidth: subTabRow.implicitWidth + 8
@@ -420,9 +505,7 @@ Rectangle {
                             targetWidth: target ? target.width : 0
                             height: 32
                             radius: 16
-                            color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.26)
-                            border.width: 1
-                            border.color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.45)
+                            color: root.accentColor   // solid pill, dark label: a thin tint over black reads muddy
                         }
 
                         Row {
@@ -461,7 +544,7 @@ Rectangle {
                                             anchors.verticalCenter: parent.verticalCenter
                                             source: subTab.modelData.icon
                                             iconSize: 15
-                                            color: subTab.active ? Qt.lighter(root.accentColor, 1.2) : Theme.textSecondary
+                                            color: subTab.active ? "#14100a" : Theme.textSecondary
                                         }
                                         Text {
                                             id: subTabText
@@ -469,7 +552,7 @@ Rectangle {
                                             font.family: Theme.fontFamily
                                             font.pixelSize: 13
                                             font.weight: subTab.active ? Font.DemiBold : Font.Medium
-                                            color: subTab.active || subTabHover.hovered ? "#ffffff" : Theme.textSecondary
+                                            color: subTab.active ? "#14100a" : subTabHover.hovered ? "#ffffff" : Theme.textSecondary
                                             Behavior on color { ColorAnimation { duration: 150 } }
                                         }
                                     }
@@ -491,7 +574,8 @@ Rectangle {
                 // Unified Toolbar: Play All, Shuffle Play, Sort Options
                 RowLayout {
                     Layout.fillWidth: true
-                    visible: (root.isDownloadsView && (root.downloadsSubTab === "tracks" || root.downloadsSubTab === "favorites") && root.albumMetadata === null && root.sortedTracks && root.sortedTracks.length > 0) || (root.isPlaylistView && root.sortedTracks && root.sortedTracks.length > 0)
+                    // The library timeline has its own control row; this toolbar serves playlists opened from search
+                    visible: root.isPlaylistView && root.sortedTracks && root.sortedTracks.length > 0
                     spacing: 12
 
                     // Primary Play All Button (Emerald Green Solid)
@@ -501,7 +585,7 @@ Rectangle {
                         implicitWidth: playRow.implicitWidth + 28
                         Layout.preferredHeight: 36
                         Layout.preferredWidth: implicitWidth
-                        radius: 18
+                        radius: 8
                         color: playH.hovered ? Qt.lighter(root.accentColor, 1.15) : root.accentColor
                         scale: playH.hovered ? 1.03 : 1.0
                         Behavior on scale { NumberAnimation { duration: 100 } }
@@ -712,6 +796,7 @@ Rectangle {
                     // Modern Minimalist Dropdown Pill for Sort (Liquid Glass Dynamic Accent Tint)
                     Rectangle {
                         id: sortDropdownBtn
+                        visible: !root.isLibraryTimeline
                         implicitHeight: 34
                         implicitWidth: sortBtnRow.implicitWidth + 24
                         Layout.preferredHeight: 34
@@ -798,216 +883,45 @@ Rectangle {
                     }
                 }
 
-                // Multi-Select Action Bar (Floating Dark Glass banner matching wallpaper theme)
-                Rectangle {
+                // Library controls: one row that reads like a sentence (LibraryControlBar)
+                LibraryControlBar {
+                    id: libraryTools
                     Layout.fillWidth: true
-                    height: 48
-                    radius: 12
-                    color: Qt.rgba(0.08, 0.08, 0.10, 0.90)
-                    border.color: Qt.rgba(1, 1, 1, 0.12)
-                    border.width: 1
-                    visible: root.isDownloadsView && root.isSelectionMode
-
-                    RowLayout {
-                        anchors.fill: parent
-                        anchors.leftMargin: 14
-                        anchors.rightMargin: 14
-                        spacing: 12
-
-                        // Accent-tinted Selection Count Badge
-                        Rectangle {
-                            height: 28
-                            width: selBadgeRow.implicitWidth + 16
-                            radius: 14
-                            color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.18)
-                            border.color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.45)
-                            border.width: 1
-
-                            RowLayout {
-                                id: selBadgeRow
-                                anchors.centerIn: parent
-                                spacing: 6
-
-                                AppIcon {
-                                    source: "../assets/icons/emblem-ok-symbolic.svg"
-                                    iconSize: 12
-                                    color: root.accentColor
-                                }
-
-                                Text {
-                                    text: I18n.tr("Đã chọn: ", "Selected: ") + root.selectedTrackPaths.length + I18n.tr(" bài", " songs")
-                                    font.family: Theme.fontFamily
-                                    font.pixelSize: 12
-                                    font.bold: true
-                                    color: root.accentColor
-                                }
-                            }
-                        }
-
-                        // Button: Select All
-                        Rectangle {
-                            height: 28
-                            width: selAllText.implicitWidth + 20
-                            radius: 14
-                            color: selAllH.hovered ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(1, 1, 1, 0.06)
-                            border.color: Qt.rgba(1, 1, 1, 0.10)
-                            border.width: 1
-                            Behavior on color { ColorAnimation { duration: 100 } }
-
-                            Text {
-                                id: selAllText
-                                anchors.centerIn: parent
-                                text: I18n.tr("Chọn tất cả", "Select All")
-                                font.family: Theme.fontFamily
-                                font.pixelSize: 11
-                                font.bold: true
-                                color: "#ffffff"
-                            }
-                            HoverHandler { id: selAllH }
-                            MouseArea {
-                                anchors.fill: parent
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: root.selectAllTracks()
-                            }
-                        }
-
-                        // Button: Clear Selection
-                        Rectangle {
-                            height: 28
-                            width: clearSelText.implicitWidth + 20
-                            radius: 14
-                            color: clearSelH.hovered ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(1, 1, 1, 0.06)
-                            border.color: Qt.rgba(1, 1, 1, 0.10)
-                            border.width: 1
-                            Behavior on color { ColorAnimation { duration: 100 } }
-
-                            Text {
-                                id: clearSelText
-                                anchors.centerIn: parent
-                                text: I18n.tr("Bỏ chọn", "Deselect")
-                                font.family: Theme.fontFamily
-                                font.pixelSize: 11
-                                color: Theme.textSecondary
-                            }
-                            HoverHandler { id: clearSelH }
-                            MouseArea {
-                                anchors.fill: parent
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: root.clearSelection()
-                            }
-                        }
-
-                        Item { Layout.fillWidth: true }
-
-                        // Button: Create Custom Playlist from Selected (Harmonized with Wallpaper Accent)
-                        Rectangle {
-                            height: 32
-                            width: createPlRow.implicitWidth + 22
-                            radius: 16
-                            color: createPlH.hovered ? Qt.lighter(root.accentColor, 1.15) : root.accentColor
-                            visible: root.selectedTrackPaths.length > 0
-                            Behavior on color { ColorAnimation { duration: 100 } }
-
-                            readonly property bool isDarkAccent: (root.accentColor.r * 0.299 + root.accentColor.g * 0.587 + root.accentColor.b * 0.114) > 0.55
-
-                            RowLayout {
-                                id: createPlRow
-                                anchors.centerIn: parent
-                                spacing: 6
-
-                                AppIcon {
-                                    source: "../assets/icons/folder-music-symbolic.svg"
-                                    iconSize: 13
-                                    color: parent.parent.isDarkAccent ? "#000000" : "#ffffff"
-                                }
-
-                                Text {
-                                    text: I18n.tr("+ Tạo danh sách phát", "+ New Playlist")
-                                    font.family: Theme.fontFamily
-                                    font.pixelSize: 12
-                                    font.bold: true
-                                    color: parent.parent.isDarkAccent ? "#000000" : "#ffffff"
-                                }
-                            }
-
-                            HoverHandler { id: createPlH }
-                            MouseArea {
-                                anchors.fill: parent
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: {
-                                    root.createPlaylistRequested(root.getSelectedTracks());
-                                }
-                            }
-                        }
-
-                        // Button: Delete Selected (Sophisticated Crimson Glass)
-                        Rectangle {
-                            height: 32
-                            width: delSelRow.implicitWidth + 22
-                            radius: 16
-                            color: delSelH.hovered ? Qt.rgba(0.85, 0.25, 0.30, 0.32) : Qt.rgba(0.85, 0.25, 0.30, 0.20)
-                            border.color: Qt.rgba(0.85, 0.25, 0.30, 0.50)
-                            border.width: 1
-                            visible: root.selectedTrackPaths.length > 0
-                            Behavior on color { ColorAnimation { duration: 100 } }
-
-                            RowLayout {
-                                id: delSelRow
-                                anchors.centerIn: parent
-                                spacing: 6
-
-                                AppIcon {
-                                    source: "../assets/icons/user-trash-symbolic.svg"
-                                    iconSize: 13
-                                    color: "#ff8888"
-                                }
-
-                                Text {
-                                    text: I18n.tr("Xóa (", "Delete (") + root.selectedTrackPaths.length + ")"
-                                    font.family: Theme.fontFamily
-                                    font.pixelSize: 12
-                                    font.bold: true
-                                    color: "#ff8888"
-                                }
-                            }
-
-                            HoverHandler { id: delSelH }
-                            MouseArea {
-                                anchors.fill: parent
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: {
-                                    root.batchDeleteRequested(root.selectedTrackPaths);
-                                }
-                            }
-                        }
-
-                        // Button: Exit selection mode
-                        Rectangle {
-                            width: 28
-                            height: 28
-                            radius: 14
-                            color: exitSelH.hovered ? Qt.rgba(1, 1, 1, 0.12) : "transparent"
-                            Behavior on color { ColorAnimation { duration: 100 } }
-
-                            HoverHandler { id: exitSelH }
-
-                            AppIcon {
-                                anchors.centerIn: parent
-                                source: "../assets/icons/window-close-symbolic.svg"
-                                iconSize: 13
-                                color: exitSelH.hovered ? "#ffffff" : Theme.textSecondary
-                            }
-
-                            MouseArea {
-                                anchors.fill: parent
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: {
-                                    root.isSelectionMode = false;
-                                    root.clearSelection();
-                                }
-                            }
-                        }
+                    Layout.preferredHeight: implicitHeight
+                    visible: root.isLibraryTimeline && root.tracks && root.tracks.length > 0 && !root.isSelectionMode
+                    accentColor: root.accentColor
+                    sortKey: root.sortKey
+                    sortDesc: root.sortBy === "oldest" ? false : root.sortDesc
+                    searchQuery: root.searchQuery
+                    searchPlaceholder: root.downloadsSubTab === "favorites" ? I18n.tr("Tìm trong Yêu thích", "Search Favorites") : I18n.tr("Tìm trong Đã tải", "Search Downloaded")
+                    selectionMode: root.isSelectionMode
+                    onPlayAllRequested: root.playAllRequested()
+                    onShuffleRequested: root.shufflePlayRequested()
+                    onSortKeyRequested: key => root.sortBy = key
+                    onDirectionToggled: {
+                        if (root.sortBy === "oldest") { root.sortBy = "recent"; root.sortDesc = true; }
+                        else root.sortDesc = !root.sortDesc;
                     }
+                    onSearchEdited: text => root.searchQuery = text
+                    onSelectionToggled: {
+                        root.isSelectionMode = !root.isSelectionMode;
+                        if (!root.isSelectionMode) root.clearSelection();
+                    }
+                }
+
+                // Multi-select: takes the control row's place while selecting (LibrarySelectionBar)
+                LibrarySelectionBar {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: implicitHeight
+                    visible: root.isLibraryTimeline && root.isSelectionMode
+                    accentColor: root.accentColor
+                    selectedCount: root.selectedTrackPaths.length
+                    totalCount: root.sortedTracks ? root.sortedTracks.length : 0
+                    onCloseRequested: { root.isSelectionMode = false; root.clearSelection(); }
+                    onSelectAllRequested: root.selectAllTracks()
+                    onClearRequested: root.clearSelection()
+                    onCreatePlaylistRequested: root.createPlaylistRequested(root.getSelectedTracks())
+                    onDeleteRequested: root.batchDeleteRequested(root.selectedTrackPaths)
                 }
 
                 // Skeleton Lazy Loading Grid (Pure Visual Shimmer, Matching TrackCard 176x250 Grid)
@@ -1044,7 +958,7 @@ Rectangle {
                 }
 
                 Text {
-                    visible: !root.isLoading && (!root.sortedTracks || root.sortedTracks.length === 0) && (!root.isDownloadsView || root.downloadsSubTab === "tracks")
+                    visible: !root.isLoading && (!root.sortedTracks || root.sortedTracks.length === 0) && (!root.isDownloadsView || root.downloadsSubTab === "tracks") && root.searchQuery.trim() === ""
                     text: root.isPlaylistView ? I18n.pick("grid.emptyPlaylist", ["Danh sách phát này đang trống. Thêm bài hát bằng menu chuột phải!", "Danh sách này còn trống trơn. Chuột phải vào bài hát để thêm vào nhé!", "Vắng như chùa Bà Đanh. Chuột phải vào bài hát để thêm!", "Trống như ví cuối tháng. Chuột phải vào bài hát để thêm nhạc!", "Chưa có bài nào ở đây. Chuột phải vào bài hát để rủ nó vào!", "Danh sách đang chờ bài đầu tiên. Chuột phải vào bài hát để thêm!", "Ở đây hơi bị trống. Chuột phải vào bài hát là thêm được ngay!"], ["This playlist is empty. Add songs using the context menu on any song!", "This playlist is bare. Right-click any song to add it!", "Quiet as a library. Right-click a song to add it!", "Empty as a wallet at month's end. Right-click a song to add music!", "No songs here yet. Right-click a song to invite it in!", "Waiting for its first song. Right-click any song to add it!", "Pretty empty in here. Right-click a song to add it right away!"]) : I18n.pick("grid.emptySearch", ["Không tìm thấy bài hát nào. Nhập vào thanh tìm kiếm để khám phá!", "Không thấy bài nào. Gõ vào thanh tìm kiếm thử xem!", "Bài hát đi trốn hết rồi. Gõ vào thanh tìm kiếm để lùng nhé!", "Ở đây chưa có gì. Gõ tên bài vào thanh tìm kiếm nhé!", "Tìm hoài không ra. Thử một cái tên khác trên thanh tìm kiếm xem!", "Trống trơn. Gõ vào thanh tìm kiếm, nhạc sẽ tới!", "U là trời, chẳng có bài nào. Gõ vào thanh tìm kiếm đi!"], ["No tracks found. Type in search bar to explore online tracks!", "No songs here. Try the search bar!", "The songs are all hiding. Use the search bar to find them!", "Nothing here yet. Type a song name in the search bar!", "Can't find it. Try another name in the search bar!", "All empty. Type in the search bar and the music will come!", "Oh no, not a single song. Try the search bar!"])
                     font.family: Theme.fontFamily
                     font.pixelSize: 14
@@ -1095,15 +1009,13 @@ Rectangle {
                                         width: 44
                                         height: 44
                                         radius: 22
-                                        color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.25)
-                                        border.color: root.accentColor
-                                        border.width: 1
+                                        color: root.accentColor   // solid badge, dark glyph
 
                                         AppIcon {
                                             anchors.centerIn: parent
                                             source: "../assets/icons/list-add-symbolic.svg"
                                             iconSize: 20
-                                            color: root.accentColor
+                                            color: "#14100a"
                                         }
                                     }
                                 }
@@ -1185,15 +1097,13 @@ Rectangle {
                                         width: 44
                                         height: 44
                                         radius: 22
-                                        color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.25)
-                                        border.color: root.accentColor
-                                        border.width: 1
+                                        color: root.accentColor   // solid badge, dark glyph
 
                                         AppIcon {
                                             anchors.centerIn: parent
                                             source: "../assets/icons/media-playlist-consecutive-symbolic.svg"
                                             iconSize: 20
-                                            color: root.accentColor
+                                            color: "#14100a"
                                         }
                                     }
                                 }
@@ -1353,11 +1263,22 @@ Rectangle {
                     }
                 }
 
-                // Favorite Playlists Grid (when in Downloads view and Favorites sub-tab is selected)
+                // Saved playlists (hearted from YouTube Music / Spotify) live with the other playlists,
+                // so Favorites holds songs only
+                Text {
+                    visible: savedPlaylistsFlow.visible
+                    Layout.topMargin: 18
+                    text: I18n.tr("Đã lưu", "Saved")
+                    font.family: Theme.fontFamily
+                    font.pixelSize: 20
+                    font.bold: true
+                    color: Theme.textPrimary
+                }
                 Flow {
+                    id: savedPlaylistsFlow
                     Layout.fillWidth: true
                     spacing: 16
-                    visible: root.isDownloadsView && root.downloadsSubTab === "favorites" && root.albumMetadata === null && root.favoritePlaylists && root.favoritePlaylists.length > 0
+                    visible: root.isDownloadsView && root.downloadsSubTab === "playlists" && root.albumMetadata === null && root.favoritePlaylists && root.favoritePlaylists.length > 0
 
                     Repeater {
                         model: root.favoritePlaylists
@@ -1542,26 +1463,48 @@ Rectangle {
                 ColumnLayout {
                     id: downloadRowsColumn
                     Layout.fillWidth: true
-                    spacing: 4
-                    visible: !root.isLoading && root.isDownloadsView && (root.downloadsSubTab === "tracks" || root.downloadsSubTab === "favorites") && root.albumMetadata === null && root.sortedTracks && root.sortedTracks.length > 0
+                    spacing: 2
+                    visible: !root.isLoading && root.isLibraryTimeline && root.sortedTracks && root.sortedTracks.length > 0
 
                     Repeater {
+                        id: rowsRepeater
                         // Hidden lists keep no delegates: otherwise every track row (and its cover) stays in RAM
                         model: downloadRowsColumn.visible ? root.sortedTracks : []
+
+                        // A row, preceded by its group heading when it opens a group (date, letter or artist)
+                        ColumnLayout {
+                            id: rowWrap
+                            Layout.fillWidth: true
+                            spacing: 2
+                            readonly property var groupStart: root.timeline.starts[index] || null
+
+                            LibraryGroupHeader {
+                                visible: rowWrap.groupStart !== null
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: implicitHeight
+                                Layout.topMargin: index === 0 ? 0 : 14
+                                Layout.bottomMargin: 4
+                                group: rowWrap.groupStart
+                                compact: !!rowWrap.groupStart && rowWrap.groupStart.count < 3
+                                accentColor: root.accentColor
+                                onPlayRequested: {
+                                    var g = rowWrap.groupStart;
+                                    if (g) root.groupPlayRequested(root.sortedTracks.slice(g.index, g.index + g.count));
+                                }
+                            }
 
                         Rectangle {
                             id: dlRow
                             Layout.fillWidth: true
-                            height: 56
+                            height: 54
                             radius: 8
-                            color: dlRow.isCurrentTrack
-                                   ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.12)
-                                   : (dlRow.isSelected
-                                      ? Qt.rgba(1.0, 1.0, 1.0, 0.08)
-                                      : (dlRowMouse.containsMouse ? Qt.rgba(1.0, 1.0, 1.0, 0.06) : Qt.rgba(1.0, 1.0, 1.0, 0.02)))
+                            // No box per row: a hover tint, a hairline for the playing song, a light fill when selected
+                            color: dlRow.isSelected
+                                   ? Qt.rgba(1.0, 1.0, 1.0, 0.08)
+                                   : (dlRowMouse.containsMouse ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.08) : "transparent")
                             border.color: dlRow.isCurrentTrack
                                           ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.45)
-                                          : (dlRowMouse.containsMouse ? Qt.rgba(1.0, 1.0, 1.0, 0.18) : Qt.rgba(1.0, 1.0, 1.0, 0.06))
+                                          : (dlRowMouse.containsMouse ? Qt.rgba(1.0, 1.0, 1.0, 0.18) : "transparent")
                             border.width: 1
 
                             readonly property bool isCurrentTrack: !!(root.currentTrack && modelData && (root.currentTrack.path === modelData.path || (modelData.videoId && root.currentTrack.videoId === modelData.videoId) || (modelData.videoId && root.currentTrack.path && root.currentTrack.path.indexOf(modelData.videoId) !== -1)))
@@ -1761,12 +1704,13 @@ Rectangle {
 
                                 // Duration (Fixed width + AlignRight for strict column alignment)
                                 Text {
-                                    Layout.preferredWidth: 46
+                                    Layout.preferredWidth: 52
                                     Layout.alignment: Qt.AlignVCenter
                                     horizontalAlignment: Text.AlignRight
-                                    text: modelData.duration || "--:--"
+                                    text: Timeline.formatDuration(modelData)
                                     font.family: Theme.fontFamily
                                     font.pixelSize: 12
+                                    font.features: { "tnum": 1 }
                                     color: Theme.textSecondary
                                 }
 
@@ -1797,6 +1741,53 @@ Rectangle {
                                 }
                             }
                         }
+                        }
+                    }
+                }
+
+                // Search found nothing: say so in place, with the way back
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    Layout.topMargin: 48
+                    spacing: 14
+                    visible: !root.isLoading && root.isLibraryTimeline && root.searchQuery.trim() !== "" && root.sortedTracks.length === 0
+                    Text {
+                        Layout.fillWidth: true
+                        horizontalAlignment: Text.AlignHCenter
+                        text: I18n.tr("Không có bài nào khớp “", "Nothing matches “") + root.searchQuery.trim() + "”"
+                        font.family: Theme.fontFamily
+                        font.pixelSize: 15
+                        font.weight: Font.DemiBold
+                        color: Theme.textPrimary
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        horizontalAlignment: Text.AlignHCenter
+                        wrapMode: Text.WordWrap
+                        text: I18n.tr("Thử tên bài, tên nghệ sĩ hoặc album, gõ không dấu cũng được.", "Try a song, artist or album name.")
+                        font.family: Theme.fontFamily
+                        font.pixelSize: 13
+                        color: Theme.textSecondary
+                    }
+                    Rectangle {
+                        Layout.alignment: Qt.AlignHCenter
+                        implicitWidth: clearAllText.implicitWidth + 28
+                        implicitHeight: 34
+                        radius: 8
+                        color: "transparent"
+                        border.width: 1
+                        border.color: clearAllH.hovered ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.45) : Qt.rgba(1, 1, 1, 0.16)
+                        Text {
+                            id: clearAllText
+                            anchors.centerIn: parent
+                            text: I18n.tr("Xoá tìm kiếm", "Clear search")
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 13
+                            font.weight: Font.DemiBold
+                            color: "#ffffff"
+                        }
+                        HoverHandler { id: clearAllH; cursorShape: Qt.PointingHandCursor }
+                        TapHandler { onTapped: root.searchQuery = "" }
                     }
                 }
 
@@ -1839,6 +1830,7 @@ Rectangle {
         fadeLength: 40
     }
 
+
     // Empty state overlay for Favorite Songs & Playlists (Dead-Center Optical Alignment)
     Item {
         id: favEmptyOverlay
@@ -1848,7 +1840,8 @@ Rectangle {
         anchors.bottomMargin: 100
         anchors.left: parent.left
         anchors.right: parent.right
-        visible: root.isDownloadsView && root.downloadsSubTab === "favorites" && (!root.sortedTracks || root.sortedTracks.length === 0) && (!root.favoritePlaylists || root.favoritePlaylists.length === 0) && root.albumMetadata === null
+        anchors.leftMargin: root.showLibraryRail ? libraryRail.width + 28 : 0
+        visible: root.isDownloadsView && root.downloadsSubTab === "favorites" && (!root.tracks || root.tracks.length === 0) && root.albumMetadata === null
         z: 10
 
         EmptyState {

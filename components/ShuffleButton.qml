@@ -15,19 +15,19 @@ Rectangle {
 
     implicitHeight: 38
     implicitWidth: btnRow.implicitWidth + 28
-    radius: height / 2
+    radius: 8   // anti-capsule (DESIGN.md)
 
     // Dynamic Chromatic Salience: Absorbs accent color instead of dead gray/black
     color: {
-        if (!root.enabled || !root.hasTracks) return Qt.rgba(255, 255, 255, 0.04);
+        if (!root.enabled || !root.hasTracks) return "transparent";
         if (mouseArea.pressed) return Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.30);
         if (mouseArea.containsMouse) return Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.22);
-        return Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.12);
+        return "transparent";   // no resting accent tint over black (AGENTS.md rule 8)
     }
 
     border.color: {
-        if (!root.enabled || !root.hasTracks) return Qt.rgba(255, 255, 255, 0.08);
-        return Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, mouseArea.containsMouse ? 0.45 : 0.22);
+        if (!root.enabled || !root.hasTracks) return Qt.rgba(1, 1, 1, 0.10);
+        return mouseArea.containsMouse ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.45) : Qt.rgba(1, 1, 1, 0.16);
     }
     border.width: 1
 

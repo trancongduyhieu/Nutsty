@@ -134,6 +134,13 @@ def execute_command(args):
         res = rate_song_action(vid, rating, title, artist, image, duration, path)
         print(json.dumps(res, ensure_ascii=False))
 
+    elif cmd == "liked_duration" and len(args) > 2:
+        try:
+            from .catalog_engine import set_liked_duration
+        except (ImportError, ValueError):
+            from catalog_engine import set_liked_duration
+        print(json.dumps({"ok": set_liked_duration(args[1], args[2])}))
+
     elif cmd == "disliked_list":
         print(json.dumps(load_disliked_songs(), ensure_ascii=False))
 

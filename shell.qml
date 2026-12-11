@@ -3795,6 +3795,20 @@ Scope {
                             onEditPlaylistRequested: pl => createPlaylistModalLoader.ensure().openEdit(pl)
                             onDeletePlaylistRequested: plId => win.requestDeletePlaylist(plId)
                             onSpotifyImportRequested: spotifyImportModal.openModal()
+                            // "Phát nhóm này": one date / letter / artist group of the library timeline
+                            onGroupPlayRequested: trks => {
+                                if (!trks || trks.length === 0) return;
+                                win.currentTracks = trks.slice();
+                                win.playingPlaylistId = "";
+                                win.playingSourceTitle = "";
+                                win.isShuffle = false;
+                                var first = trks[0];
+                                if ((first.path && first.path.startsWith("ytdl://")) || first.videoId) {
+                                    win.playOnlineTrack(first, false);
+                                } else {
+                                    win.playTrack(first);
+                                }
+                            }
                         }
 
                         ArtistDetailView {
@@ -3931,6 +3945,9 @@ Scope {
                             onShuffleRequested: trks => win.playCustomPlaylistTracks(trks, true)
                             onEditRequested: pl => createPlaylistModalLoader.ensure().openEdit(pl)
                             onDeleteRequested: plId => win.requestDeletePlaylist(plId)
+                            onLibraryTabRequested: key => win.openLibraryTab(key)
+                            onOtherPlaylistRequested: pl => win.handleSelectPlaylist(pl)
+                            onCreatePlaylistRequested: createPlaylistModalLoader.ensure().openCreate([])
                             onTrackPlayRequested: (trk, index, trackList) => {
                                 if (win.isContextMenuActive) return;
                                 win.currentTracks = trackList.slice();
@@ -5849,8 +5866,38 @@ Scope {
     property var likedSongsMap: ({})
     property int likedSongsRevision: 0
 
+    // Liked songs saved with no length ("0", "--:--") borrow it from the downloaded copy when there is one
+    readonly property var downloadedDurationByVid: {
+        var m = ({});
+        var all = win.allTracks || [];
+        for (var i = 0; i < all.length; i++) {
+            var t = all[i];
+            if (t && t.videoId && t.duration && t.duration !== "0" && t.duration !== "--:--") m[t.videoId] = t.duration;
+        }
+        return m;
+    }
+    function likedDurationMissing(d) {
+        var s = String(d === undefined || d === null ? "" : d).trim();
+        return s === "" || s === "0" || s === "--:--" || s === "0:00";
+    }
+    // Once the player knows the length of a liked song that was saved without one, keep it
+    onTotalDurationChanged: {
+        if (!(win.totalDuration > 0) || !win.currentTrack) return;
+        var vid = String(win.currentTrack.videoId || "").replace("ytdl://", "").replace("yt_", "").trim();
+        if (!vid && win.currentTrack.path && String(win.currentTrack.path).startsWith("ytdl://")) vid = String(win.currentTrack.path).replace("ytdl://", "");
+        var item = vid && win.likedSongsMap ? win.likedSongsMap[vid] : null;
+        if (!item || !win.likedDurationMissing(item.duration)) return;
+        var secs = Math.round(win.totalDuration);
+        var updated = Object.assign({}, win.likedSongsMap);
+        updated[vid] = Object.assign({}, item, { duration: Math.floor(secs / 60) + ":" + (secs % 60 < 10 ? "0" : "") + (secs % 60) });
+        win.likedSongsMap = updated;
+        win.likedSongsRevision++;
+        Quickshell.execDetached(["python3", win.appDir + "/backend/ytmusic_helper.py", "liked_duration", vid, String(secs)]);
+    }
+
     readonly property var likedTracksList: {
         var dummy = win.likedSongsRevision;
+        var durByVid = win.downloadedDurationByVid;
         var list = [];
         if (win.likedSongsMap) {
             var keys = Object.keys(win.likedSongsMap);
@@ -5868,6 +5915,9 @@ Scope {
                     }
                     if (!obj.name && obj.title) {
                         obj.name = obj.title;
+                    }
+                    if (win.likedDurationMissing(obj.duration) && obj.videoId && durByVid[obj.videoId]) {
+                        obj.duration = durByVid[obj.videoId];
                     }
                     list.push(obj);
                 }
