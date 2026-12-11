@@ -42,6 +42,28 @@ Item {
         }
     }
 
+    function isSameAsLoadedTrack(trk) {
+        if (!trk || !root.currentTrack) return false;
+        var curId = String(root.currentTrack.videoId || root.currentTrack.id || "").replace(/^yt_/, "");
+        var trkId = String(trk.videoId || trk.id || "").replace(/^yt_/, "");
+        if (curId && trkId && curId === trkId) return true;
+        var curPath = String(root.currentTrack.path || root.currentTrack.file_path || "");
+        var trkPath = String(trk.path || trk.file_path || "");
+        if (curPath && trkPath && curPath === trkPath) return true;
+        var curTitle = String(root.currentTrack.title || root.currentTrack.name || "").trim().toLowerCase();
+        var trkTitle = String(trk.title || trk.name || "").trim().toLowerCase();
+        return curTitle.length > 0 && curTitle === trkTitle;
+    }
+
+    function playOrToggleTrack(trk) {
+        if (!trk) return;
+        if (isSameAsLoadedTrack(trk) && typeof win !== "undefined" && win && typeof win.togglePlay === "function") {
+            win.togglePlay();
+            return;
+        }
+        root.playTrackRequested(trk);
+    }
+
     function resolveImageUrl(raw) {
         if (!raw) return "";
         var s = String(raw).trim();
@@ -949,7 +971,7 @@ Item {
                             else root.postNoteClicked();
                         }
                         onCoverPlayClicked: {
-                            if (root.myEffectiveTrack) root.playTrackRequested(root.myEffectiveTrack);
+                            if (root.myEffectiveTrack) root.playOrToggleTrack(root.myEffectiveTrack);
                         }
                     }
                 }
@@ -974,7 +996,7 @@ Item {
                         onEntryClicked: root.openStoryRequested(friendSlot.rawFriend, friendSlot.modelData.origIndex)
                         onCoverPlayClicked: {
                             if (friendSlot.modelData && friendSlot.modelData.trackObj) {
-                                root.playTrackRequested(friendSlot.modelData.trackObj);
+                                root.playOrToggleTrack(friendSlot.modelData.trackObj);
                             } else {
                                 root.openStoryRequested(friendSlot.rawFriend, friendSlot.modelData.origIndex);
                             }

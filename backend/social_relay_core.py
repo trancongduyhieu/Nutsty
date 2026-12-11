@@ -139,6 +139,12 @@ class SocialRelayCore:
                 my_n = self.normalize_peer(raw_my)
                 my_n["note_text"] = raw_my.get("note_text", "")
                 my_n["track"] = raw_my.get("track")
+                if raw_my.get("created_at"):
+                    my_n["created_at"] = raw_my.get("created_at")
+                if raw_my.get("expires_at"):
+                    my_n["expires_at"] = raw_my.get("expires_at")
+                if raw_my.get("accent_color"):
+                    my_n["accent_color"] = raw_my.get("accent_color")
 
             self._notes_cache = {n["user_id"]: n for n in norm_notes if n.get("user_id")}
             self._my_note_cache = my_n
@@ -574,7 +580,12 @@ class SocialRelayCore:
 
 
 def my_note_or_none(note_dict: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
-    if isinstance(note_dict, dict) and note_dict.get("note_text"):
+    if not isinstance(note_dict, dict):
+        return None
+    if note_dict.get("note_text"):
+        return note_dict
+    trk = note_dict.get("track")
+    if isinstance(trk, dict) and (trk.get("title") or trk.get("name") or trk.get("id") or trk.get("videoId")):
         return note_dict
     return None
 

@@ -3048,6 +3048,7 @@ Scope {
         win.loadFavoritePlaylists();
         win.refreshLocalAlbums();
         win.fetchFriendsDataFast();
+        win.fetchFriendsNotesFast();
         win.fetchCurrentUserProfile();
     }
 

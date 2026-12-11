@@ -299,6 +299,7 @@ function fetchCurrentUserProfile(win) {
                         win.currentUserName = fallbackName;
                         win.currentUserTag = fallbackName + "#" + win.currentUserPin;
                     }
+                    if (_tick.notesAt === 0) fetchFriendsNotesFast(win);
                 }
             } catch(e) {}
         }
@@ -400,6 +401,7 @@ function fetchFriendsDataFast(win, callback) {
                             win.pendingFriendRequests = parsed.incoming_requests;
                             win.unreadFriendRequestsCount = parsed.incoming_requests.length;
                         }
+                        if (_tick.notesAt === 0) fetchFriendsNotesFast(win);
                     }
                 } catch(e) {}
             }
@@ -455,6 +457,7 @@ function fetchFriendsNotesFast(win) {
             if (xhr.status === 200) {
                 try {
                     var parsed = JSON.parse(xhr.responseText);
+                    _tick.notesAt = Date.now();
                     applyNotesFeed(win, parsed, seqAtStart, false);
                 } catch(e) {}
             }

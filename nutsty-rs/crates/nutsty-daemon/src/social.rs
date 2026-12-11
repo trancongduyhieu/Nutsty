@@ -131,7 +131,15 @@ fn notes_feed(profile: &str, user_email: &str) -> Option<Value> {
             let mut norm = normalize_peer(raw);
             norm.insert("note_text".into(), raw.get("note_text").cloned().unwrap_or_else(|| json!("")));
             norm.insert("track".into(), raw.get("track").cloned().unwrap_or(Value::Null));
-            if truthy(norm.get("note_text")) { Value::Object(norm) } else { Value::Null }
+            for k in ["created_at", "expires_at", "accent_color"] {
+                if let Some(v) = raw.get(k) {
+                    norm.insert(k.into(), v.clone());
+                }
+            }
+            let has_track = norm.get("track").and_then(Value::as_object).is_some_and(|t| {
+                truthy(t.get("title")) || truthy(t.get("name")) || truthy(t.get("id")) || truthy(t.get("videoId"))
+            });
+            if truthy(norm.get("note_text")) || has_track { Value::Object(norm) } else { Value::Null }
         }
         _ => Value::Null,
     };
