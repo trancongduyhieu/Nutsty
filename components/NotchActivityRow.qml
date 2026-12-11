@@ -315,9 +315,9 @@ Item {
                     radius: 14
                     color: primary
                         ? (actH.hovered ? Qt.lighter(root.accentColor, 1.12) : root.accentColor)
-                        : Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, actH.hovered ? 0.26 : 0.14)
+                        : "transparent"   // secondary: a hairline on the notch's black, not a muddy tint
                     border.width: primary ? 0 : 1
-                    border.color: Qt.rgba(1, 1, 1, 0.08)
+                    border.color: actH.hovered ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.55) : Qt.rgba(1, 1, 1, 0.18)
                     scale: actArea.pressed ? 0.95 : 1.0
                     Behavior on color { ColorAnimation { duration: 120 } }
                     Behavior on scale { NumberAnimation { duration: 110; easing.type: Easing.OutCubic } }

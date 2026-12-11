@@ -94,7 +94,7 @@ ColumnLayout {
                 radius: 14
                 gradient: Gradient {
                     GradientStop { position: 0.0; color: hover.hovered ? Qt.rgba(1, 1, 1, 0.11) : Qt.rgba(1, 1, 1, 0.075) }
-                    GradientStop { position: 1.0; color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, hover.hovered ? 0.10 : 0.04) }
+                    GradientStop { position: 1.0; color: hover.hovered ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(1, 1, 1, 0.05) }
                 }
                 border.width: 1
                 border.color: tile.current ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.45)
@@ -151,14 +151,14 @@ ColumnLayout {
                         anchors.fill: parent
                         visible: tile.kind !== "playlist"
                         radius: 8
-                        color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.16)
-                        border.width: 1
-                        border.color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.30)
+                        // solid accent with a dark glyph, like a playlist's cover: a thin accent tint
+                        // over the dark card reads muddy brown
+                        color: root.accentColor
                         AppIcon {
                             anchors.centerIn: parent
                             source: tile.kind === "liked" ? "../assets/icons/material/ms-favorite-fill.svg" : "../assets/icons/material/ms-download.svg"
                             iconSize: 20
-                            color: Qt.lighter(root.accentColor, 1.2)
+                            color: "#14100a"
                         }
                     }
                     // 1px hairline on the cover edge

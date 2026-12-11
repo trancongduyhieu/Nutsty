@@ -42,8 +42,12 @@ Item {
                 height: root.rowH
                 // concentric with the notch's open bottom corners (radius 22, inset 8)
                 radius: 12
-                color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b,
-                               selected ? 0.20 : rowHover.hovered ? 0.10 : 0)
+                // no honey fill (a thin tint over the notch's black reads muddy): the check marks
+                // the pick, a hairline frames it, hover lights the hairline
+                color: "transparent"
+                border.width: 1
+                border.color: rowHover.hovered ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.45)
+                    : selected ? Qt.rgba(1, 1, 1, 0.16) : "transparent"
                 Behavior on color { ColorAnimation { duration: 120 } }
                 HoverHandler { id: rowHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.picked(row.modelData.id) }

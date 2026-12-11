@@ -78,6 +78,11 @@ Rectangle {
     }
 
     function openModal() {
+        // in notch mode the note is written in the notch (TopHeaderBar.openNoteComposer); this
+        // dialog then only owns posting: the notch calls noteSubmitted, which the shell handles
+        if (typeof topHeader !== "undefined" && topHeader && typeof topHeader.openNoteComposer === "function"
+                && topHeader.openNoteComposer(root, root.currentTrack))
+            return;
         root.isPickingTrack = false;
         root.trackSearchQuery = "";
         root.onlineSearchResults = [];

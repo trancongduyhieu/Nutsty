@@ -184,9 +184,9 @@ Item {
                     id: undoBase
                     anchors.fill: parent
                     radius: height / 2
-                    color: Qt.rgba(undoBtn.tone.r, undoBtn.tone.g, undoBtn.tone.b, undoArea.containsMouse ? 0.26 : 0.12)
+                    color: "transparent"   // the countdown fill below is the only tint
                     border.width: 1
-                    border.color: Qt.rgba(undoBtn.tone.r, undoBtn.tone.g, undoBtn.tone.b, 0.35)
+                    border.color: Qt.rgba(undoBtn.tone.r, undoBtn.tone.g, undoBtn.tone.b, undoArea.containsMouse ? 0.75 : 0.35)
                     Behavior on color { ColorAnimation { duration: 120 } }
                 }
                 // the time left to undo: the pill's own shape, filled, cut by a window that narrows

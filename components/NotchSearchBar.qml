@@ -11,6 +11,8 @@ Item {
     property Item ctl: null
     property color accentColor: Theme.accent
     property bool menuOpen: false
+    property bool showBack: false       // picking a song for a note: a way back to the note
+    signal backRequested()
     readonly property Item sourcePill: pill
 
     signal closeRequested()
@@ -35,15 +37,35 @@ Item {
         spacing: 8
 
         Rectangle {
+            visible: root.showBack
+            Layout.preferredWidth: 24
+            Layout.preferredHeight: 24
+            radius: 7
+            color: backHover.hovered ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.22) : "transparent"
+            Behavior on color { ColorAnimation { duration: 140 } }
+            HoverHandler { id: backHover; cursorShape: Qt.PointingHandCursor }
+            TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.backRequested() }
+            AppIcon {
+                anchors.centerIn: parent
+                source: "../assets/icons/go-previous-symbolic.svg"
+                iconSize: 14
+                color: "#ffffff"
+                opacity: backHover.hovered ? 1 : 0.75
+            }
+        }
+
+        Rectangle {
             id: pill
             Layout.preferredHeight: 26
             Layout.preferredWidth: pillRow.implicitWidth + 18
             radius: 13
             // no capsule of its own: it sits on the notch's black like the nav icons, and only
             // tints while hovered or while its list is open
-            color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b,
-                           root.menuOpen ? 0.18 : pillHover.hovered ? 0.10 : 0)
-            Behavior on color { ColorAnimation { duration: 140 } }
+            // tints over black read muddy: a hairline while its list is open, honey on hover
+            color: "transparent"
+            border.width: 1
+            border.color: pillHover.hovered ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.45)
+                : root.menuOpen ? Qt.rgba(1, 1, 1, 0.16) : "transparent"
             Behavior on Layout.preferredWidth { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
             HoverHandler { id: pillHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.sourceMenuRequested() }

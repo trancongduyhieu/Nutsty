@@ -159,6 +159,7 @@ NotchGacha 1.0 NotchGacha.qml
 NotchGachaWash 1.0 NotchGachaWash.qml
 NotchDownloadBubble 1.0 NotchDownloadBubble.qml
 NotchSearchBar 1.0 NotchSearchBar.qml
+NotchNoteBar 1.0 NotchNoteBar.qml
 NotchSearchResults 1.0 NotchSearchResults.qml
 NotchSourceMenu 1.0 NotchSourceMenu.qml
 SourceMark 1.0 SourceMark.qml

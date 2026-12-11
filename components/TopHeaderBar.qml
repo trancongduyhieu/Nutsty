@@ -536,6 +536,49 @@ Rectangle {
         sourceMenuOpen = false;
         searchOpen = false;
         notchSearchBar.blurInput();
+        notchNoteBar.blurInput();
+        noteMode = false;       // the draft (noteText, noteTrack) stays for next time
+        notePicking = false;
+    }
+    // The 24-hour note, written in the notch instead of a dialog. It rides the search's springs:
+    // the row swaps to NotchNoteBar, and picking a song borrows the search row and its results.
+    // host is the PostNoteModal that owns posting (its noteSubmitted reaches the shell as before).
+    property bool noteMode: false
+    property bool notePicking: false
+    property var noteTrack: null
+    property string noteText: ""
+    property var noteHost: null      // the PostNoteModal that posts
+    function openNoteComposer(host, currentTrack) {
+        if (!notchMode) return false;
+        noteHost = host;
+        if (host && host.userName) userName = host.userName;
+        if (!userAvatar && host && host.userAvatar) userAvatar = host.userAvatar;
+        if (!noteText && !noteTrack) noteTrack = currentTrack || null;
+        isMoodIslandExpanded = false;
+        noteMode = true;
+        notePicking = false;
+        searchOpen = true;
+        Qt.callLater(function() { notchNoteBar.focusInput(); });
+        return true;
+    }
+    function pickNoteSong() {
+        notePicking = true;
+        Qt.callLater(function() { notchSearchBar.focusInput(); });
+    }
+    function backToNote() {
+        sourceMenuOpen = false;
+        notePicking = false;
+        notchSearch.clear();
+        Qt.callLater(function() { notchNoteBar.focusInput(); });
+    }
+    function postNote() {
+        if (!notchNoteBar.canPost) return;
+        var text = notchNoteBar.clean, trk = noteTrack;
+        if (noteHost) noteHost.noteSubmitted(text, trk);
+        noteText = ""; noteTrack = null;
+        notchNoteBar.setText("");
+        closeNotchSearch();
+        pushToast(I18n.tr("Đã đăng, bạn bè thấy trong 24 giờ", "Posted, friends see it for 24 hours"), "success");
     }
     onNotchModeChanged: if (!notchMode) closeNotchSearch()
     property bool sourceMenuOpen: false
@@ -1402,8 +1445,26 @@ Rectangle {
             ctl: notchSearch
             accentColor: headerRoot.accentColor
             menuOpen: headerRoot.sourceMenuOpen
-            onCloseRequested: headerRoot.closeNotchSearch()
+            visible: !headerRoot.noteMode || headerRoot.notePicking
+            showBack: headerRoot.noteMode
+            onBackRequested: headerRoot.backToNote()
+            // while picking a note's song, Esc goes back to the note instead of closing it
+            onCloseRequested: headerRoot.noteMode ? headerRoot.backToNote() : headerRoot.closeNotchSearch()
             onSourceMenuRequested: headerRoot.sourceMenuOpen = !headerRoot.sourceMenuOpen
+        }
+        NotchNoteBar {
+            id: notchNoteBar
+            anchors.fill: parent
+            visible: headerRoot.noteMode && !headerRoot.notePicking
+            accentColor: headerRoot.accentColor
+            avatar: headerRoot.userAvatar
+            userName: headerRoot.userName
+            track: headerRoot.noteTrack
+            onTextChanged: headerRoot.noteText = text
+            onPostRequested: headerRoot.postNote()
+            onPickSongRequested: headerRoot.pickNoteSong()
+            onClearSongRequested: headerRoot.noteTrack = null
+            onCloseRequested: headerRoot.closeNotchSearch()
         }
     }
     // results: a window onto the notch as it grows down, like the activity row
@@ -1431,7 +1492,11 @@ Rectangle {
             apiBase: headerRoot.apiBase
             profile: headerRoot.profileName
             localTracks: headerRoot.localTracks
-            onSongPicked: (track, cover) => headerRoot.pickSearchSong(track, cover)
+            songsOnly: headerRoot.noteMode
+            onSongPicked: (track, cover) => {
+                if (headerRoot.noteMode) { headerRoot.noteTrack = track; headerRoot.backToNote(); return; }
+                headerRoot.pickSearchSong(track, cover);
+            }
             onArtistPicked: nameOrId => { headerRoot.closeNotchSearch(); headerRoot.searchArtistRequested(nameOrId); }
             onSeeAllRequested: (q, local) => { headerRoot.closeNotchSearch(); headerRoot.searchSeeAllRequested(q, local); }
         }

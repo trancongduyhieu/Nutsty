@@ -107,8 +107,10 @@ Item {
     readonly property int artistGap: 18
     // the artists row keeps its place for YouTube-like sources even when a query finds none,
     // so the panel (and its footer) holds still while typing instead of jumping up and down
-    readonly property bool showArtists: ytLike
-    readonly property bool showFooter: canSeeAll || (source !== "soundcloud" && !ytLike)
+    // songsOnly: picking a song for something (a note): no artists, no "see all" page to wander to
+    property bool songsOnly: false
+    readonly property bool showArtists: ytLike && !songsOnly
+    readonly property bool showFooter: !songsOnly && (canSeeAll || (source !== "soundcloud" && !ytLike))
 
     implicitWidth: maxWidth
     implicitHeight: pad + 18 + cardH

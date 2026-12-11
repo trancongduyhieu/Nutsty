@@ -22,14 +22,15 @@ Row {
     Rectangle {
         width: 26; height: 26; radius: 13
         anchors.verticalCenter: parent.verticalCenter
-        color: Qt.rgba(layer.tone.r, layer.tone.g, layer.tone.b, 0.22)
+        // solid tone with a dark glyph: a thin tint of honey over the notch's black reads muddy
+        color: layer.tone
         opacity: layer.badgeShow
         scale: layer.badgeFrom + (1 - layer.badgeFrom) * layer.badgeShow
         AppIcon {
             anchors.centerIn: parent
             source: Kinds.icon(layer.info.kind)
             iconSize: 14
-            color: Qt.lighter(layer.tone, 1.3)
+            color: layer.isError ? "#ffffff" : "#14100a"
         }
     }
 

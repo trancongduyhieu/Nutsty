@@ -157,7 +157,9 @@ Rectangle {
         else greet = I18n.pick("home.greet.night", ["Chào buổi khuya", "Khuya rồi, chưa ngủ à?", "Hội cú đêm điểm danh", "Mai dậy nổi không đấy?", "Thức giờ này là mai tới công chuyện", "Đêm khuya, mở nhỏ thôi kẻo hàng xóm", "Đêm khuya tâm sự với tai nghe", "Một bài nữa thôi rồi ngủ, hứa đó"], ["Good Night", "Late already, still up?", "Night owls, roll call", "Are you even waking up tomorrow?", "Up this late? Tomorrow's gonna hurt", "Late night, keep it down for the neighbours", "Late-night heart-to-heart with your headphones", "One more song, then bed. Promise"]);
 
         if (root.accountName && root.accountName.trim() !== "") {
-            return greet + ", " + root.accountName.trim();
+            // a question or exclamation keeps its mark at the end: "Up yet, Shiraori?" not "Up yet?, Shiraori"
+            var mark = /[?!]$/.test(greet) ? greet.slice(-1) : "";
+            return (mark ? greet.slice(0, -1) : greet) + ", " + root.accountName.trim() + mark;
         }
         return greet;
     }
