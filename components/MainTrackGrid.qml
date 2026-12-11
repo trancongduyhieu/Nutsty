@@ -55,7 +55,10 @@ Rectangle {
         if (root.isSelectionMode) root.isSelectionMode = false;
         if (root.selectedTrackPaths.length > 0) root.clearSelection();
         scrollArea.contentY = 0;
-        if (timelineList) timelineList.positionViewAtBeginning();
+        if (timelineList) {
+            timelineList.positionViewAtBeginning();
+            Qt.callLater(() => { if (timelineList) timelineList.positionViewAtBeginning(); });
+        }
         root.triggerSurfaceReveal();
     }
     onVisibleChanged: {
@@ -351,7 +354,6 @@ Rectangle {
             clip: true
             boundsBehavior: Flickable.StopAtBounds
             cacheBuffer: 360
-            topMargin: 2
             spacing: 2
             model: (root.isLibraryTimeline && !root.isLoading) ? root.sortedTracks : []
 
@@ -385,6 +387,7 @@ Rectangle {
                 ColumnLayout {
                     id: tlHeaderBox
                     Layout.fillWidth: true
+                    Layout.topMargin: 2
                     spacing: 4
                     readonly property bool switcherInline: !root.showLibraryRail
                         && (tlTitleText.implicitWidth + tlCompactInline.implicitWidth + 16 <= width)

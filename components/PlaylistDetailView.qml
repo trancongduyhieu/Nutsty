@@ -164,7 +164,6 @@ Rectangle {
             clip: true
             boundsBehavior: Flickable.StopAtBounds
             cacheBuffer: 360
-            topMargin: 2
             spacing: 2
             model: root.visible ? root.playlistTracks : []
 

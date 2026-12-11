@@ -26,7 +26,9 @@ Item {
     // Off in Lite mode: any change inside the list re-renders the whole layer and mask
     readonly property bool liteMode: typeof win !== "undefined" && win && Boolean(win.liteMode)
     readonly property bool active: Theme.scrollEdgeFadeEnabled && !liteMode && when && overflows && flickable.visible
-    readonly property bool fadeStart: alwaysFade || flickable !== null && (horizontal ? !flickable.atXBeginning : !flickable.atYBeginning)
+    readonly property bool fadeStart: alwaysFade || flickable !== null && (horizontal
+        ? (!flickable.atXBeginning && flickable.contentX > flickable.originX - flickable.leftMargin + 1)
+        : (!flickable.atYBeginning && flickable.contentY > flickable.originY - flickable.topMargin + 1))
     readonly property bool fadeEnd: alwaysFade || flickable !== null && (horizontal ? !flickable.atXEnd : !flickable.atYEnd)
     readonly property real span: horizontal ? width : height
     readonly property real frac: span > 0 ? Math.min(0.45, fadeLength / span) : 0
