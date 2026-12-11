@@ -1,0 +1,18 @@
+node_modules/
+out/
+
+# rendered app frames: rebuild with harness/render_pieces.sh (~300 MB)
+public/seq/
+# the owner's own avatar, used only for local renders
+harness/user-avatar.png
+# music: keep only the track the trailer uses; the bed is rebuilt by harness/make_bed.py
+public/music/*
+!public/music/arctsound-cinematic-intro.mp3
+
+# the repo ignores *.png; these are needed to render
+!public/tape/*.png
+!harness/demo-avatar.png
+
+# screen recordings for the older Trailer composition (~100 MB), kept locally
+public/clips/
+!public/sfx/*.wav

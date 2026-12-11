@@ -10,11 +10,53 @@
 ![Nền tảng](https://img.shields.io/badge/platform-Linux%20Wayland%20%7C%20Windows-blue?style=flat-square)
 ![Giao diện](https://img.shields.io/badge/UI-Qt%206%20%2F%20Quickshell-41CD52?style=flat-square)
 
+<br />
+<br />
+
+<img src="assets/screenshots/nutsty-trailer-preview.webp" alt="Giới thiệu Nutsty" width="880" />
+
 </div>
 
 Nutsty phát nhạc trong thư mục Nhạc của máy bạn và nghe trực tuyến từ YouTube Music, không quảng cáo, không cần trả phí. Bạn có thể nghe cùng bạn bè ở máy khác (Linux với Windows vẫn được), đưa lời bài hát ra màn hình nền, đồng bộ danh sách phát giữa các máy, và nếu có gói Tidal nghe được lossless thì phát bản FLAC bằng chính tài khoản Tidal của bạn. Màu giao diện lấy theo hình nền và ảnh bìa bài đang phát. Giao diện có tiếng Việt và tiếng Anh.
 
 Xem những gì mới ở từng bản trong [CHANGELOG.md](CHANGELOG.md).
+
+---
+
+## Ảnh chụp thực tế
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="assets/screenshots/01-now-playing-duet.jpg" alt="Màn hình Đang phát với lời song ca từng âm tiết" width="100%" /><br />
+      <sub><b>Lời song ca từng âm tiết</b> — tách giọng trái/phải, nhấc chữ theo nhịp hát</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="assets/screenshots/02-desktop-lyrics.jpg" alt="Lời bài hát nổi trực tiếp trên màn hình nền" width="100%" /><br />
+      <sub><b>Lời nổi trên màn hình nền</b> — 8 kiểu chữ hiển thị trực tiếp trên desktop</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="assets/screenshots/03-notch-drop-queue.jpg" alt="Kéo thả bài hát vào Đảo động và thanh phát Liquid Glass" width="100%" /><br />
+      <sub><b>Kéo thả vào Đảo động</b> — thả bài hoặc danh sách phát thẳng vào Sắp phát</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="assets/screenshots/04-instant-search.jpg" alt="Tìm kiếm nhanh ngay trên thanh Đảo động" width="100%" /><br />
+      <sub><b>Tìm kiếm tức thì</b> — gõ tìm bài hát, nghệ sĩ và phát ngay trong một khung</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="assets/screenshots/05-listen-together.jpg" alt="Nghe Cùng bạn bè và bong bóng chat nổi" width="100%" /><br />
+      <sub><b>Nghe Cùng &amp; bong bóng chat</b> — đồng bộ nhạc xuyên Linux và Windows</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="assets/screenshots/06-cassette-mixtape.jpg" alt="Ghi băng cassette kỹ thuật số gửi tặng bạn bè" width="100%" /><br />
+      <sub><b>Băng nhạc cassette</b> — chọn bài, viết lời nhắn tay và gửi tặng bạn bè</sub>
+    </td>
+  </tr>
+</table>
 
 ---
 
