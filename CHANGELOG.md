@@ -9,6 +9,17 @@ Số phiên bản có dạng `A.B.C`, ví dụ `1.2.0`:
 
 ## [Unreleased]
 
+## [3.4.1] - 2026-12-11
+
+### Added
+- **Bật/tắt cuộn băng Mixtape ở tai thỏ**: Trong Cài đặt → Tai thỏ có thêm công tắc để tắt cuộn băng thò thụt từ mép dưới tai thỏ khi bạn muốn giữ tai thỏ gọn gàng. Khi tắt, bạn vẫn mở kệ băng Mixtape bình thường từ trang Hồ sơ hoặc từ ghi chú của bạn bè.
+
+### Changed
+- **Kiểm tra cập nhật mới nhất mỗi lần mở ứng dụng**: Bỏ bộ nhớ đệm 6 tiếng cũ nên mỗi khi mở Nutsty, ứng dụng luôn kiểm tra trực tiếp bản mới nhất ngay lập tức thay vì chờ hết hạn đệm.
+
+### Fixed
+- **Gửi và nhận Mixtape giữa bạn bè**: Sửa lỗi gửi cuộn băng báo không gửi được và lỗi hộp thư không lấy được băng bạn bè gửi tới trên cả Windows và Linux.
+
 ## [3.4.0] - 2026-12-11
 
 ### Added
