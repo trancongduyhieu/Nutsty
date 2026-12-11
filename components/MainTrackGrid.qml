@@ -289,7 +289,7 @@ Rectangle {
     }
 
     Shortcut {
-        sequence: StandardKey.Find
+        sequences: [StandardKey.Find]
         enabled: root.visible && root.isLibraryTimeline && !root.isSelectionMode && root.tracks && root.tracks.length > 0
         onActivated: root.openSearchRequested()
     }
