@@ -230,7 +230,9 @@ Item {
                 Layout.fillWidth: true
                 height: 30
                 radius: 8
-                color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.08)
+                color: "transparent"   // segmented track: hairline, no muddy tint
+                border.width: 1
+                border.color: Qt.rgba(1, 1, 1, 0.16)
 
                 RowLayout {
                     anchors.fill: parent
@@ -252,8 +254,8 @@ Item {
                             Layout.fillWidth: true
                             Layout.fillHeight: true
                             radius: 6
-                            color: selected
-                                ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.24)
+                            // solid accent pick with a dark label; a 0.24 tint over black reads muddy
+                            color: selected ? root.accentColor
                                 : (catH.hovered ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.10) : "transparent")
                             Behavior on color { ColorAnimation { duration: 140 } }
                             HoverHandler { id: catH }
@@ -264,7 +266,7 @@ Item {
                                 font.family: Theme.fontFamily
                                 font.pixelSize: 11
                                 font.weight: Font.DemiBold
-                                color: catTab.selected ? "#ffffff" : Qt.rgba(1, 1, 1, catH.hovered ? 0.78 : 0.50)
+                                color: catTab.selected ? "#14100a" : Qt.rgba(1, 1, 1, catH.hovered ? 0.78 : 0.50)
                                 elide: Text.ElideRight
                             }
 
@@ -300,10 +302,10 @@ Item {
                         Layout.fillWidth: true
                         height: 28
                         radius: 6
-                        color: isActive
-                            ? root.accentColor
-                            : (preH.hovered ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.22)
-                                            : Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.11))
+                        // resting chips are hairlines, not a muddy accent tint; accent edge on hover
+                        color: isActive ? root.accentColor : "transparent"
+                        border.width: isActive ? 0 : 1
+                        border.color: preH.hovered ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.45) : Qt.rgba(1, 1, 1, 0.16)
                         Behavior on color { ColorAnimation { duration: 120 } }
                         HoverHandler { id: preH }
 
@@ -358,10 +360,9 @@ Item {
                             Rectangle {
                                 anchors.fill: parent
                                 radius: 6
-                                color: customWrap.isActive
-                                    ? root.accentColor
-                                    : (custH.hovered ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.22)
-                                                     : Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.11))
+                                color: customWrap.isActive ? root.accentColor : "transparent"
+                                border.width: customWrap.isActive ? 0 : 1
+                                border.color: custH.hovered ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.45) : Qt.rgba(1, 1, 1, 0.16)
                                 Behavior on color { ColorAnimation { duration: 120 } }
 
                                 Text {
@@ -428,8 +429,8 @@ Item {
                         Layout.fillWidth: true
                         height: 28
                         radius: 6
-                        color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.12)
-                        border.color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.35)
+                        color: "transparent"
+                        border.color: presetNameInput.activeFocus ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.45) : Qt.rgba(1, 1, 1, 0.16)
                         border.width: 1
 
                         TextInput {
@@ -467,7 +468,9 @@ Item {
                         width: 34
                         height: 28
                         radius: 6
-                        color: ready ? root.accentColor : Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.14)
+                        color: ready ? root.accentColor : "transparent"
+                        border.width: ready ? 0 : 1
+                        border.color: Qt.rgba(1, 1, 1, 0.16)
                         opacity: ready ? 1.0 : 0.45
 
                         AppIcon {
@@ -493,9 +496,8 @@ Item {
                     Layout.fillWidth: true
                     height: 28
                     radius: 6
-                    color: saveBtnH.hovered && canSaveMore ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.16)
-                                                           : Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.08)
-                    border.color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.25)
+                    color: "transparent"   // secondary: hairline, accent edge on hover
+                    border.color: saveBtnH.hovered && canSaveMore ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.45) : Qt.rgba(1, 1, 1, 0.16)
                     border.width: 1
                     opacity: canSaveMore ? 1.0 : 0.45
                     HoverHandler { id: saveBtnH }

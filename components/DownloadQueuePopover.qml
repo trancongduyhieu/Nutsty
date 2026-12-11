@@ -125,8 +125,8 @@ Item {
                     radius: 4
                     height: 18
                     width: actCountText.implicitWidth + 10
-                    color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.15)
-                    border.color: root.accentColor
+                    color: "transparent"   // hairline chip: a thin accent tint over black reads muddy
+                    border.color: Qt.rgba(1, 1, 1, 0.16)
                     border.width: 1
 
                     Text {

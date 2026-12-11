@@ -170,6 +170,7 @@ NotchBassPulse 1.0 NotchBassPulse.qml
 NotchTrebleGlint 1.0 NotchTrebleGlint.qml
 singleton NotchDrop 1.0 NotchDrop.qml
 NotchDragArea 1.0 NotchDragArea.qml
+VolumeFader 1.0 VolumeFader.qml
 NotchDragGhost 1.0 NotchDragGhost.qml
 NotchCoachMarks 1.0 NotchCoachMarks.qml
 NotchUpNext 1.0 NotchUpNext.qml

@@ -322,7 +322,10 @@ Rectangle {
                     width: 44
                     height: 24
                     radius: 12
-                    color: root.filmValue ? root.accentColor : Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.18)
+                    // off: a hairline track, not a muddy accent tint over the dark card
+                    color: root.filmValue ? root.accentColor : "transparent"
+                    border.width: root.filmValue ? 0 : 1
+                    border.color: Qt.rgba(1, 1, 1, 0.22)
                     Behavior on color { ColorAnimation { duration: 150 } }
 
                     Rectangle {
@@ -483,9 +486,9 @@ Rectangle {
             width: segW * row.choices.length + 6
             height: 32
             radius: 8
-            color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.12)
+            color: "transparent"   // the solid accent thumb carries the pick; no muddy track tint
             border.width: 1
-            border.color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.25)
+            border.color: Qt.rgba(1, 1, 1, 0.16)
 
             Rectangle {
                 x: 3 + seg.selIndex * seg.segW

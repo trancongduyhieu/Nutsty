@@ -14,6 +14,12 @@ pillow==13.0.0
 pypinyin>=0.50.0
 pykakasi>=2.3.0
 tidalapi==0.8.11
+# Windows media session (headset buttons / media keys via SystemMediaTransportControls)
+winrt-runtime==3.2.1
+winrt-Windows.Foundation.Collections==3.2.1
+winrt-Windows.Media==3.2.1
+winrt-Windows.Media.Playback==3.2.1
+winrt-Windows.Storage.Streams==3.2.1
 # Microsoft Store (MSIX) build: launch at login through its startup task (backend/win_package.py)
 winrt-Windows.Foundation==3.2.1
 winrt-Windows.ApplicationModel==3.2.1

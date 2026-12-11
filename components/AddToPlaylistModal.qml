@@ -189,13 +189,12 @@ Rectangle {
                             Layout.preferredWidth: 48
                             Layout.preferredHeight: 48
                             radius: 8
-                            color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.18)
-                            border.color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.35)
-                            border.width: 1
+                            // solid accent, dark glyph: a thin accent tint over the dark modal reads muddy
+                            color: root.accentColor
                             AppIcon {
                                 anchors.centerIn: parent
                                 source: "../assets/icons/material/ms-add.svg"
-                                color: root.accentColor
+                                color: "#14100a"
                                 iconSize: 22
                             }
                         }

@@ -94,9 +94,9 @@ Item {
                                             height: 22
                                             width: Math.max(22, capLabel.implicitWidth + 12)
                                             radius: 6
-                                            color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.16)
+                                            color: "transparent"   // hairline keycap, no muddy tint
                                             border.width: 1
-                                            border.color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.38)
+                                            border.color: Qt.rgba(1, 1, 1, 0.16)
 
                                             Text {
                                                 id: capLabel

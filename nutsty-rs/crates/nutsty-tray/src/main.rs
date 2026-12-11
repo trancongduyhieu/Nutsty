@@ -86,7 +86,8 @@ fn send_mpv_cmd(cmd: serde_json::Value) {
     }
 }
 
-fn call_quickshell_ipc(app_dir: &Path, method: &str) {
+/// Runs `quickshell ipc call nutsty <method>` and waits for it, so no zombie is left behind.
+fn call_quickshell_ipc_wait(app_dir: &Path, method: &str) {
     let shell_qml = app_dir.join("shell.qml");
     let shell_str = shell_qml.to_string_lossy();
     let bin = if Path::new("/usr/bin/quickshell").exists() {
@@ -97,7 +98,15 @@ fn call_quickshell_ipc(app_dir: &Path, method: &str) {
 
     let _ = std::process::Command::new(bin)
         .args(["ipc", "-p", &shell_str, "call", "nutsty", method])
-        .spawn();
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status();
+}
+
+fn call_quickshell_ipc(app_dir: &Path, method: &str) {
+    let app_dir = app_dir.to_path_buf();
+    let method = method.to_string();
+    std::thread::spawn(move || call_quickshell_ipc_wait(&app_dir, &method));
 }
 
 fn open_nutsty_window(app_dir: &Path) {
@@ -138,6 +147,9 @@ fn purge_memory() {
         malloc_trim(0);
     }
 }
+
+#[cfg(target_os = "linux")]
+mod mpris;
 
 #[cfg(target_os = "linux")]
 mod linux_tray {
@@ -190,8 +202,8 @@ mod linux_tray {
                 StandardItem {
                     label: "Phát / Tạm dừng".into(),
                     icon_name: "media-playback-start".into(),
-                    activate: Box::new(|_| {
-                        send_mpv_cmd(serde_json::json!(["cycle", "pause"]));
+                    activate: Box::new(|this: &mut Self| {
+                        call_quickshell_ipc(&this.app_dir, "togglePlay");
                     }),
                     ..Default::default()
                 }
@@ -236,16 +248,19 @@ mod linux_tray {
             String::new()
         };
 
+        // Headset and media keys work even when no tray host is running.
+        super::mpris::spawn(app_dir.clone());
+
         let tray = NutstyTray {
             app_dir,
             icon_path,
         };
 
         let _handle = match async_io::block_on(tray.spawn()) {
-            Ok(h) => h,
+            Ok(h) => Some(h),
             Err(e) => {
                 eprintln!("Failed to register StatusNotifierItem: {e}");
-                std::process::exit(1);
+                None
             }
         };
 

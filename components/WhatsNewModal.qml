@@ -267,9 +267,9 @@ Item {
                         height: 18
                         width: verTagTxt.implicitWidth + 10
                         radius: 4
-                        color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.22)
+                        color: "transparent"
                         border.width: 1
-                        border.color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.40)
+                        border.color: Qt.rgba(1, 1, 1, 0.16)
 
                         Text {
                             id: verTagTxt

@@ -315,6 +315,7 @@ def ensure_mpv(force_shared=False):
             "--no-config",
             "--idle=yes",
             "--pause=no",
+            *(["--media-controls=no"] if pc.IS_WINDOWS else []),  # Nutsty owns the media session (headset buttons)
             "--no-video",
             "--no-terminal",
             "--force-window=no",
@@ -385,7 +386,8 @@ def exclusive_output_works(dac_args):
     except OSError:
         pass
     cmd = [pc.get_binary_path("mpv"), "--no-config", "--no-video", "--no-terminal", "--idle=no",
-           "--volume=0", "--length=0.5", f"--log-file={PROBE_LOG_FILE}"] + list(dac_args) + \
+           "--volume=0", "--length=0.5", f"--log-file={PROBE_LOG_FILE}"] + \
+          (["--media-controls=no"] if pc.IS_WINDOWS else []) + list(dac_args) + \
           ["av://lavfi:sine=frequency=440:duration=1"]
     try:
         subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=6,
@@ -902,7 +904,8 @@ def _media_duration(url):
             kwargs = pc.get_daemon_popen_kwargs()
             kwargs.pop("start_new_session", None)
             out = subprocess.run([pc.get_binary_path("mpv"), "--no-config", "--no-video", "--ao=null",
-                                  "--length=0.05", "--term-playing-msg=NUTSTY_DUR=${=duration}", url],
+                                  "--length=0.05", "--term-playing-msg=NUTSTY_DUR=${=duration}"] +
+                                 (["--media-controls=no"] if pc.IS_WINDOWS else []) + [url],
                                  capture_output=True, text=True, timeout=6, **kwargs).stdout
             for line in out.splitlines():
                 if line.startswith("NUTSTY_DUR="):

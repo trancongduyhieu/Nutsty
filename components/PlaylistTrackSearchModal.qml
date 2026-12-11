@@ -561,9 +561,7 @@ Rectangle {
                         width: 52
                         height: 52
                         radius: 26
-                        color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.12)
-                        border.color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.25)
-                        border.width: 1
+                        color: root.accentColor   // solid badge, dark glyph (no muddy tint)
 
                         AppIcon {
                             anchors.centerIn: parent
@@ -571,7 +569,7 @@ Rectangle {
                                     ? "../assets/icons/system-search-symbolic.svg" 
                                     : "../assets/icons/dialog-information-symbolic.svg"
                             iconSize: 22
-                            color: root.accentColor
+                            color: "#14100a"
                         }
                     }
 

@@ -130,6 +130,13 @@ try:
 except Exception:
     pass
 
+# Windows media session (headset buttons): backend/win_media_session.py imports these lazily
+hidden_imports += [
+    'win_media_session',
+
+    'winrt.windows.media.playback',
+    'winrt.windows.storage.streams',
+]
 # Microsoft Store (MSIX) build: backend/win_package.py (startup task, activation kind)
 hidden_imports += [
     'win_package',

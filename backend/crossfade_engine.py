@@ -133,6 +133,7 @@ def spawn_tail(temp_dir, profile_suffix, stream_args, volume=100.0, mute=False):
         "--no-config",
         "--idle=yes",
         "--pause=yes",
+        *(["--media-controls=no"] if pc.IS_WINDOWS else []),  # Nutsty owns the media session (headset buttons)
         "--no-video",
         "--no-terminal",
         "--force-window=no",

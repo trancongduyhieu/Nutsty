@@ -454,15 +454,13 @@ Rectangle {
                     width: 36
                     height: 36
                     radius: 10
-                    color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.18)
-                    border.color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.40)
-                    border.width: 1
+                    color: root.accentColor   // solid badge, dark glyph
 
                     AppIcon {
                         anchors.centerIn: parent
                         source: "../assets/icons/media-playlist-consecutive-symbolic.svg"
                         iconSize: 18
-                        color: root.accentColor
+                        color: "#14100a"
                     }
                 }
 
@@ -777,10 +775,10 @@ Rectangle {
                                     anchors.fill: parent
                                     radius: 13
                                     readonly property real highlight: Math.max(0.0, Math.min(1.0, 1.0 - arcTrackItem.slot))
-                                    color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 
-                                                   0.08 + highlight * 0.20)
-                                    border.color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 
-                                                         0.20 + highlight * 0.55)
+                                    // hairline cards; the one in focus lights its edge in accent (no muddy fill)
+                                    color: "transparent"
+                                    border.color: highlight > 0.5 ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.20 + highlight * 0.55)
+                                                                  : Qt.rgba(1, 1, 1, 0.16)
                                     border.width: 1
 
                                     RowLayout {
@@ -1024,15 +1022,13 @@ Rectangle {
                         width: 28
                         height: 28
                         radius: 14
-                        color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.20)
-                        border.color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.45)
-                        border.width: 1
+                        color: root.accentColor   // solid badge, dark glyph
 
                         AppIcon {
                             anchors.centerIn: parent
                             source: "../assets/icons/emblem-ok-symbolic.svg"
                             iconSize: 15
-                            color: root.accentColor
+                            color: "#14100a"
                         }
                     }
 
@@ -1050,8 +1046,8 @@ Rectangle {
                     Layout.fillWidth: true
                     Layout.preferredHeight: 56
                     radius: 12
-                    color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.12)
-                    border.color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.28)
+                    color: "transparent"
+                    border.color: Qt.rgba(1, 1, 1, 0.16)
                     border.width: 1
 
                     RowLayout {
@@ -1145,8 +1141,8 @@ Rectangle {
                         Layout.fillWidth: true
                         height: 42
                         radius: 12
-                        color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.10)
-                        border.color: linkInput.activeFocus ? root.accentColor : Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.30)
+                        color: "transparent"
+                        border.color: linkInput.activeFocus ? root.accentColor : Qt.rgba(1, 1, 1, 0.16)
                         border.width: 1
                         Behavior on border.color { ColorAnimation { duration: 150 } }
 
@@ -1181,8 +1177,8 @@ Rectangle {
                         width: 88
                         height: 42
                         radius: 12
-                        color: checkMouse.containsMouse ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.28) : Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.18)
-                        border.color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.45)
+                        color: "transparent"   // secondary: a hairline, accent edge on hover
+                        border.color: checkMouse.containsMouse ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.55) : Qt.rgba(1, 1, 1, 0.18)
                         border.width: 1
                         Behavior on color { ColorAnimation { duration: 120 } }
 
@@ -1223,8 +1219,8 @@ Rectangle {
                     Layout.fillWidth: true
                     Layout.preferredHeight: 114
                     radius: 12
-                    color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.12)
-                    border.color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.30)
+                    color: "transparent"
+                    border.color: Qt.rgba(1, 1, 1, 0.16)
                     border.width: 1
                     visible: root.resolvedPlaylist !== null
 

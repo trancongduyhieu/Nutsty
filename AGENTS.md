@@ -36,9 +36,9 @@ Tài liệu đặc tả "Hiến pháp kiến trúc", quy chuẩn kỹ thuật c�
 > 7. **CHUẨN HÓA MŨI TÊN ĐIỀU HƯỚNG CAROUSEL (`components/NavArrowButton.qml`)**:
 >    - Mọi nút lướt ngang carousel `<` và `>` **BẮT BUỘC** dùng `components/NavArrowButton.qml`.
 >    - Tự động liên kết `accentColor`, hover scale 1.06x và tự làm mờ khi chạm giới hạn cuộn (`canScroll`). Riêng `CategorizedSearchView.qml` không dùng nút `< >`.
-> 8. **CẤM NÚT XÁM ĐEN (DYNAMIC CHROMATIC SALIENCE & MUTED ROSE)**:
->    - Tuyệt đối cấm tạo các nút bấm hoặc popover menu mang màu xám đen chết (`rgba(255, 255, 255, 0.06)`, `#18181b`, `#27272a`).
->    - Nút tương tác phải hấp thụ màu sắc động `accentColor`. Nút xóa/nguy hiểm dùng sắc thái đỏ hoa hồng dịu (Muted Rose `Qt.rgba(244, 63, 94, 0.12)`).
+> 8. **CẤM NÚT XÁM ĐEN & CẤM TINT ACCENT MỎNG TRÊN NỀN ĐEN (MUTED ROSE)**:
+>    - Cấm nút/popover xám đen chết (`rgba(255, 255, 255, 0.06)`, `#18181b`, `#27272a`). Cấm luôn nền nghỉ `Qt.rgba(accent, 0.10–0.26)` trên nền tối: accent mật ong `#deb06c` thành màu nâu đục. Không dùng gradient.
+>    - Thay bằng: badge/ô icon nhỏ = nền `accentColor` đặc + glyph tối `#14100a`; chip/pill/nút phụ = `"transparent"` + hairline `Qt.rgba(1,1,1,0.16)`, viền accent ~0.45 chỉ khi hover. Tint chỉ hiện lúc hover vẫn được. Nút xóa dùng Muted Rose `Qt.rgba(244, 63, 94, 0.12)`.
 > 9. **QUY TẮC CẬP NHẬT TÀI LIỆU KIẾN TRÚC (ANTI-BLOAT & STRICT BUDGET)**:
 >    - **Cấm append nối đuôi mù quáng (No Blind Appends)**: Bắt buộc đọc file rule tương ứng trước (`view_file`), tích hợp có cấu trúc vào đúng domain trong `.agents/rules/`.
 >    - **Giới hạn cứng ngân sách**: `AGENTS.md` $\le$ 150 dòng (< 15 KB), mỗi file trong `.agents/rules/` $\le$ 100 dòng (< 10 KB). Nếu vượt, bắt buộc phải refactor và nén gọn trước khi lưu.

@@ -25,7 +25,9 @@ Rectangle {
     width: segW * labels.length + 6
     height: 32
     radius: 16
-    color: Qt.rgba(accentColor.r, accentColor.g, accentColor.b, 0.12)
+    color: "transparent"   // the solid accent thumb carries the pick; no muddy track tint
+    border.width: 1
+    border.color: Qt.rgba(1, 1, 1, 0.16)
 
     Rectangle {
         x: 3 + seg.currentIndex * seg.segW

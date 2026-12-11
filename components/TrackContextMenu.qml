@@ -249,7 +249,7 @@ Item {
                         Layout.preferredWidth: 32
                         Layout.preferredHeight: 32
                         radius: 6
-                        color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.16)
+                        color: root.accentColor   // solid behind a missing cover, not a muddy tint
                         clip: true
 
                         Image {

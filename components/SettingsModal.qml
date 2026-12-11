@@ -2314,7 +2314,10 @@ Rectangle {
                         width: 44
                         height: 24
                         radius: 12
-                        color: parent.on ? root.accentColor : Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.18)
+                        // off: a hairline track, not a muddy accent tint over the dark card
+                        color: parent.on ? root.accentColor : "transparent"
+                        border.width: parent.on ? 0 : 1
+                        border.color: Qt.rgba(1, 1, 1, 0.22)
                         opacity: parent.usable ? 1.0 : 0.35
                         Behavior on color { ColorAnimation { duration: 150 } }
                         Behavior on opacity { NumberAnimation { duration: 150 } }
@@ -3795,7 +3798,10 @@ Rectangle {
                         width: 44
                         height: 24
                         radius: 12
-                        color: root.notchLyricsEnabled ? root.accentColor : Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.16)
+                        // off: a hairline track, not a muddy accent tint over the dark card
+                        color: root.notchLyricsEnabled ? root.accentColor : "transparent"
+                        border.width: root.notchLyricsEnabled ? 0 : 1
+                        border.color: Qt.rgba(1, 1, 1, 0.22)
                         Behavior on color { ColorAnimation { duration: 150 } }
 
                         Rectangle {
@@ -3854,7 +3860,10 @@ Rectangle {
                         width: 44
                         height: 24
                         radius: 12
-                        color: root.notchFriendPeeksEnabled ? root.accentColor : Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.16)
+                        // off: a hairline track, not a muddy accent tint over the dark card
+                        color: root.notchFriendPeeksEnabled ? root.accentColor : "transparent"
+                        border.width: root.notchFriendPeeksEnabled ? 0 : 1
+                        border.color: Qt.rgba(1, 1, 1, 0.22)
                         Behavior on color { ColorAnimation { duration: 150 } }
 
                         Rectangle {
@@ -3913,7 +3922,10 @@ Rectangle {
                         width: 44
                         height: 24
                         radius: 12
-                        color: root.notchBassEnabled ? root.accentColor : Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.16)
+                        // off: a hairline track, not a muddy accent tint over the dark card
+                        color: root.notchBassEnabled ? root.accentColor : "transparent"
+                        border.width: root.notchBassEnabled ? 0 : 1
+                        border.color: Qt.rgba(1, 1, 1, 0.22)
                         Behavior on color { ColorAnimation { duration: 150 } }
 
                         Rectangle {
@@ -4198,7 +4210,10 @@ Rectangle {
                         width: 44
                         height: 24
                         radius: 12
-                        color: root.scrollEdgeFadeEnabled ? root.accentColor : Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.18)
+                        // off: a hairline track, not a muddy accent tint over the dark card
+                        color: root.scrollEdgeFadeEnabled ? root.accentColor : "transparent"
+                        border.width: root.scrollEdgeFadeEnabled ? 0 : 1
+                        border.color: Qt.rgba(1, 1, 1, 0.22)
                         Behavior on color { ColorAnimation { duration: 150 } }
 
                         Rectangle {
@@ -4273,7 +4288,9 @@ Rectangle {
                         height: 24
                         radius: 12
                         color: !upNextTiltRow.available ? Qt.rgba(1, 1, 1, 0.14)
-                             : (upNextTiltRow.shownOn ? root.accentColor : Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.18))
+                             : (upNextTiltRow.shownOn ? root.accentColor : "transparent")
+                        border.width: upNextTiltRow.available && !upNextTiltRow.shownOn ? 1 : 0
+                        border.color: Qt.rgba(1, 1, 1, 0.22)
                         Behavior on color { ColorAnimation { duration: 150 } }
 
                         Rectangle {
@@ -5248,7 +5265,10 @@ Rectangle {
                         width: 44
                         height: 24
                         radius: 12
-                        color: launchAtLoginRow.enabled_ ? root.accentColor : Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.18)
+                        // off: a hairline track, not a muddy accent tint over the dark card
+                        color: launchAtLoginRow.enabled_ ? root.accentColor : "transparent"
+                        border.width: launchAtLoginRow.enabled_ ? 0 : 1
+                        border.color: Qt.rgba(1, 1, 1, 0.22)
                         Behavior on color { ColorAnimation { duration: 150 } }
 
                         Rectangle {

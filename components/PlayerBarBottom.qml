@@ -22,7 +22,6 @@ Item {
     property real volume: 100.0
     // Fully bit-perfect lossless: volume stays at 100%, the DAC sets the level
     property bool volumeLocked: false
-    onVolumeLockedChanged: if (volumeLocked) isVolumePopupOpen = false
     property real prevVolume: 100.0
     property bool isShuffle: false
     property string repeatMode: "off"   // "off" | "all" (queue) | "one" (current song)
@@ -32,7 +31,7 @@ Item {
     property bool isQueueActive: false
     property bool isScrubbingProgress: false
     property real scrubTime: 0.0
-    property bool isScrubbingVolume: false
+    readonly property bool isScrubbingVolume: volumeFader.dragging
     property bool isLoadingAudio: false
     property bool mixing: false // AutoMix is blending: the centre shows "Cooking" in place of the audio specs
     // "Cooking" stays for the whole blend, however long the AutoMix settings make it, and leaves once the
@@ -77,8 +76,6 @@ Item {
     Component.onCompleted: root.triggerBackdropUpdate()
 
     property bool isLiked: false
-    property bool isVolumePopupOpen: false
-    property bool isVolumeSliding: false
     property bool isMousePressed: false
     readonly property bool isBarHeld: barPointer.active || isMousePressed
     property real spotlightX: width / 2
@@ -106,11 +103,11 @@ Item {
     signal openCoListenersRequested(real targetX, real targetY)
     signal sendChatMessageRequested(string messageText)
     signal toggleLikeClicked()
-    signal openVolumePopoverRequested()
 
     readonly property bool isBodyHovered: (backgroundDragArea.containsMouse || centerHoverHandler.hovered) && !miniCoverHover.hovered && !root.isScrubbingProgress && !miniProgressBarHover.hovered
 
-    property alias volumeButtonAnchorItem: volumeButtonAnchor
+    // a level set from elsewhere (arrow keys, the IPC) briefly shows the fader with its number
+    function peekVolume(ms) { volumeFader.peek(ms); }
 
     function fmtTime(sec) {
         if (!sec || sec < 0) return "00:00";
@@ -510,7 +507,7 @@ Item {
         // ---------------------------------------------------------------------
         Item {
             id: centerSectionBox
-            width: 300
+            width: 300 - volumeFader.trackWidth
             height: root.height
 
             // Persistent hover zone covering middle text/metadata area (excludes mini cover at left: 0-42px)
@@ -853,7 +850,7 @@ Item {
         // ---------------------------------------------------------------------
         Item {
             id: rightSectionBox
-            width: 120 + coListenPill.width
+            width: 80 + coListenPill.width + volumeFader.width
             height: root.height
 
             Row {
@@ -973,8 +970,8 @@ Item {
                         width: pillRow.implicitWidth + 12
                         height: 36
                         radius: 18
-                        color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.14)
-                        border.color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.32)
+                        color: "transparent"   // hairline pill: a thin accent tint over the bar reads muddy
+                        border.color: Qt.rgba(1, 1, 1, 0.16)
                         border.width: 1
 
                         Row {
@@ -1093,36 +1090,24 @@ Item {
                     }
                 }
 
-                // 4. Volume Button (Speaker Icon - click toggles Vertical Volume Popup)
-                Item {
-                    id: volumeButtonAnchor
-                    width: 40; height: parent.height
+                // 4. Volume: the speaker, and the fader that slides out of it (the middle gives up its width)
+                VolumeFader {
+                    id: volumeFader
+                    height: parent.height
                     z: 50
-                    scale: volBtnHover.hovered ? 1.08 : 1.0
-                    Behavior on scale { NumberAnimation { duration: 120 } }
-
-                    HoverHandler { id: volBtnHover }
-
-                    AppIcon {
-                        anchors.centerIn: parent
-                        source: root.volume === 0 ? "../assets/icons/audio-volume-muted-symbolic.svg" : "../assets/icons/audio-volume-high-symbolic.svg"
-                        iconSize: 20
-                        color: root.isVolumePopupOpen ? root.accentColor : "#ffffff"
-                    }
-
-                    opacity: root.volumeLocked ? 0.45 : 1.0
-
-                    MouseArea {
-                        anchors.fill: parent
-                        enabled: !root.volumeLocked
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: {
-                            root.isVolumePopupOpen = !root.isVolumePopupOpen;
+                    volume: root.volume
+                    prevVolume: root.prevVolume
+                    accentColor: root.accentColor
+                    locked: root.volumeLocked
+                    onVolumeRequested: v => root.reqVolumeChange(v)
+                    onMuteToggled: {
+                        if (root.volume > 0) {
+                            root.prevVolume = root.volume;
+                            root.reqVolumeChange(0);
+                        } else {
+                            root.reqVolumeChange(root.prevVolume > 0 ? root.prevVolume : 100);
                         }
-                        onWheel: wheel => {
-                            var step = wheel.angleDelta.y > 0 ? 5 : -5;
-                            root.reqVolumeChange(Math.max(0, Math.min(100, root.volume + step)));
-                        }
+                        volumeFader.peek(900);
                     }
                 }
 

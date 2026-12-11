@@ -1432,6 +1432,11 @@ function handlePlayerStatus(win, data, listenAlongSeekSafetyTimer, sessionFileVi
         if (s.audio_specs && typeof s.audio_specs === "object") {
             win.audioSpecs = s.audio_specs;
         }
+        // Only once: later mpv volume changes come from the app itself (fades, sleep timer)
+        if (!win.volumeSyncedFromMpv && typeof s.volume === "number" && isFinite(s.volume)) {
+            win.volumeSyncedFromMpv = true;
+            if (!win.bitPerfectActive) win.volume = Math.max(0, Math.min(100, s.volume));
+        }
         var elapsed = Date.now() - win.trackChangeTimestamp;
         var trackDur = extractTrackDuration(win.currentTrack);
         if (s.duration !== undefined && s.duration > 0) {

@@ -92,9 +92,9 @@ Item {
         anchors.rightMargin: 16
         height: 32
         radius: 8
-        color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.08)
+        color: "transparent"
         border.width: 1
-        border.color: Qt.rgba(1, 1, 1, 0.07)
+        border.color: Qt.rgba(1, 1, 1, 0.16)
 
         // Sliding selection
         Rectangle {
@@ -103,7 +103,7 @@ Item {
             width: (switcher.width - 4) / 2
             height: switcher.height - 4
             radius: 6
-            color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.26)
+            color: root.accentColor   // solid thumb, dark label: a 0.26 tint over black reads muddy
             Behavior on x { NumberAnimation { duration: 220; easing.type: Easing.OutQuint } }
         }
 
@@ -134,7 +134,7 @@ Item {
                             anchors.verticalCenter: parent.verticalCenter
                             source: seg.modelData.icon
                             iconSize: 14
-                            color: seg.selected ? "#ffffff" : Qt.rgba(1, 1, 1, segH.hovered ? 0.80 : 0.55)
+                            color: seg.selected ? "#14100a" : Qt.rgba(1, 1, 1, segH.hovered ? 0.80 : 0.55)
                         }
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
@@ -142,7 +142,7 @@ Item {
                             font.family: Theme.fontFamily
                             font.pixelSize: 12
                             font.weight: Font.DemiBold
-                            color: seg.selected ? "#ffffff" : Qt.rgba(1, 1, 1, segH.hovered ? 0.80 : 0.55)
+                            color: seg.selected ? "#14100a" : Qt.rgba(1, 1, 1, segH.hovered ? 0.80 : 0.55)
                             Behavior on color { ColorAnimation { duration: 140 } }
                         }
                     }

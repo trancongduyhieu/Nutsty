@@ -264,15 +264,16 @@ Rectangle {
         Item { Layout.fillHeight: true }
     }
 
-    MouseArea {
+    // dragged up, the song goes to the notch's "Sắp phát" (#13), like the Downloads rows
+    NotchDragArea {
         id: cardMouse
         anchors.fill: parent
-        hoverEnabled: true
-        preventStealing: true
-        cursorShape: Qt.PointingHandCursor
-        acceptedButtons: Qt.LeftButton | Qt.RightButton
         z: 20
-        onClicked: mouse => {
+        ghostAnchor: coverImg
+        dragPayload: root.isSelectionMode || !root.track ? null
+            : ({ kind: "track", item: root.track, title: root.track.title || root.track.name || "",
+                 image: root.track.image || root.track.thumbnail || root.track.cover || root.track.artUrl || "" })
+        onTapped: mouse => {
             if (win && win.isContextMenuActive) {
                 mouse.accepted = true;
                 return;

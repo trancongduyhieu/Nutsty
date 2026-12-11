@@ -2739,6 +2739,8 @@ Scope {
     }
     property real totalDuration: 0.0
     property real volume: 100.0
+    // mpv outlives a UI restart and keeps its level: the first status after start brings the slider to it
+    property bool volumeSyncedFromMpv: false
 
     property bool isShuffle: false
     // "off" | "all" (loop the queue / playlist) | "one" (loop the current song); see playback_engine.js
@@ -2977,9 +2979,10 @@ Scope {
         } else {
             win.setVolume(bottomPlayer.prevVolume > 0 ? bottomPlayer.prevVolume : 100);
         }
+        bottomPlayer.peekVolume(900);
     }
 
-    function stepVolume(dir) { win.setVolume(ShortcutKeys.stepVolume(win.volume, dir)); }
+    function stepVolume(dir) { win.setVolume(ShortcutKeys.stepVolume(win.volume, dir)); bottomPlayer.peekVolume(1000); }
 
     function stepSeek(dir) {
         if (!win.currentTrack) return;
@@ -4449,188 +4452,6 @@ Scope {
             peersInNotch: topHeader.facesShown
             onOpenCoListenersRequested: (tx, ty) => coListenersPopover.openAt(win.activeCoListenersDetails, tx, ty)
             onSendChatMessageRequested: text => win.sendChatMessage(text)
-        }
-
-        // Click-outside backdrop shield for Volume Popover (Prevents click-through to underlying cards)
-        MouseArea {
-            id: volumeDismissShield
-            anchors.fill: parent
-            z: 90
-            visible: bottomPlayer.isVolumePopupOpen
-            cursorShape: Qt.ArrowCursor
-            acceptedButtons: Qt.LeftButton | Qt.RightButton
-            preventStealing: true
-
-            onPressed: mouse => {
-                mouse.accepted = true;
-            }
-            onReleased: mouse => {
-                mouse.accepted = true;
-            }
-            onClicked: mouse => {
-                mouse.accepted = true;
-                bottomPlayer.isVolumePopupOpen = false;
-            }
-            onWheel: wheel => {
-                wheel.accepted = true;
-            }
-        }
-
-        // Vertical Volume Popup Capsule (SimpMusic Style - 48px x 180px Capsule, Level z: 91)
-        Rectangle {
-            id: verticalVolPopup
-            z: 91
-            width: 48
-            height: 180
-            radius: 14
-            color: Qt.rgba(0.10, 0.11, 0.15, 0.96)
-            border.width: 0
-            border.color: "transparent"
-
-            opacity: bottomPlayer.isVolumePopupOpen ? 1.0 : 0.0
-            visible: opacity > 0.01
-            scale: bottomPlayer.isVolumePopupOpen ? 1.0 : 0.92
-            transformOrigin: Item.Bottom
-            Behavior on opacity { NumberAnimation { duration: 160; easing.type: Easing.OutQuad } }
-            Behavior on scale { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
-
-            x: {
-                var dummy = bottomPlayer.x + bottomPlayer.width + masterAppSurface.width;
-                if (bottomPlayer.volumeButtonAnchorItem) {
-                    var pt = bottomPlayer.volumeButtonAnchorItem.mapToItem(masterAppSurface, 0, 0);
-                    return Math.round(pt.x + (bottomPlayer.volumeButtonAnchorItem.width - width) / 2);
-                }
-                return Math.round(masterAppSurface.width - 240);
-            }
-            y: {
-                var dummy = bottomPlayer.y + bottomPlayer.height + masterAppSurface.height;
-                if (bottomPlayer.volumeButtonAnchorItem) {
-                    var pt2 = bottomPlayer.volumeButtonAnchorItem.mapToItem(masterAppSurface, 0, 0);
-                    return Math.round(pt2.y - height - 8);
-                }
-                return Math.round(masterAppSurface.height - height - 80);
-            }
-
-            // Touch & Drag MouseArea for 1-click volume tuning
-            MouseArea {
-                id: volPopupMouse
-                anchors.fill: parent
-                hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
-                preventStealing: true
-
-                function updateFromMouseY(my) {
-                    var topY = 28.0;
-                    var botY = 142.0;
-                    if (trackBg) {
-                        var pt = trackBg.mapToItem(verticalVolPopup, 0, 0);
-                        topY = pt.y;
-                        botY = pt.y + trackBg.height;
-                    }
-                    var clamped = Math.max(topY, Math.min(botY, my));
-                    var frac = (botY > topY) ? (1.0 - ((clamped - topY) / (botY - topY))) : 0.0;
-                    var newVol = Math.round(Math.max(0, Math.min(100, frac * 100)));
-                    win.setVolume(newVol);
-                }
-
-                onPressed: mouse => {
-                    updateFromMouseY(mouse.y);
-                }
-                onPositionChanged: mouse => {
-                    if (pressed) {
-                        updateFromMouseY(mouse.y);
-                    }
-                }
-                onReleased: mouse => {
-                    mouse.accepted = true;
-                }
-                onWheel: wheel => {
-                    var step = wheel.angleDelta.y > 0 ? 5 : -5;
-                    win.setVolume(Math.max(0, Math.min(100, win.volume + step)));
-                }
-            }
-
-            ColumnLayout {
-                anchors.fill: parent
-                anchors.topMargin: 10
-                anchors.bottomMargin: 10
-                spacing: 8
-
-                // 1. Percentage Text (Top)
-                Text {
-                    Layout.alignment: Qt.AlignHCenter
-                    text: Math.round(win.volume)
-                    font.family: "Segoe UI, Inter, monospace"
-                    font.pixelSize: 11
-                    font.bold: true
-                    color: Qt.rgba(1, 1, 1, 0.85)
-                }
-
-                // 2. Vertical Slider Track (Middle)
-                Item {
-                    id: verticalVolSliderBox
-                    Layout.alignment: Qt.AlignHCenter
-                    Layout.fillHeight: true
-                    width: 40
-
-                    Rectangle {
-                        id: trackBg
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        anchors.top: parent.top
-                        anchors.bottom: parent.bottom
-                        width: 4
-                        radius: 2
-                        color: Qt.rgba(1, 1, 1, 0.25)
-
-                        // Filled from bottom to top with accent color
-                        Rectangle {
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            anchors.bottom: parent.bottom
-                            width: 4
-                            height: parent.height * (win.volume / 100.0)
-                            radius: 2
-                            color: win.accentColor
-                        }
-
-                        // White Tactile Knob Dot (Shows current volume level clearly)
-                        Rectangle {
-                            width: 10; height: 10; radius: 5
-                            color: "#ffffff"
-                            border.color: Qt.rgba(0, 0, 0, 0.35)
-                            border.width: 1
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            y: Math.max(0, Math.min(trackBg.height - height, trackBg.height * (1.0 - win.volume / 100.0) - height / 2))
-                        }
-                    }
-                }
-
-                // 3. Mini Speaker Icon (Bottom) - Click to Mute / Unmute
-                Item {
-                    Layout.alignment: Qt.AlignHCenter
-                    width: 24; height: 24
-                    z: 10
-
-                    AppIcon {
-                        anchors.centerIn: parent
-                        source: win.volume === 0 ? "../assets/icons/audio-volume-muted-symbolic.svg" : "../assets/icons/audio-volume-high-symbolic.svg"
-                        iconSize: 15
-                        color: win.volume === 0 ? "#ff5252" : Qt.rgba(1, 1, 1, 0.70)
-                    }
-
-                    MouseArea {
-                        anchors.fill: parent
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: {
-                            if (win.volume > 0) {
-                                bottomPlayer.prevVolume = win.volume;
-                                win.setVolume(0);
-                            } else {
-                                win.setVolume(bottomPlayer.prevVolume > 0 ? bottomPlayer.prevVolume : 100);
-                            }
-                        }
-                    }
-                }
-            }
         }
 
         // Google Account / Cloud Settings Modal
@@ -7093,6 +6914,26 @@ Scope {
         running: false
         onTriggered: if (times.length < 4000) times.push(frameTime * 1000)
     }
+
+    // Windows media session (headset buttons, media keys); Linux gets these over MPRIS (nutsty-tray)
+    readonly property var mediaSessionInfo: {
+        var t = win.currentTrack;
+        if (!t) return ["", "", "", "stopped"];
+        return [t.title || t.name || "", t.artist || "", win.getTrackCoverUrl(t), win.isPlaying ? "playing" : "paused"];
+    }
+    onMediaSessionInfoChanged: {
+        if (win.isWindowsPlatform && typeof __NutstyBridge !== "undefined" && __NutstyBridge && __NutstyBridge.updateMediaSession)
+            __NutstyBridge.updateMediaSession(mediaSessionInfo[0], mediaSessionInfo[1], mediaSessionInfo[2], mediaSessionInfo[3]);
+    }
+    Connections {
+        target: (win.isWindowsPlatform && typeof __NutstyBridge !== "undefined") ? __NutstyBridge : null
+        ignoreUnknownSignals: true
+        function onMediaCommand(cmd) {
+            if (cmd === "next") win.playNext();
+            else if (cmd === "previous") win.playPrev();
+            else if ((cmd === "play" && !win.isPlaying) || (cmd === "pause" && win.isPlaying)) win.togglePlay();
+        }
+    }
     } // end win (FloatingWindow)
 
     IpcHandler {
@@ -7288,7 +7129,7 @@ Scope {
             return phase + " " + key(cur) + " -> " + key(other);
         }
         function toggleLike() { win.toggleLikeCurrentTrack(); }
-        function toggleVolumePopup() { bottomPlayer.isVolumePopupOpen = !bottomPlayer.isVolumePopupOpen; }
+        function toggleVolumePopup() { bottomPlayer.peekVolume(2500); }
         function toggleMochyPanel() {
             if (win.isNowPlayingOpen) win.isNowPlayingOpen = false;
             win.isMochySidePanelOpen = !win.isMochySidePanelOpen;

@@ -619,6 +619,26 @@ class NutstyBridge(QObject):
     taskbarLyricsToggled = Signal(bool)
     # A backend thread wrote this file (palette): compat FileView reloads it at once
     fileWritten = Signal(str)
+    # Headset / media key from the Windows media session: "play", "pause", "next", "previous"
+    mediaCommand = Signal(str)
+
+    def startMediaSession(self):
+        """Registers Nutsty with SystemMediaTransportControls (headset buttons, media keys)."""
+        if getattr(self, "_media_session", None) is not None:
+            return
+        try:
+            from win_media_session import WinMediaSession
+            self._media_session = WinMediaSession(self.mediaCommand.emit)
+        except Exception as e:
+            self._media_session = False
+            sys.stderr.write(f"media session not started: {e}\n")
+
+    @Slot(str, str, str, str)
+    def updateMediaSession(self, title: str, artist: str, art_url: str, status: str):
+        """QML reports the song and "playing" / "paused" / "stopped" for the media flyout."""
+        session = getattr(self, "_media_session", None)
+        if session:
+            session.update(title, artist, art_url, status)
 
     @Slot(bool)
     def setWallpaperWatch(self, on: bool):
@@ -2250,6 +2270,7 @@ def main():
 
     bridge = NutstyBridge()
     bridge_ref[0] = bridge
+    bridge.startMediaSession()
 
     def _open_full_window():
         target_w = main_win_ref[0]

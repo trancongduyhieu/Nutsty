@@ -35,12 +35,14 @@ Tài liệu đặc tả chuyên sâu về hệ thống đồ họa, ngôn ngữ 
 - **Cấm tiệt**: Không sử dụng màu xám đen chết (`rgba(255, 255, 255, 0.06)`, `0.08`, `#18181b`, `#27272a`) cho bất kỳ nút tương tác, pill button, selector hay popover nào.
 - **Chuẩn hóa Interactive Controls (Dynamic Chromatic Salience)**:
   - Hấp thụ màu sắc động `accentColor` từ hình nền desktop hoặc ảnh bìa bài hát (`root.accentColor` từ `nutsty_palette.json`).
-  - *Trạng thái tĩnh*: Nền `Qt.rgba(accent.r, accent.g, accent.b, 0.12)`, viền hairline 1px `Qt.rgba(accent.r, accent.g, accent.b, 0.25)`, text trắng sáng `#ffffff`, icon mang sắc thái `accent`.
-  - *Trạng thái hover*: Nền `Qt.rgba(accent.r, accent.g, accent.b, 0.22)`, viền `Qt.rgba(accent.r, accent.g, accent.b, 0.45)`.
+  - **Cấm tint accent mỏng làm nền nghỉ trên nền đen** (`Qt.rgba(accent, 0.10–0.26)`, thường kèm icon `Qt.lighter(accent)`): với accent mật ong `#deb06c` nó thành nâu đục. Không dùng gradient thay thế (trông như AI làm).
+  - *Badge / ô icon nhỏ*: nền `accentColor` đặc, glyph tối `#14100a` (`NotchToastLayer`, `YourLibraryShortcuts`, ô "Tạo danh sách mới" của `AddToPlaylistModal`).
+  - *Chip / pill / nút phụ / ô nhập*: nền `"transparent"`, hairline 1px `Qt.rgba(1, 1, 1, 0.16)`, viền accent ~0.45 chỉ khi hover hoặc focus (`NotchNoteBar`, `NotchSourceMenu`, `NotchActivityRow`).
+  - *Segmented / tab trượt*: rãnh trong suốt + hairline; con trượt đặc `accentColor`, nhãn đang chọn `#14100a` (`SpotifySegmented`, `SoundTunerView`).
+  - Tint chỉ hiện khi hover (opacity 0 lúc nghỉ), rãnh slider và thanh tiến trình không thuộc luật này.
 - **Hộp thoại Popover Menu / Dropdown List**:
   - Nền kính sẫm hữu cơ: `Qt.rgba(0.06 + accent.r * 0.08, 0.06 + accent.g * 0.08, 0.08 + accent.b * 0.12, 0.96)`, viền `Qt.rgba(accent.r, accent.g, accent.b, 0.35)`.
-  - *Mục đang chọn*: Nền `Qt.rgba(accent.r, accent.g, accent.b, 0.26)`, viền `Qt.rgba(accent.r, accent.g, accent.b, 0.45)`, text trắng kèm icon checkmark `emblem-ok-symbolic.svg` màu `accent`.
-  - *Mục hover*: Nền `Qt.rgba(accent.r, accent.g, accent.b, 0.14)`, viền `Qt.rgba(accent.r, accent.g, accent.b, 0.25)`.
+  - *Mục đang chọn*: nền trong suốt, hairline `Qt.rgba(1, 1, 1, 0.16)`, text trắng kèm checkmark `emblem-ok-symbolic.svg` màu `accent`; *hover*: viền accent ~0.45.
 - **Nút hành động nhạy cảm / Đăng xuất / Xóa (Destructive Muted Rose)**:
   - *Trạng thái tĩnh*: Nền đỏ hoa hồng `Qt.rgba(244, 63, 94, 0.12)`, viền `Qt.rgba(244, 63, 94, 0.26)`, text hồng đào `#fda4af`.
   - *Trạng thái hover*: Nền đỏ ấm `Qt.rgba(239, 68, 68, 0.24)`, viền `Qt.rgba(239, 68, 68, 0.48)`, text trắng hồng `#ffe4e6`.
