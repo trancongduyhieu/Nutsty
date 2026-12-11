@@ -247,7 +247,7 @@ jobs:
           Start-Sleep -Seconds 3
           Remove-AppxPackage -Package $pkg.PackageFullName
           if ($procs.Count -eq 0) { Write-Error "Nutsty.exe from the package was not running after 30 s"; exit 1 }
-          if ($log -and (Select-String -Path $log -Pattern "Failed to load QML|is not installed|Cannot load library|module .* not found|PermissionError|Access is denied" -Quiet)) {
+          if ($log -and (Select-String -Path $log -Pattern "Failed to load QML|is not installed|Cannot load library|module .* not found|PermissionError|Access is denied|win_package: " -Quiet)) {
             Write-Error "launcher.log reports an error inside the package"; exit 1
           }
 

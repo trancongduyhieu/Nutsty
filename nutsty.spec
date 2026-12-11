@@ -133,6 +133,7 @@ except Exception:
 # Microsoft Store (MSIX) build: backend/win_package.py (startup task, activation kind)
 hidden_imports += [
     'win_package',
+    'winrt.windows.foundation',
     'winrt.windows.applicationmodel',
     'winrt.windows.applicationmodel.activation',
 ]
