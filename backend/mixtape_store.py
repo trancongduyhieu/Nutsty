@@ -85,23 +85,35 @@ def save_draft(suffix: str, payload: Dict[str, Any]) -> Dict[str, Any]:
     return draft
 
 
+def _relay_call(suffix: str, ident: Dict[str, Any], fn):
+    """Run a relay call and retry once after re-registering if Cloudflare returns 401."""
+    res = fn(ident)
+    if isinstance(res, dict) and res.get("unauthorized"):
+        fresh = ensure_cloud_identity(suffix)
+        if fresh.get("user_id") and fresh.get("secret_key"):
+            res = fn(fresh)
+    return res
+
+
 def fetch_inbox(profile: str = "", user_email: str = "") -> Dict[str, Any]:
     suffix, ident = _caller(profile, user_email)
     meta = get_local_meta(suffix)
-    uid = ident.get("user_id") or ""
-    skey = ident.get("secret_key") or ""
     tapes = []
     new_count = 0
     lead_color = ""
     lead_art = -1
     lead_sender = ""
     relay_ok = False
-    if uid and skey:
+    if ident.get("user_id") and ident.get("secret_key"):
         try:
-            res = GLOBAL_RELAY_CLIENT.get(
-                "/api/mixtapes/inbox",
-                params={"user_id": uid, "secret_key": skey},
-                timeout=8.0,
+            res = _relay_call(
+                suffix,
+                ident,
+                lambda idn: GLOBAL_RELAY_CLIENT.get(
+                    "/api/mixtapes/inbox",
+                    params={"user_id": idn["user_id"], "secret_key": idn["secret_key"]},
+                    timeout=8.0,
+                ),
             )
             if isinstance(res, dict) and res.get("success"):
                 tapes = res.get("tapes") or []
@@ -129,20 +141,25 @@ def fetch_inbox(profile: str = "", user_email: str = "") -> Dict[str, Any]:
 
 def send_mixtape(payload: Dict[str, Any]) -> Dict[str, Any]:
     suffix, ident = _caller(payload.get("profile", ""), payload.get("user_email", ""))
-    uid = ident.get("user_id") or ""
-    skey = ident.get("secret_key") or ""
-    if not uid or not skey:
+    if not ident.get("user_id") or not ident.get("secret_key"):
         return {"success": False, "error": "Not signed in to Nutsty Social"}
-    body = {
-        "user_id": uid,
-        "secret_key": skey,
-        "recipient_ids": payload.get("recipient_ids") or [],
-        "title": payload.get("title") or "",
-        "band_color": payload.get("band_color") or "",
-        "tracks": payload.get("tracks") or [],
-    }
     try:
-        res = GLOBAL_RELAY_CLIENT.post("/api/mixtapes/send", body, timeout=12.0)
+        res = _relay_call(
+            suffix,
+            ident,
+            lambda idn: GLOBAL_RELAY_CLIENT.post(
+                "/api/mixtapes/send",
+                {
+                    "user_id": idn["user_id"],
+                    "secret_key": idn["secret_key"],
+                    "recipient_ids": payload.get("recipient_ids") or [],
+                    "title": payload.get("title") or "",
+                    "band_color": payload.get("band_color") or "",
+                    "tracks": payload.get("tracks") or [],
+                },
+                timeout=12.0,
+            ),
+        )
         if isinstance(res, dict) and res.get("success"):
             # Clear local draft after successful send
             save_draft(suffix, {"name": "", "recipients": [], "tracks": []})
@@ -153,17 +170,19 @@ def send_mixtape(payload: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def mark_opened(payload: Dict[str, Any]) -> Dict[str, Any]:
-    _, ident = _caller(payload.get("profile", ""), payload.get("user_email", ""))
-    uid = ident.get("user_id") or ""
-    skey = ident.get("secret_key") or ""
+    suffix, ident = _caller(payload.get("profile", ""), payload.get("user_email", ""))
     mix_id = str(payload.get("mixtape_id") or "").strip()
-    if not uid or not skey or not mix_id:
+    if not ident.get("user_id") or not ident.get("secret_key") or not mix_id:
         return {"success": False, "error": "Missing parameters"}
     try:
-        res = GLOBAL_RELAY_CLIENT.post(
-            "/api/mixtapes/opened",
-            {"user_id": uid, "secret_key": skey, "mixtape_id": mix_id},
-            timeout=8.0,
+        res = _relay_call(
+            suffix,
+            ident,
+            lambda idn: GLOBAL_RELAY_CLIENT.post(
+                "/api/mixtapes/opened",
+                {"user_id": idn["user_id"], "secret_key": idn["secret_key"], "mixtape_id": mix_id},
+                timeout=8.0,
+            ),
         )
         return res if isinstance(res, dict) else {"success": False}
     except Exception as e:
@@ -171,17 +190,19 @@ def mark_opened(payload: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def dismiss_slip(payload: Dict[str, Any]) -> Dict[str, Any]:
-    _, ident = _caller(payload.get("profile", ""), payload.get("user_email", ""))
-    uid = ident.get("user_id") or ""
-    skey = ident.get("secret_key") or ""
+    suffix, ident = _caller(payload.get("profile", ""), payload.get("user_email", ""))
     mix_id = str(payload.get("mixtape_id") or "").strip()
-    if not uid or not skey or not mix_id:
+    if not ident.get("user_id") or not ident.get("secret_key") or not mix_id:
         return {"success": False, "error": "Missing parameters"}
     try:
-        res = GLOBAL_RELAY_CLIENT.post(
-            "/api/mixtapes/dismiss",
-            {"user_id": uid, "secret_key": skey, "mixtape_id": mix_id},
-            timeout=8.0,
+        res = _relay_call(
+            suffix,
+            ident,
+            lambda idn: GLOBAL_RELAY_CLIENT.post(
+                "/api/mixtapes/dismiss",
+                {"user_id": idn["user_id"], "secret_key": idn["secret_key"], "mixtape_id": mix_id},
+                timeout=8.0,
+            ),
         )
         return res if isinstance(res, dict) else {"success": False}
     except Exception as e:

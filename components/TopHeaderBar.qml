@@ -717,6 +717,7 @@ Rectangle {
     property string mixtapeLeadSender: ""
     property string mixtapeArtSource: ""
     property bool mixtapeFirstRun: false
+    property bool notchMixtapePeekEnabled: true
     readonly property Item profileButton: profileBtn
     // the welcome card has just landed in the avatar
     function pulseProfile() { landAnim.restart(); }
@@ -931,7 +932,7 @@ Rectangle {
         readonly property bool hasGift: headerRoot.mixtapeNewCount > 0
         readonly property bool busy: headerRoot.islandMorph > 0.02 || headerRoot.isMoodIslandExpanded || headerRoot.searchOpen
                                      || headerRoot.upListOpen || headerRoot.isNowPlayingOpen
-        readonly property bool wanted: headerRoot.notchMode && notchFrame.centerVisible && !busy
+        readonly property bool wanted: headerRoot.notchMixtapePeekEnabled && headerRoot.notchMode && notchFrame.centerVisible && !busy
         // the pointer is over the slot or the tape; leaving only counts after a short hold, so a hand
         // resting on the tape's moving edge never flips it in and out
         readonly property bool hotRaw: slotHover.hovered || tapeHover.hovered || pullDrag.active
@@ -983,7 +984,7 @@ Rectangle {
         width: artW
         height: artH
         z: 18
-        visible: headerRoot.notchMode && notchFrame.centerVisible
+        visible: headerRoot.notchMixtapePeekEnabled && headerRoot.notchMode && notchFrame.centerVisible
 
         // the trigger: a band along the notch's lower edge, and whatever of the tape is out
         Item {
@@ -1122,12 +1123,22 @@ Rectangle {
         // asked while the notch is busy (open, searching, morphing): keep it until the notch is free
         property bool ejectPending: false
         function eject() {
+            if (!headerRoot.notchMixtapePeekEnabled) { ejectPending = false; ejecting = false; return; }
             if (wanted) { ejectPending = false; ejectDelay.restart(); }
             else ejectPending = true;
         }
         onWantedChanged: if (wanted && ejectPending) eject()
         Connections {
             target: headerRoot
+            function onNotchMixtapePeekEnabledChanged() {
+                if (!headerRoot.notchMixtapePeekEnabled) {
+                    ejectDelay.stop();
+                    ejectHold.stop();
+                    mixtapeLip.ejectPending = false;
+                    mixtapeLip.ejecting = false;
+                    mixtapeLip.pullY = 0;
+                }
+            }
             function onMixtapeFirstRunChanged() { if (headerRoot.mixtapeFirstRun) mixtapeLip.eject(); }
             function onMixtapeNewCountChanged() {
                 if (headerRoot.mixtapeNewCount > mixtapeLip.seenCount) mixtapeLip.eject();

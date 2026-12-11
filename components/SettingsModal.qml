@@ -79,6 +79,7 @@ Rectangle {
     property bool notchLyricsEnabled: false
     property bool notchFriendPeeksEnabled: true
     property bool notchBassEnabled: true
+    property bool notchMixtapePeekEnabled: true
     property string gachaMode: "sometimes"
     property var kineticOptions: ({})
     property int lyricsPreset: 2 // id from LyricsPresets.qml (1-8)
@@ -600,6 +601,7 @@ Rectangle {
     signal toggleNotchLyricsRequested(bool enabled)
     signal toggleNotchFriendPeeksRequested(bool enabled)
     signal toggleNotchBassRequested(bool enabled)
+    signal toggleNotchMixtapePeekRequested(bool enabled)
     signal selectGachaModeRequested(string mode)
     signal changeKineticOptionRequested(string key, var value)
     signal selectLyricsPresetRequested(int preset)
@@ -3943,6 +3945,68 @@ Rectangle {
                             preventStealing: false
                             cursorShape: Qt.PointingHandCursor
                             onClicked: root.toggleNotchBassRequested(!root.notchBassEnabled)
+                        }
+                    }
+                }
+
+                // Mixtape cassette peeking out under the center notch
+                Item {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: Math.max(46, mixtapeNotchCol.implicitHeight + 8)
+
+                    Column {
+                        id: mixtapeNotchCol
+                        anchors.left: parent.left
+                        anchors.right: toggleNotchMixtapePeek.left
+                        anchors.rightMargin: 16
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 2
+
+                        Text {
+                            text: I18n.tr("Cuộn băng Mixtape ở tai thỏ", "Mixtape cassette on notch")
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 13
+                            font.bold: true
+                            color: Theme.textPrimary
+                        }
+
+                        Text {
+                            text: I18n.tr("Thò cuộn băng từ mép dưới tai thỏ khi rê chuột hoặc có băng mới. Tắt để giữ tai thỏ gọn (vẫn mở được trong Hồ sơ)", "Slides a cassette out from the notch edge on hover or when a tape arrives. Turn off to keep the notch clean (still reachable from Profile)")
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 11
+                            color: Theme.textSecondary
+                            width: parent.width
+                            wrapMode: Text.WordWrap
+                        }
+                    }
+
+                    Rectangle {
+                        id: toggleNotchMixtapePeek
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 44
+                        height: 24
+                        radius: 12
+                        color: root.notchMixtapePeekEnabled ? root.accentColor : "transparent"
+                        border.width: root.notchMixtapePeekEnabled ? 0 : 1
+                        border.color: Qt.rgba(1, 1, 1, 0.22)
+                        Behavior on color { ColorAnimation { duration: 150 } }
+
+                        Rectangle {
+                            width: 18
+                            height: 18
+                            radius: 9
+                            color: "#ffffff"
+                            anchors.verticalCenter: parent.verticalCenter
+                            x: root.notchMixtapePeekEnabled ? parent.width - width - 3 : 3
+                            Behavior on x { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
+                        }
+
+                        MouseArea {
+                            anchors.fill: parent
+                            preventStealing: false
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: root.toggleNotchMixtapePeekRequested(!root.notchMixtapePeekEnabled)
                         }
                     }
                 }

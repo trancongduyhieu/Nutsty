@@ -99,14 +99,8 @@ def check_for_updates(force=False, mock=False):
             "checked_at": int(time.time())
         }
 
-    if not force:
-        cached = load_cached_update()
-        if cached:
-            cached["current_version"] = current_ver
-            cached["has_update"] = is_newer_version(cached.get("latest_version", ""), current_ver)
-            return cached
-
-    repos = ["trancongduyhieu/FrostifyLocal", "trancongduyhieu/Nutsty"]
+    # Always query GitHub fresh on startup so newly published releases appear immediately
+    repos = ["trancongduyhieu/Nutsty", "trancongduyhieu/FrostifyLocal"]
     release_data = None
     all_releases = []
     last_err = ""
@@ -125,11 +119,17 @@ def check_for_updates(force=False, mock=False):
                 if resp.status == 200:
                     releases = json.loads(resp.read().decode("utf-8"))
                     if isinstance(releases, list) and len(releases) > 0:
-                        # Find first non-prerelease or the latest release
-                        non_pre = [r for r in releases if not r.get("prerelease", False)]
+                        # Find first non-prerelease semver release (skip asset-only tags like mixtape-assets-v1)
+                        non_pre = [
+                            r for r in releases
+                            if not r.get("prerelease", False)
+                            and not r.get("draft", False)
+                            and re.match(r"^[vV]?\d+\.\d+", str(r.get("tag_name") or ""))
+                        ]
                         all_releases = non_pre
-                        release_data = non_pre[0] if non_pre else releases[0]
-                        break
+                        release_data = non_pre[0] if non_pre else None
+                        if release_data:
+                            break
         except Exception as e:
             last_err = str(e)
             continue
@@ -148,29 +148,32 @@ def check_for_updates(force=False, mock=False):
                     if resp.status == 200:
                         root = ET.fromstring(resp.read())
                         ns = {'atom': 'http://www.w3.org/2005/Atom'}
-                        entry = root.find('atom:entry', ns)
-                        if entry is not None:
+                        for entry in root.findall('atom:entry', ns):
+                            link_elem = entry.find('atom:link', ns)
+                            atom_html = link_elem.attrib.get('href') if link_elem is not None else ""
+                            tag_m = re.search(r"/releases/tag/([^/?#]+)", atom_html or "")
                             title_elem = entry.find('atom:title', ns)
-                            if title_elem is not None and title_elem.text:
-                                tag = title_elem.text.strip()
-                                link_elem = entry.find('atom:link', ns)
-                                atom_html = link_elem.attrib.get('href') if link_elem is not None else f"https://github.com/{repo}/releases/tag/{tag}"
-                                content_elem = entry.find('atom:content', ns)
-                                atom_body = ""
-                                if content_elem is not None and content_elem.text:
-                                    atom_body = re.sub(r'<[^>]+>', '', content_elem.text).strip()
-                                
-                                assets = []
-                                asset_name = "Nutsty_Windows_Portable.zip" if getattr(pc, "IS_WINDOWS", False) else "Nutsty_Linux.tar.gz"
-                                assets.append({"name": asset_name, "browser_download_url": f"https://github.com/{repo}/releases/download/{tag}/{asset_name}"})
-                                release_data = {
-                                    "tag_name": tag,
-                                    "name": tag,
-                                    "body": atom_body,
-                                    "html_url": atom_html,
-                                    "assets": assets
-                                }
-                                break
+                            tag = (tag_m.group(1) if tag_m else (title_elem.text.strip() if title_elem is not None and title_elem.text else "")).strip()
+                            if not re.match(r"^[vV]\d+\.\d+", tag):
+                                continue
+                            content_elem = entry.find('atom:content', ns)
+                            atom_body = ""
+                            if content_elem is not None and content_elem.text:
+                                atom_body = re.sub(r'<[^>]+>', '', content_elem.text).strip()
+
+                            assets = []
+                            asset_name = "Nutsty_Windows_Portable.zip" if getattr(pc, "IS_WINDOWS", False) else "Nutsty_Linux.tar.gz"
+                            assets.append({"name": asset_name, "browser_download_url": f"https://github.com/{repo}/releases/download/{tag}/{asset_name}"})
+                            release_data = {
+                                "tag_name": tag,
+                                "name": (title_elem.text.strip() if title_elem is not None and title_elem.text else tag),
+                                "body": atom_body,
+                                "html_url": atom_html or f"https://github.com/{repo}/releases/tag/{tag}",
+                                "assets": assets
+                            }
+                            break
+                        if release_data:
+                            break
             except Exception as e:
                 last_err = str(e)
                 continue

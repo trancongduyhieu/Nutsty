@@ -443,7 +443,7 @@ class CloudRelayClient:
     def is_external(self):
         return self.relay_url.startswith("http://") or self.relay_url.startswith("https://")
 
-    def _http_request(self, method, endpoint, data=None, params=None):
+    def _http_request(self, method, endpoint, data=None, params=None, timeout=5.0):
         global _CLOUD_FAIL_COUNT, _CLOUD_COOLDOWN_UNTIL
         if not self.is_external():
             return None
@@ -451,9 +451,8 @@ class CloudRelayClient:
         if now < _CLOUD_COOLDOWN_UNTIL:
             return None
 
-        url = self.relay_url.rstrip("/") + endpoint
-        if params:
-            url += "?" + urllib.parse.urlencode(params)
+        base_url = self.relay_url.rstrip("/") + endpoint
+        url = base_url + ("?" + urllib.parse.urlencode(params) if params else "")
 
         # Priority 1: Use persistent requests Session with HTTP Keep-Alive (avoids repeated TLS handshakes)
         try:
@@ -466,7 +465,7 @@ class CloudRelayClient:
                 })
             sess = self._http_session
             try:
-                r = sess.request(method, url, json=data, params=params, timeout=5.0)
+                r = sess.request(method, base_url, json=data, params=params, timeout=timeout)
                 if r.status_code == 401:
                     uid = (data or {}).get("user_id") or (params or {}).get("user_id") or (data or {}).get("from_user_id")
                     if uid:
@@ -481,7 +480,7 @@ class CloudRelayClient:
                     try:
                         import urllib3
                         urllib3.disable_warnings()
-                        r = sess.request(method, url, json=data, params=params, timeout=5.0, verify=False)
+                        r = sess.request(method, base_url, json=data, params=params, timeout=timeout, verify=False)
                         if r.status_code == 401:
                             uid = (data or {}).get("user_id") or (params or {}).get("user_id") or (data or {}).get("from_user_id")
                             if uid:
@@ -519,7 +518,7 @@ class CloudRelayClient:
             _log_cloud_error(err_msg)
 
         try:
-            with urllib.request.urlopen(req, data=body, timeout=5.0, context=ctx) as resp:
+            with urllib.request.urlopen(req, data=body, timeout=timeout, context=ctx) as resp:
                 _CLOUD_FAIL_COUNT = 0
                 _CLOUD_COOLDOWN_UNTIL = 0
                 return json.loads(resp.read().decode("utf-8"))
@@ -529,6 +528,11 @@ class CloudRelayClient:
                 if uid:
                     invalidate_cloud_identity_by_user_id(uid)
                 return {"success": False, "error": "Unauthorized", "unauthorized": True}
+            if he.code < 500:
+                try:
+                    return json.loads(he.read().decode("utf-8"))
+                except Exception:
+                    pass
             _record_cloud_failure(f"HTTP {he.code}: {he}")
             return None
         except Exception as e:
@@ -538,7 +542,7 @@ class CloudRelayClient:
                     req_retry = urllib.request.Request(url, method=method)
                     req_retry.add_header("Content-Type", "application/json")
                     req_retry.add_header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) NutstyClient/1.0")
-                    with urllib.request.urlopen(req_retry, data=body, timeout=5.0, context=unverified_ctx) as resp:
+                    with urllib.request.urlopen(req_retry, data=body, timeout=timeout, context=unverified_ctx) as resp:
                         _CLOUD_FAIL_COUNT = 0
                         _CLOUD_COOLDOWN_UNTIL = 0
                         return json.loads(resp.read().decode("utf-8"))
@@ -548,6 +552,11 @@ class CloudRelayClient:
                         if uid:
                             invalidate_cloud_identity_by_user_id(uid)
                         return {"success": False, "error": "Unauthorized", "unauthorized": True}
+                    if he2.code < 500:
+                        try:
+                            return json.loads(he2.read().decode("utf-8"))
+                        except Exception:
+                            pass
                     _record_cloud_failure(f"HTTP {he2.code}: {he2}")
                     return None
                 except Exception as e2:
@@ -560,6 +569,12 @@ class CloudRelayClient:
                 return {"success": False, "error": "Unauthorized", "unauthorized": True}
             _record_cloud_failure(str(e))
             return None
+
+    def get(self, endpoint, params=None, timeout=5.0):
+        return self._http_request("GET", endpoint, params=params, timeout=timeout)
+
+    def post(self, endpoint, data=None, params=None, timeout=5.0):
+        return self._http_request("POST", endpoint, data=data, params=params, timeout=timeout)
 
     def register(self, username, avatar_url="", client_secret=None, user_id=None, preferred_discriminator=None):
         if self.is_external():

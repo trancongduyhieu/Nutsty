@@ -309,6 +309,8 @@ Scope {
     property bool bassPulseEnabled: true
     // the center notch breathing with the bass (Settings); reads the same measured "hit" channel
     property bool notchBassEnabled: true
+    // the Mixtape cassette peeking out from the center notch edge (Settings)
+    property bool notchMixtapePeekEnabled: true
     // the song gacha: "off", "sometimes" (the notch offers a roll after a quiet while), or "always"
     // (also resting the pointer on the center notch brings the lever)
     property string gachaMode: "sometimes"
@@ -3459,6 +3461,7 @@ Scope {
                 mixtapeArtSource: win.mixtapeArtBase !== "" && win.mixtapeLeadArt >= 0
                     ? win.mixtapeArtBase + "render/cassette_" + win.mixtapeLeadArt + win.mixtapeArtExt : ""
                 mixtapeFirstRun: !win.mixtapeFirstRunSeen
+                notchMixtapePeekEnabled: win.notchMixtapePeekEnabled
                 onMixtapeRequested: win.openMixtapeShelf()
                 onMixtapeFirstRunDismissed: win.dismissMixtapeFirstRun()
                 onHomeClicked: {
@@ -4482,6 +4485,7 @@ Scope {
             notchLyricsEnabled: win.notchLyricsEnabled
             notchFriendPeeksEnabled: win.notchFriendPeeksEnabled
             notchBassEnabled: win.notchBassEnabled
+            notchMixtapePeekEnabled: win.notchMixtapePeekEnabled
             gachaMode: win.gachaMode
             kineticOptions: win.kineticOptions
             animatedCoverEnabled: win.animatedCoverEnabled
@@ -4651,6 +4655,10 @@ Scope {
             }
             onToggleNotchBassRequested: enabled => {
                 win.notchBassEnabled = enabled;
+                win.saveSettings();
+            }
+            onToggleNotchMixtapePeekRequested: enabled => {
+                win.notchMixtapePeekEnabled = enabled;
                 win.saveSettings();
             }
             onSelectGachaModeRequested: mode => {
@@ -5459,6 +5467,7 @@ Scope {
             if (obj.lyricsRomanizationEnabled !== undefined) win.lyricsRomanizationEnabled = !!obj.lyricsRomanizationEnabled;
             if (obj.notchLyricsEnabled !== undefined) win.notchLyricsEnabled = !!obj.notchLyricsEnabled;
             if (obj.notchBassEnabled !== undefined) win.notchBassEnabled = !!obj.notchBassEnabled;
+            if (obj.notchMixtapePeekEnabled !== undefined) win.notchMixtapePeekEnabled = !!obj.notchMixtapePeekEnabled;
             if (["off", "sometimes", "always"].indexOf(obj.gachaMode) >= 0) win.gachaMode = obj.gachaMode;
             if (obj.notchFriendPeeksEnabled !== undefined) win.notchFriendPeeksEnabled = !!obj.notchFriendPeeksEnabled;
             if (obj.kineticOptions && typeof obj.kineticOptions === "object")
@@ -5586,6 +5595,7 @@ Scope {
             notchLyricsEnabled: win.notchLyricsEnabled,
             notchFriendPeeksEnabled: win.notchFriendPeeksEnabled,
             notchBassEnabled: win.notchBassEnabled,
+            notchMixtapePeekEnabled: win.notchMixtapePeekEnabled,
             gachaMode: win.gachaMode,
             kineticOptions: win.kineticOptions,
             animatedCoverEnabled: win.animatedCoverEnabled,
