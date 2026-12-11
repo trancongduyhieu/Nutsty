@@ -19,6 +19,7 @@ NS = {
     "f": "http://schemas.microsoft.com/appx/manifest/foundation/windows10",
     "uap": "http://schemas.microsoft.com/appx/manifest/uap/windows10",
     "desktop": "http://schemas.microsoft.com/appx/manifest/desktop/windows10",
+    "uap6": "http://schemas.microsoft.com/appx/manifest/uap/windows10/6",
 }
 
 
@@ -65,6 +66,11 @@ def test_layout():
     assert app.get("Executable") == "Nutsty.exe"
     task = app.find("f:Extensions/desktop:Extension/desktop:StartupTask", NS)
     assert task.get("TaskId") == win_package.STARTUP_TASK_ID, "manifest and win_package name the same task"
+    # a packaged process ignores PATH: Qt plugins find Qt6*.dll only through these folders
+    dirs = [e.get("FolderPath") for e in root.findall(
+        "f:Extensions/uap6:Extension/uap6:LoaderSearchPathOverride/uap6:LoaderSearchPathEntry", NS)]
+    assert "_internal\\PySide6" in dirs, dirs
+    assert len(dirs) <= 5 and all(d and d[0] not in "\\/" and d[-1] not in "\\/" for d in dirs), dirs
     assert "{" not in open(os.path.join(out, "layout", "AppxManifest.xml"), encoding="utf-8").read()
 
     visual = app.find("uap:VisualElements", NS)
