@@ -122,6 +122,7 @@ jobs:
           python scripts/test_update_delta.py
           python scripts/test_updater_windows.py
           python scripts/test_win_shortcuts.py
+          python scripts/test_msix_package.py
 
       - name: Download Standalone Windows Binaries (yt-dlp and mpv)
         shell: pwsh
@@ -189,6 +190,77 @@ jobs:
           path: Nutsty_Windows_Portable.zip
           retention-days: 14
 
+      # Microsoft Store package from the same build. Identity comes from repository variables
+      # (Settings > Secrets and variables > Actions > Variables), copied from Partner Center >
+      # Product identity; without them it is a test identity the Store will not accept.
+      - name: Build MSIX for the Microsoft Store
+        shell: pwsh
+        env:
+          MSIX_IDENTITY_NAME: ${{ vars.MSIX_IDENTITY_NAME || 'Nutsty.Test' }}
+          MSIX_PUBLISHER: ${{ vars.MSIX_PUBLISHER || 'CN=Nutsty Test' }}
+          MSIX_PUBLISHER_DISPLAY_NAME: ${{ vars.MSIX_PUBLISHER_DISPLAY_NAME || 'Nutsty' }}
+        run: |
+          if (-not "${{ vars.MSIX_PUBLISHER }}") { Write-Host "::warning::MSIX_* variables not set: the .msix has a test identity and cannot be uploaded to the Store" }
+          python scripts/build_msix.py --dist dist\Nutsty --out dist_msix `
+            --identity-name $env:MSIX_IDENTITY_NAME --publisher $env:MSIX_PUBLISHER `
+            --publisher-display-name $env:MSIX_PUBLISHER_DISPLAY_NAME
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      # The Store signs what it receives, so the Store package stays unsigned. This copy is signed
+      # with a throwaway self-signed certificate (subject = Publisher) only to install it for testing.
+      - name: Sign a test copy of the MSIX
+        shell: pwsh
+        env:
+          MSIX_PUBLISHER: ${{ vars.MSIX_PUBLISHER || 'CN=Nutsty Test' }}
+        run: |
+          Copy-Item dist_msix\Nutsty_Windows_Store.msix dist_msix\Nutsty_Windows_Test.msix
+          $cert = New-SelfSignedCertificate -Type Custom -Subject $env:MSIX_PUBLISHER -KeyUsage DigitalSignature `
+            -FriendlyName "Nutsty MSIX test" -CertStoreLocation "Cert:\CurrentUser\My" -NotAfter (Get-Date).AddYears(1) `
+            -TextExtension @("2.5.29.37={text}1.3.6.1.5.5.7.3.3", "2.5.29.19={text}")
+          Export-Certificate -Cert $cert -FilePath dist_msix\Nutsty_Windows_Test.cer | Out-Null
+          $signtool = python -c "import sys; sys.path.insert(0, 'scripts'); import build_msix; print(build_msix.find_sdk_tool('signtool.exe'))"
+          & $signtool sign /fd SHA256 /sha1 $cert.Thumbprint /s My dist_msix\Nutsty_Windows_Test.msix
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Remove-Item "Cert:\CurrentUser\My\$($cert.Thumbprint)"
+
+      # Not yet known to work on the hosted runner (Windows Server): a failure here is a warning
+      - name: Install and start the MSIX
+        continue-on-error: true
+        shell: pwsh
+        env:
+          MSIX_IDENTITY_NAME: ${{ vars.MSIX_IDENTITY_NAME || 'Nutsty.Test' }}
+        run: |
+          Import-Certificate -FilePath dist_msix\Nutsty_Windows_Test.cer -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
+          Add-AppxPackage -Path dist_msix\Nutsty_Windows_Test.msix
+          $pkg = Get-AppxPackage -Name $env:MSIX_IDENTITY_NAME
+          if (-not $pkg) { Write-Error "package not installed"; exit 1 }
+          Write-Host "Installed $($pkg.PackageFullName) at $($pkg.InstallLocation)"
+          Start-Process "shell:AppsFolder\$($pkg.PackageFamilyName)!Nutsty"
+          Start-Sleep -Seconds 30
+          $procs = @(Get-Process -Name Nutsty -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "*WindowsApps*" })
+          # %TEMP% may be redirected into the package: look in both places
+          $logs = @("$env:TEMP\nutsty\launcher.log") + @(Get-ChildItem -Path "$env:LOCALAPPDATA\Packages\$($pkg.PackageFamilyName)" -Recurse -Filter launcher.log -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+          $log = $logs | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if ($log) { Write-Host "== $log"; Get-Content $log -Tail 80 } else { Write-Host "no launcher.log" }
+          $procs | Stop-Process -Force -ErrorAction SilentlyContinue
+          Get-Process -Name mpv -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "*WindowsApps*" } | Stop-Process -Force -ErrorAction SilentlyContinue
+          Start-Sleep -Seconds 3
+          Remove-AppxPackage -Package $pkg.PackageFullName
+          if ($procs.Count -eq 0) { Write-Error "Nutsty.exe from the package was not running after 30 s"; exit 1 }
+          if ($log -and (Select-String -Path $log -Pattern "Failed to load QML|is not installed|Cannot load library|module .* not found|PermissionError|Access is denied" -Quiet)) {
+            Write-Error "launcher.log reports an error inside the package"; exit 1
+          }
+
+      - name: Upload MSIX Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Nutsty_Windows_MSIX
+          path: |
+            dist_msix/Nutsty_Windows_Store.msix
+            dist_msix/Nutsty_Windows_Test.msix
+            dist_msix/Nutsty_Windows_Test.cer
+          retention-days: 14
+
   release:
     if: startsWith(github.ref, 'refs/tags/')
     needs: [build-linux, build-appimage, build-windows]
@@ -238,5 +310,12 @@ jobs:
         run: |
           gh release upload "$GITHUB_REF_NAME" artifacts/Nutsty_Linux.tar.gz \
             artifacts/Nutsty-x86_64.AppImage artifacts/Nutsty-x86_64.AppImage.zsync --clobber
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # The unsigned Store package, for uploading to Partner Center. The in-app updater takes only
+      # the .zip (updater.pick_asset), so this does not change how the portable build updates.
+      - name: Add the Microsoft Store package
+        run: gh release upload "$GITHUB_REF_NAME" artifacts/Nutsty_Windows_Store.msix --clobber
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -66,10 +66,20 @@ def needs_check(exe_path, config_dir):
         return True
 
 
+def running_packaged():
+    """The Microsoft Store (MSIX) build: Windows makes its Start entry, and the exe path under
+    WindowsApps changes with every version, so a .lnk to it would break on the next update."""
+    try:
+        import platform_compat as pc
+        return bool(pc.IS_MSIX)
+    except Exception:
+        return False
+
+
 def heal_shortcuts(exe_path, config_dir, run=subprocess.run):
     """Returns the "fixed <path>" lines PowerShell printed, or None when nothing ran."""
     exe_path = os.path.abspath(exe_path)
-    if inside_source_checkout(exe_path) or not needs_check(exe_path, config_dir):
+    if running_packaged() or inside_source_checkout(exe_path) or not needs_check(exe_path, config_dir):
         return None
     env = dict(os.environ, NUTSTY_SHORTCUT_EXE=exe_path)
     res = run(

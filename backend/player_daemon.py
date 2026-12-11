@@ -599,7 +599,7 @@ def find_local_downloaded_file(vid="", title="", artist=""):
 
     # 2. Check library.json
     app_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    lib_json = os.path.join(app_dir, "library.json")
+    lib_json = os.environ.get("NUTSTY_LIBRARY_JSON") or os.path.join(app_dir, "library.json")
     if os.path.exists(lib_json):
         try:
             with open(lib_json, "r", encoding="utf-8") as f:
@@ -724,7 +724,7 @@ def update_current_track_metadata(file_path, title="", artist="", art_url=""):
     try:
         if not title:
             app_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-            lib_json = os.path.join(app_dir, "library.json")
+            lib_json = os.environ.get("NUTSTY_LIBRARY_JSON") or os.path.join(app_dir, "library.json")
             if os.path.exists(lib_json):
                 with open(lib_json, "r", encoding="utf-8") as f:
                     tracks = json.load(f)

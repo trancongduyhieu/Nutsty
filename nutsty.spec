@@ -130,6 +130,13 @@ try:
 except Exception:
     pass
 
+# Microsoft Store (MSIX) build: backend/win_package.py (startup task, activation kind)
+hidden_imports += [
+    'win_package',
+    'winrt.windows.applicationmodel',
+    'winrt.windows.applicationmodel.activation',
+]
+
 try:
     import certifi
     certifi_dir = os.path.dirname(certifi.__file__)

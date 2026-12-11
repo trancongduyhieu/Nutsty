@@ -72,12 +72,20 @@ def save_cached_update(data):
     except Exception as e:
         sys.stderr.write(f"save_cached_update error: {e}\n")
 
+STORE_MANAGED_ERROR = "Bản Microsoft Store được Store tự cập nhật."
+
+
 def check_for_updates(force=False, mock=False):
     """
     Check GitHub Releases API for Nutsty updates.
     Returns dictionary with update status, versions, changelog, and download link.
     """
     current_ver = getattr(pc, "APP_VERSION", "1.0.0")
+
+    if getattr(pc, "IS_MSIX", False):
+        # Microsoft Store build: the Store updates it; replacing files in WindowsApps is not possible
+        return {"has_update": False, "store_managed": True, "current_version": current_ver,
+                "latest_version": current_ver, "checked_at": int(time.time())}
 
     if mock:
         return {
@@ -484,6 +492,8 @@ class DirectUpdateManager:
 
     def start_plan(self, download_url=None, target_version=None):
         """Work out how much would be downloaded (changed files only) without downloading yet."""
+        if getattr(pc, "IS_MSIX", False):
+            return {"success": False, "store_managed": True, "error": STORE_MANAGED_ERROR}
         with self._lock:
             if self.active:
                 return {"success": False, "error": "Đang có tiến trình cập nhật đang chạy."}
@@ -574,6 +584,8 @@ class DirectUpdateManager:
             self._plan = (url, entries, todo, stage)
 
     def start_download_update(self, download_url=None, target_version=None):
+        if getattr(pc, "IS_MSIX", False):
+            return {"success": False, "store_managed": True, "error": STORE_MANAGED_ERROR}
         with self._lock:
             if self.active:
                 return {"success": False, "error": "Đang có tiến trình cập nhật đang chạy."}
@@ -823,6 +835,8 @@ sleep 1
         return {"success": True, "message": "Đang khởi động lại ứng dụng..."}
 
     def apply_update_and_restart(self, target_dir=None):
+        if getattr(pc, "IS_MSIX", False):
+            return {"success": False, "store_managed": True, "error": STORE_MANAGED_ERROR}
         with self._lock:
             staged = self.staged_dir
         if not pc.IS_WINDOWS and not staged and is_git_checkout(source_app_dir()):

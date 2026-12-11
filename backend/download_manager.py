@@ -848,7 +848,8 @@ class DownloadManager:
 
         # 1. Instant single-track add into library.json (<2ms via Rust binary)
         if audio_path and os.path.exists(audio_path):
-            if os.path.exists(rust_bin) and (sys.platform == "win32" or os.access(rust_bin, os.X_OK)):
+            # nutsty-library writes <NUTSTY_APP_DIR>/library.json: not when library.json was moved (MSIX)
+            if not os.environ.get("NUTSTY_LIBRARY_JSON") and os.path.exists(rust_bin) and (sys.platform == "win32" or os.access(rust_bin, os.X_OK)):
                 try:
                     subprocess.run([
                         rust_bin, "add", audio_path, title or "", artist or "", video_id or "", image or ""
@@ -868,7 +869,7 @@ class DownloadManager:
 
         # 2. Asynchronous full scan in background thread if single track add was not possible
         def do_rescan():
-            if os.path.exists(rust_bin) and (sys.platform == "win32" or os.access(rust_bin, os.X_OK)):
+            if not os.environ.get("NUTSTY_LIBRARY_JSON") and os.path.exists(rust_bin) and (sys.platform == "win32" or os.access(rust_bin, os.X_OK)):
                 try:
                     subprocess.run([rust_bin, "scan"], timeout=5, **pc.get_daemon_popen_kwargs())
                     return

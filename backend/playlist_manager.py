@@ -496,7 +496,7 @@ MAX_BACKUP_BYTES = 50 * 1024 * 1024
 CUSTOM_ID_PREFIX = "custom_pl_"
 DOWNLOADS_PLAYLIST_ID = CUSTOM_ID_PREFIX + "backup_downloads"
 _LEGACY_DOWNLOADS_IDS = ("nutsty_backup_downloads",)
-LIBRARY_JSON = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "library.json")
+LIBRARY_JSON = (os.environ.get("NUTSTY_LIBRARY_JSON") or os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "library.json"))
 _DOWNLOAD_FIELDS = ("title", "artist", "album", "duration", "duration_ms", "image", "videoId", "path", "filename")
 
 

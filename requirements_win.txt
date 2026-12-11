@@ -14,3 +14,6 @@ pillow==13.0.0
 pypinyin>=0.50.0
 pykakasi>=2.3.0
 tidalapi==0.8.11
+# Microsoft Store (MSIX) build: launch at login through its startup task (backend/win_package.py)
+winrt-Windows.ApplicationModel==3.2.1
+winrt-Windows.ApplicationModel.Activation==3.2.1

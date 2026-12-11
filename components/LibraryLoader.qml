@@ -5,7 +5,9 @@ import Quickshell.Io
 Item {
     id: root
 
-    property string libraryPath: (typeof win !== "undefined" && win.appDir)
+    // NUTSTY_LIBRARY_JSON: set by platform_compat in the MSIX build, whose install folder is read-only
+    property string libraryPath: Quickshell.env("NUTSTY_LIBRARY_JSON") ? Quickshell.env("NUTSTY_LIBRARY_JSON")
+        : (typeof win !== "undefined" && win.appDir)
         ? (win.appDir + "/library.json")
         : ((Quickshell.env("NUTSTY_APP_DIR") || (Quickshell.env("HOME") + "/Applications/FrostifyLocal")) + "/library.json")
 

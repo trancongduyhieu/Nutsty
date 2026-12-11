@@ -15,7 +15,7 @@ HOME =os.path.expanduser("~")
 SIMP_DIR = os.path.join(HOME, "Music", "SimpMusic", "Tracks")
 LOCAL_DIR = os.path.join(HOME, "Music", "Nutsty", "Tracks") if os.path.exists(os.path.join(HOME, "Music", "Nutsty", "Tracks")) else SIMP_DIR
 DOWNLOADS_DIR = os.path.join(HOME, "Music", "Downloads_Phone")
-OUT_JSON = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "library.json")
+OUT_JSON = (os.environ.get("NUTSTY_LIBRARY_JSON") or os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "library.json"))
 
 def get_duration(file_path):
     try:
@@ -100,7 +100,7 @@ def extract_embedded_cover(file_path):
 
 def heal_covers():
     """Re-make cover thumbnails that went missing from the cache (paths in library.json stay valid)."""
-    lib_json = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "library.json")
+    lib_json = (os.environ.get("NUTSTY_LIBRARY_JSON") or os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "library.json"))
     try:
         with open(lib_json, "r", encoding="utf-8") as f:
             tracks = json.load(f)

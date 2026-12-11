@@ -386,9 +386,14 @@ def _write_palette(result: dict):
         legacy_out = Path.home() / ".config" / "noctalia" / "frostify_palette.json"
         legacy_out.write_text(json.dumps(result, indent=2), encoding="utf-8")
 
-    local_out = Path(__file__).resolve().parent.parent / "assets" / "nutsty_palette.json"
-    local_out.parent.mkdir(parents=True, exist_ok=True)
-    local_out.write_text(json.dumps(result, indent=2), encoding="utf-8")
+    # The copy beside the app (read by the first frame of shell.qml); the MSIX install folder is read-only
+    if not pc.IS_MSIX:
+        try:
+            local_out = Path(__file__).resolve().parent.parent / "assets" / "nutsty_palette.json"
+            local_out.parent.mkdir(parents=True, exist_ok=True)
+            local_out.write_text(json.dumps(result, indent=2), encoding="utf-8")
+        except OSError:
+            pass
 
     print(f"Successfully generated palette at {out_file}")
     print(json.dumps(result, indent=2))

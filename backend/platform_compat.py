@@ -39,6 +39,34 @@ def configure_windows_utf8():
 
 configure_windows_utf8()
 
+
+def _detect_msix_package() -> str:
+    """Full name of the MSIX package this process runs in (the Microsoft Store build), or ''.
+
+    Packaged, the install folder (C:\\Program Files\\WindowsApps\\...) is read-only, AppData and
+    HKCU writes are redirected into the package, and the Store owns updates."""
+    if not IS_WINDOWS:
+        return ""
+    try:
+        import ctypes
+        from ctypes import wintypes
+        fn = ctypes.windll.kernel32.GetCurrentPackageFullName
+        fn.argtypes = [ctypes.POINTER(wintypes.UINT), wintypes.LPWSTR]
+        fn.restype = wintypes.LONG
+        length = wintypes.UINT(0)
+        if fn(ctypes.byref(length), None) != 122:  # ERROR_INSUFFICIENT_BUFFER; 15700 = no package
+            return ""
+        buf = ctypes.create_unicode_buffer(length.value)
+        if fn(ctypes.byref(length), buf) != 0:
+            return ""
+        return buf.value
+    except Exception:
+        return ""
+
+
+MSIX_PACKAGE_FULL_NAME = os.getenv("NUTSTY_FAKE_MSIX_PACKAGE") or _detect_msix_package()
+IS_MSIX = bool(MSIX_PACKAGE_FULL_NAME)
+
 _CONFIG_MIGRATED = False
 
 def get_config_dir() -> str:
@@ -74,6 +102,17 @@ def get_config_dir() -> str:
 def get_config_path() -> Path:
     """Return SSOT configuration directory as a pathlib.Path."""
     return Path(get_config_dir())
+
+
+def get_library_json_path() -> str:
+    """library.json: next to the app (APP_ROOT) as before, except in the MSIX build, whose install
+    folder is read-only; there it lives in the config dir. NUTSTY_LIBRARY_JSON carries the choice to
+    library.py, playlist_manager.py, player_daemon.py and LibraryLoader.qml."""
+    return os.getenv("NUTSTY_LIBRARY_JSON") or os.path.join(APP_ROOT, "library.json")
+
+
+if IS_MSIX and not os.getenv("NUTSTY_LIBRARY_JSON"):
+    os.environ["NUTSTY_LIBRARY_JSON"] = os.path.join(get_config_dir(), "nutsty_library.json")
 
 def get_profile_suffix(profile: str = None, user_email: str = None) -> str:
     """Resolve profile suffix (_user1, _user2, _friend, or '') from profile or email."""

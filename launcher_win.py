@@ -291,6 +291,10 @@ def _parse_launch_flags(argv):
 
 
 START_HIDDEN, sys.argv = _parse_launch_flags(sys.argv)
+if not START_HIDDEN and pc.IS_MSIX:
+    # The Store build's startup task cannot pass --background; it is told apart by activation kind
+    from win_package import launched_by_startup_task
+    START_HIDDEN = launched_by_startup_task()
 
 
 def _early_activate_existing_instance(start_hidden: bool):
@@ -2031,11 +2035,18 @@ def _read_run_value(reg=None):
 
 
 def _get_launch_at_login(reg=None) -> bool:
+    if reg is None and pc.IS_MSIX:
+        # HKCU writes stay inside an MSIX package, so the Store build uses its startup task
+        from win_package import is_startup_task_enabled
+        return is_startup_task_enabled()
     return bool(_read_run_value(reg))
 
 
 def _set_launch_at_login(enabled: bool, reg=None) -> bool:
     """Adds or removes the HKCU Run entry. True when the registry now matches `enabled`."""
+    if reg is None and pc.IS_MSIX:
+        from win_package import set_startup_task_enabled
+        return set_startup_task_enabled(enabled)
     reg = _winreg_module(reg)
     if reg is None:
         return False
@@ -2070,6 +2081,8 @@ def _apply_autostart_default(config_dir: str, reg=None):
             except OSError:
                 pass
         return
+    if reg is None and pc.IS_MSIX:
+        return  # the startup task names the packaged exe itself; nothing to follow
     current = _read_run_value(reg)
     if current and current != _autostart_command():
         _set_launch_at_login(True, reg)
