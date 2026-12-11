@@ -537,10 +537,14 @@ function playOnlineTrack(win, trk, startRadio, radioProc, prewarmTimer, pollTime
         }
     }
 
-    if ((startRadio || (!win.playingPlaylistId && (!win.currentTracks || win.currentTracks.length <= 1))) && rVid && radioProc) {
+    if (radioProc) {
         radioProc.running = false;
-        radioProc.command = ["python3", "-u", win.appDir + "/backend/ytmusic_helper.py", "radio", rVid];
-        radioProc.running = true;
+        radioProc.targetVid = "";
+        if ((startRadio || (!win.playingPlaylistId && (!win.currentTracks || win.currentTracks.length <= 1))) && rVid) {
+            radioProc.targetVid = rVid;
+            radioProc.command = ["python3", "-u", win.appDir + "/backend/ytmusic_helper.py", "radio", rVid];
+            radioProc.running = true;
+        }
     }
     if (pollTimer) pollTimer.restart();
 }
@@ -1166,6 +1170,16 @@ function pruneUpNext(win) {
     return kept ? "kept" : true;
 }
 
+// Re-sync the playing queue to a new collection order (e.g. user changed library sort or reordered a playlist)
+// while preserving any songs the user explicitly dropped into Up Next.
+function syncQueueOrder(win, orderedTracks) {
+    if (!orderedTracks || orderedTracks.length === 0) return false;
+    win.currentTracks = orderedTracks.slice();
+    win.shuffleNextPick = null;
+    pruneUpNext(win);
+    return true;
+}
+
 // The first up-next song still in the queue, as an index into `currentTracks`
 function upNextHeadIndex(win) {
     var list = win.upNext || [];
@@ -1225,15 +1239,17 @@ function batchDeleteTracks(win, paths) {
     if (!paths || paths.length === 0) return;
     var pathSet = {};
     for (var i = 0; i < paths.length; i++) {
-        pathSet[paths[i]] = true;
+        if (paths[i]) pathSet[paths[i]] = true;
     }
 
+    var beforeAll = win.allTracks ? win.allTracks.length : 0;
     var currentDeleted = win.currentTrack && pathSet[win.currentTrack.path];
 
     forgetUpNext(win, t => !!pathSet[t.path]);
     win.currentTracks = win.currentTracks.filter(t => !pathSet[t.path]);
     win.allTracks = win.allTracks.filter(t => !pathSet[t.path]);
     win.browsingTracks = win.browsingTracks.filter(t => !pathSet[t.path]);
+    var removedCount = Math.max(0, beforeAll - win.allTracks.length);
 
     if (currentDeleted) {
         if (win.isPlaying && win.currentTracks.length > 0) {
@@ -1250,12 +1266,28 @@ function batchDeleteTracks(win, paths) {
         win.appDir + "/bin/nutsty-library", "batch_delete",
         JSON.stringify(paths)
     ]);
+
+    if (removedCount > 0 && typeof win.showToast === "function") {
+        win.showToast(
+            I18n.tr("Đã xóa " + removedCount + " bài khỏi máy", "Deleted " + removedCount + (removedCount === 1 ? " downloaded song" : " downloaded songs"))
+        );
+    }
 }
 
 function shufflePlayBrowsing(win) {
     var sourceTracks = [];
+    var sourceId = "";
+    var sourceTitle = "";
     if (win.currentView === "library") {
-        sourceTracks = (win.likedTracksList && win.likedTracksList.length > 0) ? win.likedTracksList : (win.allTracks || []);
+        if (win.lastLibrarySubTab === "tracks") {
+            sourceTracks = win.allTracks || [];
+            sourceId = "downloads";
+            sourceTitle = I18n.tr("Đã tải", "Downloaded");
+        } else {
+            sourceTracks = (win.likedTracksList && win.likedTracksList.length > 0) ? win.likedTracksList : (win.allTracks || []);
+            sourceId = (win.likedTracksList && win.likedTracksList.length > 0) ? "liked" : "downloads";
+            sourceTitle = sourceId === "liked" ? I18n.tr("Bài hát yêu thích", "Favorite Songs") : I18n.tr("Đã tải", "Downloaded");
+        }
     } else if (win.browsingTracks && win.browsingTracks.length > 0) {
         sourceTracks = win.browsingTracks;
     } else {
@@ -1270,10 +1302,14 @@ function shufflePlayBrowsing(win) {
         shuffled[j] = temp;
     }
     win.currentTracks = shuffled;
+    win.shuffleNextPick = null;
     win.isShuffle = true;
     if (win.currentView === "playlist") {
         win.playingPlaylistId = win.activePlaylistId;
         win.playingSourceTitle = win.mainSectionTitle;
+    } else if (sourceId) {
+        win.playingPlaylistId = sourceId;
+        win.playingSourceTitle = sourceTitle;
     } else {
         win.playingPlaylistId = "";
         win.playingSourceTitle = "";
@@ -1628,8 +1664,13 @@ function handlePlayerStatus(win, data, listenAlongSeekSafetyTimer, sessionFileVi
     }
 }
 
-function handleRadioResponse(win, data) {
+function handleRadioResponse(win, data, expectedVid) {
     try {
+        // Ignore stale radio results if the user already switched to another track or fixed collection
+        if (expectedVid !== undefined) {
+            var curVid = extractTrackVideoId(win.currentTrack);
+            if (!expectedVid || (curVid && expectedVid !== curVid)) return;
+        }
         var arr = JSON.parse(data);
         if (Array.isArray(arr) && arr.length > 0) {
             var userQueued = [];

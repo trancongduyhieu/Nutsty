@@ -1155,9 +1155,10 @@ Scope {
 
     Process {
         id: radioProc
+        property string targetVid: ""
         stdout: SplitParser {
             splitMarker: "\n"
-            onRead: data => PlaybackEngine.handleRadioResponse(win, data)
+            onRead: data => PlaybackEngine.handleRadioResponse(win, data, radioProc.targetVid)
         }
     }
 
@@ -3509,9 +3510,8 @@ Scope {
                             }
                             win.mainSectionTitle = "Downloads";
                             mainGrid.sectionTitle = "Downloads";
-                            win.loadCustomPlaylists();
-                            win.loadFavoritePlaylists();
-                            win.refreshLocalAlbums();
+                            if (!playlistStore.loaded) win.loadCustomPlaylists();
+                            if (!win.localAlbums || win.localAlbums.length === 0) win.refreshLocalAlbums();
                         }
                     } else {
                         // Already in library: if inside a custom playlist detail, pop back to playlists list
@@ -3670,9 +3670,17 @@ Scope {
                             onPlaySectionRequested: trks => {
                                 if (!trks || trks.length === 0) return;
                                 win.currentTracks = trks.slice();
-                                win.playingPlaylistId = "";
+                                win.shuffleNextPick = null;
+                                win.playingPlaylistId = "home_section";
                                 win.playingSourceTitle = "";
-                                win.startRadioFromTrack(trks[0]);
+                                var first = win.currentTracks[0];
+                                if (first) {
+                                    if ((first.path && first.path.startsWith("ytdl://")) || first.videoId) {
+                                        win.playOnlineTrack(first, false);
+                                    } else {
+                                        win.playTrack(first);
+                                    }
+                                }
                             }
                             onPlaylistSelected: pl => win.handleSelectPlaylist(pl)
                             onTrackContextMenuRequested: (trk, gx, gy) => trackContextMenu.openAt(trk, gx, gy, false)
@@ -3716,14 +3724,11 @@ Scope {
 
                             onPlayAllRequested: {
                                 if (!mainGrid.sortedTracks || mainGrid.sortedTracks.length === 0) return;
+                                var src = win.resolveMainGridSource();
                                 win.currentTracks = mainGrid.sortedTracks.slice();
-                                if (win.currentView === "playlist") {
-                                    win.playingPlaylistId = win.activePlaylistId;
-                                    win.playingSourceTitle = win.mainSectionTitle;
-                                } else {
-                                    win.playingPlaylistId = "";
-                                    win.playingSourceTitle = (win.currentView === "artist") ? win.mainSectionTitle : "";
-                                }
+                                win.shuffleNextPick = null;
+                                win.playingPlaylistId = src.id;
+                                win.playingSourceTitle = src.title;
                                 win.isShuffle = false;
                                 var first = win.currentTracks[0];
                                 if (first) {
@@ -3740,20 +3745,28 @@ Scope {
                                     win.loadAlbumDetails(trk);
                                     return;
                                 }
-                                if (win.browsingTracks && win.browsingTracks.length > 0) {
-                                    win.currentTracks = win.browsingTracks;
-                                }
-                                if (win.currentView === "playlist") {
-                                    win.playingPlaylistId = win.activePlaylistId;
-                                    win.playingSourceTitle = win.mainSectionTitle;
-                                } else {
-                                    win.playingPlaylistId = "";
-                                    win.playingSourceTitle = (win.currentView === "artist") ? win.mainSectionTitle : "";
+                                // Keep the whole sorted collection in the queue even when picking a song from inline search
+                                var activeList = (mainGrid.fullSortedTracks && mainGrid.fullSortedTracks.length > 0)
+                                    ? mainGrid.fullSortedTracks
+                                    : ((mainGrid.sortedTracks && mainGrid.sortedTracks.length > 0)
+                                        ? mainGrid.sortedTracks
+                                        : ((mainGrid.tracks && mainGrid.tracks.length > 0) ? mainGrid.tracks : win.browsingTracks));
+                                var src = win.resolveMainGridSource();
+                                win.playingPlaylistId = src.id;
+                                win.playingSourceTitle = src.title;
+                                if (activeList && activeList.length > 0) {
+                                    PlaybackEngine.syncQueueOrder(win, activeList);
                                 }
                                 if (trk && ((trk.path && trk.path.startsWith("ytdl://")) || trk.videoId)) {
                                     win.playOnlineTrack(trk, false);
                                 } else {
                                     win.playTrack(trk);
+                                }
+                            }
+                            onQueueOrderChanged: trks => {
+                                var src = win.resolveMainGridSource();
+                                if (src.id && win.playingPlaylistId === src.id && trks && trks.length > 0) {
+                                    PlaybackEngine.syncQueueOrder(win, trks);
                                 }
                             }
                             onTrackDetailsRequested: trk => {
@@ -3770,15 +3783,12 @@ Scope {
                                     list[i] = list[j];
                                     list[j] = temp;
                                 }
+                                var src = win.resolveMainGridSource();
                                 win.currentTracks = list;
+                                win.shuffleNextPick = null;
                                 win.isShuffle = true;
-                                if (win.currentView === "playlist") {
-                                    win.playingPlaylistId = win.activePlaylistId;
-                                    win.playingSourceTitle = win.mainSectionTitle;
-                                } else {
-                                    win.playingPlaylistId = "";
-                                    win.playingSourceTitle = (win.currentView === "artist") ? win.mainSectionTitle : "";
-                                }
+                                win.playingPlaylistId = src.id;
+                                win.playingSourceTitle = src.title;
                                 var first = list[0];
                                 if (first) {
                                     if ((first.path && first.path.startsWith("ytdl://")) || first.videoId) {
@@ -3789,6 +3799,7 @@ Scope {
                                 }
                             }
                             onBatchDeleteRequested: paths => win.batchDeleteTracks(paths)
+                            onBatchUnlikeRequested: trks => win.batchRemoveLikedTracks(trks)
                             onCreatePlaylistRequested: trks => createPlaylistModalLoader.ensure().openCreate(trks)
                             onPlaylistSelected: pl => win.handleSelectPlaylist(pl)
                             onPlayPlaylistRequested: (pl, shuffle) => win.playCustomPlaylist(pl, shuffle)
@@ -3798,9 +3809,11 @@ Scope {
                             // "Phát nhóm này": one date / letter / artist group of the library timeline
                             onGroupPlayRequested: trks => {
                                 if (!trks || trks.length === 0) return;
+                                var src = win.resolveMainGridSource();
                                 win.currentTracks = trks.slice();
-                                win.playingPlaylistId = "";
-                                win.playingSourceTitle = "";
+                                win.shuffleNextPick = null;
+                                win.playingPlaylistId = src.id || "library_group";
+                                win.playingSourceTitle = src.title;
                                 win.isShuffle = false;
                                 var first = trks[0];
                                 if ((first.path && first.path.startsWith("ytdl://")) || first.videoId) {
@@ -3825,7 +3838,8 @@ Scope {
                             onPlayTrackRequested: (trk, index, trackList) => {
                                 if (win.isContextMenuActive) return;
                                 win.currentTracks = trackList.slice();
-                                win.playingPlaylistId = "";
+                                win.shuffleNextPick = null;
+                                win.playingPlaylistId = "artist_tracks";
                                 win.playingSourceTitle = (win.currentArtistData && win.currentArtistData.name) ? win.currentArtistData.name : "";
                                 if (trk) {
                                     if ((trk.path && trk.path.startsWith("ytdl://")) || trk.videoId) {
@@ -3870,10 +3884,11 @@ Scope {
                                     return;
                                 }
                                 if (searchView.activeTab === "songs" && searchView.songsFilterItems && searchView.songsFilterItems.length > 0) {
-                                    win.currentTracks = searchView.songsFilterItems;
+                                    win.currentTracks = searchView.songsFilterItems.slice();
                                 } else if (win.categorizedSearchData && win.categorizedSearchData.songs && win.categorizedSearchData.songs.length > 0) {
-                                    win.currentTracks = win.categorizedSearchData.songs;
+                                    win.currentTracks = win.categorizedSearchData.songs.slice();
                                 }
+                                win.shuffleNextPick = null;
                                 win.playingPlaylistId = "";
                                 win.playingSourceTitle = "";
                                 if (trk && ((trk.path && trk.path.startsWith("ytdl://")) || trk.videoId)) {
@@ -3951,7 +3966,8 @@ Scope {
                             onTrackPlayRequested: (trk, index, trackList) => {
                                 if (win.isContextMenuActive) return;
                                 win.currentTracks = trackList.slice();
-                                win.playingPlaylistId = win.selectedCustomPlaylist ? (win.selectedCustomPlaylist.id || win.selectedCustomPlaylist.playlistId) : "";
+                                win.shuffleNextPick = null;
+                                win.playingPlaylistId = win.selectedCustomPlaylist ? (win.selectedCustomPlaylist.id || win.selectedCustomPlaylist.playlistId || "custom_playlist") : "custom_playlist";
                                 win.playingSourceTitle = win.selectedCustomPlaylist ? (win.selectedCustomPlaylist.title || win.selectedCustomPlaylist.name) : "";
                                 if (trk) {
                                     if ((trk.path && trk.path.startsWith("ytdl://")) || trk.videoId) {
@@ -6055,6 +6071,10 @@ Scope {
     }
 
     function playTrack(trk) {
+        if (radioProc) {
+            radioProc.running = false;
+            radioProc.targetVid = "";
+        }
         return PlaybackEngine.playTrack(win, trk, pollTimer);
     }
 
@@ -6288,6 +6308,67 @@ Scope {
         Quickshell.execDetached([
             "python3", win.appDir + "/backend/ytmusic_helper.py",
             "rate_song", cleanVid || key, "INDIFFERENT", trk.title || trk.name || "", trk.artist || ""
+        ]);
+    }
+
+    function batchRemoveLikedTracks(tracks) {
+        if (!tracks || tracks.length === 0) return;
+        var updated = Object.assign({}, win.likedSongsMap || {});
+        var payload = [];
+        var removedCount = 0;
+        var curVid = "";
+        if (win.currentTrack) {
+            var rawCur = win.currentTrack.videoId || (win.currentTrack.path && win.currentTrack.path.startsWith("ytdl://") ? win.currentTrack.path.replace("ytdl://", "") : "");
+            curVid = rawCur ? String(rawCur).replace("ytdl://", "").replace("yt_", "").trim() : "";
+        }
+        var currentUnliked = false;
+
+        for (var j = 0; j < tracks.length; j++) {
+            var trk = tracks[j];
+            if (!trk) continue;
+            var vid = trk.videoId || (trk.path && trk.path.startsWith("ytdl://") ? trk.path.replace("ytdl://", "") : "");
+            var cleanVid = vid ? String(vid).replace("ytdl://", "").replace("yt_", "").trim() : "";
+            var title = (trk.title || trk.name || "").trim();
+            var artist = (trk.artist || "").trim();
+            var lowTitle = title.toLowerCase();
+            var lowArtist = artist.toLowerCase();
+            var key = cleanVid ? cleanVid : ("title_" + lowTitle + "_" + lowArtist);
+
+            var hit = false;
+            if (cleanVid && updated[cleanVid]) { delete updated[cleanVid]; hit = true; }
+            if (updated[key]) { delete updated[key]; hit = true; }
+            if (lowTitle) {
+                var allKeys = Object.keys(updated);
+                for (var i = 0; i < allKeys.length; i++) {
+                    var item = updated[allKeys[i]];
+                    if (!item) continue;
+                    var it = (item.title || item.name || "").trim().toLowerCase();
+                    var ia = (item.artist || "").trim().toLowerCase();
+                    if (it && it === lowTitle && (!lowArtist || !ia || ia === lowArtist)) {
+                        delete updated[allKeys[i]];
+                        hit = true;
+                    }
+                }
+            }
+            if (hit) removedCount++;
+            if (curVid && cleanVid && curVid === cleanVid) currentUnliked = true;
+            payload.push({ videoId: cleanVid, path: trk.path || "", title: title, artist: artist });
+        }
+
+        if (payload.length === 0) return;
+        win.likedSongsMap = updated;
+        win.likedSongsRevision++;
+        if (currentUnliked) {
+            win.isCurrentTrackLiked = false;
+            if (typeof ytNowPlayingView !== "undefined" && ytNowPlayingView) {
+                ytNowPlayingView.currentLikeStatus = "INDIFFERENT";
+            }
+        }
+        var shown = removedCount > 0 ? removedCount : payload.length;
+        win.showToast(I18n.tr("Đã bỏ thích " + shown + " bài", "Removed " + shown + (shown === 1 ? " song from favorites" : " songs from favorites")));
+        Quickshell.execDetached([
+            "python3", win.appDir + "/backend/ytmusic_helper.py",
+            "batch_unlike", JSON.stringify(payload)
         ]);
     }
 
@@ -6673,14 +6754,36 @@ Scope {
         if (tab === "tracks") win.browsingTracks = win.allTracks;
         win.mainSectionTitle = "Downloads";
         mainGrid.sectionTitle = "Downloads";
-        win.loadCustomPlaylists();
-        win.loadFavoritePlaylists();
+        if (!playlistStore.loaded) win.loadCustomPlaylists();
     }
 
     function openLibrarySource(kind, pl) {
         if (kind === "liked") win.openLibraryTab("favorites");
         else if (kind === "downloads") win.openLibraryTab("tracks");
         else win.handleSelectPlaylist(pl);
+    }
+
+    // SSOT for the active collection being shown inside MainTrackGrid so skipping stays inside it
+    function resolveMainGridSource() {
+        if (win.currentView === "library" && !mainGrid.albumMetadata) {
+            if (mainGrid.downloadsSubTab === "favorites") {
+                return { id: "liked", title: I18n.tr("Bài hát yêu thích", "Favorite Songs") };
+            }
+            if (mainGrid.downloadsSubTab === "tracks") {
+                return { id: "downloads", title: I18n.tr("Đã tải", "Downloaded") };
+            }
+        }
+        if (mainGrid.albumMetadata) {
+            var albId = mainGrid.albumMetadata.browseId || mainGrid.albumMetadata.id || mainGrid.albumMetadata.title || "album";
+            return { id: String(albId), title: mainGrid.albumMetadata.title || win.mainSectionTitle || "" };
+        }
+        if (win.currentView === "playlist") {
+            return { id: win.activePlaylistId || "playlist", title: win.mainSectionTitle || "" };
+        }
+        if (win.currentView === "artist") {
+            return { id: "artist_tracks", title: win.mainSectionTitle || "" };
+        }
+        return { id: "", title: "" };
     }
 
     function playLibrarySource(kind, pl) {
@@ -6693,9 +6796,8 @@ Scope {
             win.showToast(I18n.tr("Danh sách phát rỗng", "Playlist is empty"));
             return;
         }
-        win.playCustomPlaylistTracks(tracks, false);
-        win.playingPlaylistId = kind;
-        win.playingSourceTitle = kind === "liked" ? I18n.tr("Bài hát yêu thích", "Liked songs") : I18n.tr("Đã tải", "Downloads");
+        var srcTitle = kind === "liked" ? I18n.tr("Bài hát yêu thích", "Liked songs") : I18n.tr("Đã tải", "Downloads");
+        win.playCustomPlaylistTracks(tracks, false, kind, srcTitle);
     }
 
     function playCustomPlaylist(pl, shuffle) {
@@ -6703,12 +6805,10 @@ Scope {
             win.showToast(I18n.tr("Danh sách phát rỗng", "Playlist is empty"));
             return;
         }
-        win.playCustomPlaylistTracks(pl.tracks, shuffle);
-        win.playingPlaylistId = pl.id || pl.playlistId || "";
-        win.playingSourceTitle = pl.title || pl.name || "";
+        win.playCustomPlaylistTracks(pl.tracks, shuffle, pl.id || pl.playlistId || "custom_playlist", pl.title || pl.name || "");
     }
 
-    function playCustomPlaylistTracks(tracks, shuffle) {
+    function playCustomPlaylistTracks(tracks, shuffle, sourceId, sourceTitle) {
         if (!tracks || tracks.length === 0) return;
         var list = tracks.slice();
         if (shuffle) {
@@ -6719,9 +6819,12 @@ Scope {
                 list[j] = temp;
             }
         }
-        win.playingPlaylistId = win.selectedCustomPlaylist ? (win.selectedCustomPlaylist.id || win.selectedCustomPlaylist.playlistId || "") : "";
-        win.playingSourceTitle = win.selectedCustomPlaylist ? (win.selectedCustomPlaylist.title || win.selectedCustomPlaylist.name || "") : "";
+        var fallbackId = win.selectedCustomPlaylist ? (win.selectedCustomPlaylist.id || win.selectedCustomPlaylist.playlistId || "") : "";
+        var fallbackTitle = win.selectedCustomPlaylist ? (win.selectedCustomPlaylist.title || win.selectedCustomPlaylist.name || "") : "";
+        win.playingPlaylistId = (sourceId !== undefined && sourceId !== null) ? String(sourceId) : fallbackId;
+        win.playingSourceTitle = (sourceTitle !== undefined && sourceTitle !== null) ? String(sourceTitle) : fallbackTitle;
         win.currentTracks = list;
+        win.shuffleNextPick = null;
         var first = list[0];
         if (first) {
             if ((first.path && first.path.startsWith("ytdl://")) || first.videoId) {
@@ -6748,13 +6851,26 @@ Scope {
         }
     }
 
+    function syncPlayingCustomPlaylist(plId) {
+        if (!plId || win.playingPlaylistId !== plId) return;
+        var pl = playlistStore.find(plId);
+        if (pl && pl.tracks && pl.tracks.length > 0) {
+            PlaybackEngine.syncQueueOrder(win, pl.tracks);
+        }
+    }
+
     function addTrackToCustomPlaylist(plId, track) {
         if (!plId || !track) return;
-        playlistStore.addTracks(plId, [track], () => win.showToast(I18n.tr("Đã thêm vào danh sách phát", "Added to playlist"), "success"));
+        playlistStore.addTracks(plId, [track], () => {
+            win.syncPlayingCustomPlaylist(plId);
+            win.showToast(I18n.tr("Đã thêm vào danh sách phát", "Added to playlist"), "success");
+        });
+        win.syncPlayingCustomPlaylist(plId);
     }
 
     function reorderTrackInCustomPlaylist(plId, fromIdx, toIdx) {
-        playlistStore.reorder(plId, fromIdx, toIdx);
+        playlistStore.reorder(plId, fromIdx, toIdx, () => win.syncPlayingCustomPlaylist(plId));
+        win.syncPlayingCustomPlaylist(plId);
     }
 
     function removeTrackFromCustomPlaylist(plId, track) {

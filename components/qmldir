@@ -189,3 +189,4 @@ LibraryRail 1.0 LibraryRail.qml
 LibraryGroupHeader 1.0 LibraryGroupHeader.qml
 LibraryControlBar 1.0 LibraryControlBar.qml
 LibrarySelectionBar 1.0 LibrarySelectionBar.qml
+LibraryCompactBar 1.0 LibraryCompactBar.qml

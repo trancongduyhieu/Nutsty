@@ -141,6 +141,29 @@ def execute_command(args):
             from catalog_engine import set_liked_duration
         print(json.dumps({"ok": set_liked_duration(args[1], args[2])}))
 
+    elif cmd == "batch_unlike" and len(args) > 1:
+        try:
+            from .catalog_engine import batch_remove_liked_songs
+        except (ImportError, ValueError):
+            from catalog_engine import batch_remove_liked_songs
+        try:
+            items = json.loads(args[1])
+        except Exception:
+            items = []
+        res = batch_remove_liked_songs(items if isinstance(items, list) else [])
+        vids = [v for v in res.get("videoIds", []) if v and not v.startswith("title_")]
+        if vids:
+            try:
+                ytm = get_ytmusic_client()
+                for vid in vids:
+                    try:
+                        ytm.rate_song(vid, "INDIFFERENT")
+                    except Exception:
+                        pass
+            except Exception:
+                pass
+        print(json.dumps({"ok": True, "removed": res.get("removed", 0)}))
+
     elif cmd == "disliked_list":
         print(json.dumps(load_disliked_songs(), ensure_ascii=False))
 

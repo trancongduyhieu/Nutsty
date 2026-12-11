@@ -17,6 +17,7 @@ Item {
     property var jumpEntries: []        // [{ key, label: { vi, en }, index }]
     property bool jumpByLetter: false
     property string activeJumpKey: ""
+    property bool liteMode: typeof win !== "undefined" && win && Boolean(win.liteMode)
 
     signal tabRequested(string key)
     signal playlistRequested(var playlist)
@@ -26,6 +27,20 @@ Item {
     readonly property color ink: "#14100a"
     readonly property color hairline: Qt.rgba(1, 1, 1, 0.16)
     function accentA(a) { return Qt.rgba(rail.accentColor.r, rail.accentColor.g, rail.accentColor.b, a); }
+
+    // Sliding hairline ring tracks whichever nav row is active, giving spatial continuity across tabs
+    readonly property Item activeNavItem: {
+        if (rail.activeTab === "favorites") return navFavorites;
+        if (rail.activeTab === "tracks") return navDownloaded;
+        if (rail.activeTab === "playlists") return navPlaylists;
+        if (rail.activePlaylistId !== "") {
+            for (var i = 0; i < playlistRailRepeater.count; i++) {
+                var it = playlistRailRepeater.itemAt(i);
+                if (it && it.active) return it;
+            }
+        }
+        return null;
+    }
 
     // Divider between the rail and the list
     Rectangle {
@@ -62,14 +77,16 @@ Item {
         radius: 10
         color: !item.active && itemHover.hovered ? rail.accentA(0.10) : "transparent"
         border.width: 1
-        border.color: item.active ? rail.accentA(0.45) : (itemHover.hovered ? Qt.rgba(1, 1, 1, 0.18) : "transparent")
-        Behavior on color { ColorAnimation { duration: 140 } }
-        Behavior on border.color { ColorAnimation { duration: 140 } }
+        border.color: (!item.active && itemHover.hovered) ? Qt.rgba(1, 1, 1, 0.18) : "transparent"
+        scale: (!rail.liteMode && itemTap.pressed) ? 0.985 : 1.0
+        Behavior on color { ColorAnimation { duration: rail.liteMode ? 1 : 130 } }
+        Behavior on border.color { ColorAnimation { duration: rail.liteMode ? 1 : 130 } }
+        Behavior on scale { NumberAnimation { duration: rail.liteMode ? 1 : 90; easing.type: Easing.OutCubic } }
         Accessible.role: Accessible.Button
         Accessible.name: item.label
 
         HoverHandler { id: itemHover; cursorShape: Qt.PointingHandCursor }
-        TapHandler { onTapped: item.clicked() }
+        TapHandler { id: itemTap; onTapped: item.clicked() }
 
         RowLayout {
             anchors.fill: parent
@@ -86,6 +103,7 @@ Item {
                 color: item.active ? rail.accentColor : "transparent"
                 border.width: item.active ? 0 : 1
                 border.color: rail.hairline
+                Behavior on color { ColorAnimation { duration: rail.liteMode ? 1 : 150 } }
                 AppIcon {
                     anchors.centerIn: parent
                     source: item.icon
@@ -136,13 +154,35 @@ Item {
         clip: true
         boundsBehavior: Flickable.StopAtBounds
 
+        // Shared sliding hairline frame for the active destination
+        Rectangle {
+            id: activeIndicator
+            z: 0
+            visible: rail.activeNavItem !== null
+            x: 0
+            y: rail.activeNavItem ? rail.activeNavItem.y : 0
+            width: railCol.width
+            height: rail.activeNavItem ? rail.activeNavItem.height : 44
+            radius: 10
+            color: "transparent"
+            border.width: 1
+            border.color: rail.accentA(0.45)
+            Behavior on y {
+                enabled: !rail.liteMode && activeIndicator.visible
+                NumberAnimation { duration: 190; easing.type: Easing.OutExpo }
+            }
+            Behavior on border.color { ColorAnimation { duration: rail.liteMode ? 1 : 140 } }
+        }
+
         ColumnLayout {
             id: railCol
+            z: 1
             width: railFlick.width
             spacing: 2
 
             GroupLabel { text: I18n.tr("Thư viện", "Library"); Layout.bottomMargin: 6 }
             RailItem {
+                id: navFavorites
                 label: I18n.tr("Yêu thích", "Favorites")
                 count: String(rail.favoritesCount)
                 icon: "../assets/icons/material/ms-favorite-fill.svg"
@@ -150,6 +190,7 @@ Item {
                 onClicked: rail.tabRequested("favorites")
             }
             RailItem {
+                id: navDownloaded
                 label: I18n.tr("Đã tải", "Downloaded")
                 count: String(rail.downloadedCount)
                 icon: "../assets/icons/material/ms-download.svg"
@@ -159,6 +200,7 @@ Item {
 
             GroupLabel { text: I18n.tr("Danh sách phát", "Playlists"); Layout.topMargin: 22; Layout.bottomMargin: 6 }
             RailItem {
+                id: navPlaylists
                 label: I18n.tr("Tất cả danh sách", "All playlists")
                 count: String((rail.playlists ? rail.playlists.length : 0) + rail.savedCount)
                 icon: "../assets/icons/material/ms-library_music-fill.svg"
@@ -166,6 +208,7 @@ Item {
                 onClicked: rail.tabRequested("playlists")
             }
             Repeater {
+                id: playlistRailRepeater
                 model: rail.playlists ? rail.playlists.slice(0, 8) : []
                 RailItem {
                     required property var modelData

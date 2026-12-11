@@ -197,6 +197,42 @@ def _remove_liked_song(video_id, title="", artist=""):
         save_liked_songs(data)
     return True
 
+def batch_remove_liked_songs(items):
+    """Atomically remove multiple liked songs under one lock and one disk write."""
+    if not items:
+        return {"removed": 0, "videoIds": []}
+    with _liked_lock():
+        data = load_liked_songs()
+        removed_keys = set()
+        ytm_vids = []
+        for entry in items:
+            if not isinstance(entry, dict):
+                continue
+            raw_vid = str(entry.get("videoId") or "").strip()
+            raw_path = str(entry.get("path") or "").strip()
+            if not raw_vid and raw_path.startswith("ytdl://"):
+                raw_vid = raw_path[7:]
+            clean_vid = raw_vid.replace("ytdl://", "").replace("yt_", "").strip()
+            if clean_vid:
+                ytm_vids.append(clean_vid)
+                if clean_vid in data:
+                    removed_keys.add(clean_vid)
+            clean_title = str(entry.get("title") or entry.get("name") or "").strip().lower()
+            clean_artist = str(entry.get("artist") or "").strip().lower()
+            if clean_title:
+                for k, v in data.items():
+                    if k in removed_keys or not isinstance(v, dict):
+                        continue
+                    vt = str(v.get("title") or v.get("name") or "").strip().lower()
+                    va = str(v.get("artist") or "").strip().lower()
+                    if vt == clean_title and (not clean_artist or not va or va == clean_artist):
+                        removed_keys.add(k)
+        for k in removed_keys:
+            data.pop(k, None)
+        if removed_keys:
+            save_liked_songs(data)
+        return {"removed": len(removed_keys), "videoIds": ytm_vids}
+
 def is_song_liked(video_id):
     if not video_id:
         return False

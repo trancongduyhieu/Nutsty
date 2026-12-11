@@ -87,6 +87,13 @@ function lengthMoment(tracks) {
 
 function titleOf(t) { return String(t.name || t.title || ""); }
 
+// Canonical letter order so Đ stays in one group right after D instead of splitting D into two groups
+var LETTER_ORDER = "#ABCDĐEFGHIJKLMNOPQRSTUVWXYZ";
+function letterRank(ch) {
+    var i = LETTER_ORDER.indexOf(ch);
+    return i === -1 ? LETTER_ORDER.length : i;
+}
+
 // First letter for the A-Z groups: Đ keeps its own group, other accents fold to the base letter
 function initial(s) {
     var str = String(s || "").trim();
@@ -105,10 +112,10 @@ function sortTracks(list, sortBy, desc) {
     var out = list.slice();
     var cmp;
     if (sortBy === "title") {
-        // Titles that do not start with a letter all sit together in one "#" group, before A
+        // Order by canonical letter group first (# < A..D < Đ < E..Z) so groups never split
         cmp = function (a, b) {
-            var ha = initial(titleOf(a)) === "#" ? 0 : 1, hb = initial(titleOf(b)) === "#" ? 0 : 1;
-            return ha !== hb ? ha - hb : titleOf(a).localeCompare(titleOf(b));
+            var ra = letterRank(initial(titleOf(a))), rb = letterRank(initial(titleOf(b)));
+            return ra !== rb ? ra - rb : titleOf(a).localeCompare(titleOf(b));
         };
     } else if (sortBy === "artist") {
         cmp = function (a, b) {

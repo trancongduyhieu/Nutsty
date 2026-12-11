@@ -29,6 +29,24 @@ Rectangle {
     signal otherPlaylistRequested(var playlist)
     signal createPlaylistRequested()
     readonly property bool showLibraryRail: width >= 900
+    readonly property bool liteMode: typeof win !== "undefined" && win && Boolean(win.liteMode)
+
+    onPlaylistChanged: {
+        if (scrollArea) scrollArea.positionViewAtBeginning();
+        if (root.visible) triggerDetailReveal();
+    }
+    onVisibleChanged: {
+        if (visible) triggerDetailReveal();
+    }
+
+    function triggerDetailReveal() {
+        if (root.liteMode) {
+            detailStage.opacity = 1.0;
+            detailSlide.y = 0;
+            return;
+        }
+        detailRevealAnim.restart();
+    }
 
     // Square icon button shared with the library rows: hairline at rest, accent on hover, Muted Rose for danger
     component PlIconButton: Rectangle {
@@ -127,43 +145,61 @@ Rectangle {
         onCreatePlaylistRequested: root.createPlaylistRequested()
     }
 
-    Flickable {
-        id: scrollArea
+    ParallelAnimation {
+        id: detailRevealAnim
+        NumberAnimation { target: detailStage; property: "opacity"; from: 0.25; to: 1.0; duration: 170; easing.type: Easing.OutExpo }
+        NumberAnimation { target: detailSlide; property: "y"; from: 8; to: 0; duration: 180; easing.type: Easing.OutExpo }
+    }
+
+    Item {
+        id: detailStage
         anchors.fill: parent
         anchors.margins: 20
         anchors.leftMargin: root.showLibraryRail ? libraryRail.width + 28 : 20
-        contentWidth: width
-        contentHeight: mainCol.implicitHeight + 60
-        clip: true
-        boundsBehavior: Flickable.StopAtBounds
+        transform: Translate { id: detailSlide; y: 0 }
 
-        ScrollBar.vertical: LiquidScrollBar {}
+        ListView {
+            id: scrollArea
+            anchors.fill: parent
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            cacheBuffer: 360
+            topMargin: 2
+            spacing: 2
+            model: root.visible ? root.playlistTracks : []
 
-        ColumnLayout {
-            id: mainCol
-            width: scrollArea.width
-            spacing: 24
+            onOriginYChanged: {
+                if (atYBeginning || Math.abs(contentY - originY) < 80) positionViewAtBeginning();
+            }
+            Component.onCompleted: Qt.callLater(positionViewAtBeginning)
 
-            // Top Navigation: Back Button (the rail replaces it when there is room)
+            ScrollBar.vertical: LiquidScrollBar {}
+
+            header: ColumnLayout {
+                id: mainCol
+                width: Math.max(0, scrollArea.width - 12)
+                spacing: 24
+
+            // Top Navigation when left rail folds away (Mochy open): same compact bar as Favorites/Downloaded
             RowLayout {
                 Layout.fillWidth: true
                 visible: !root.showLibraryRail
-                spacing: 12
+                spacing: 10
 
                 Rectangle {
                     Layout.preferredWidth: 36
                     Layout.preferredHeight: 36
-                    radius: 18
+                    radius: 10
                     color: backArea.containsMouse ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.12) : "transparent"
                     border.color: backArea.containsMouse ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.45) : Qt.rgba(1, 1, 1, 0.16)
                     border.width: 1
-
-                    Behavior on color { ColorAnimation { duration: 150 } }
+                    Behavior on color { ColorAnimation { duration: root.liteMode ? 1 : 140 } }
+                    Behavior on border.color { ColorAnimation { duration: root.liteMode ? 1 : 140 } }
 
                     AppIcon {
                         anchors.centerIn: parent
                         source: "../assets/icons/go-previous-symbolic.svg"
-                        iconSize: 16
+                        iconSize: 15
                         color: backArea.containsMouse ? "#ffffff" : Qt.rgba(255, 255, 255, 0.8)
                     }
 
@@ -177,26 +213,36 @@ Rectangle {
                 }
 
                 Text {
-                    text: I18n.tr("Quay lại Thư viện", "Back to Library")
+                    text: I18n.tr("Danh sách phát", "Playlists")
                     font.family: Theme.fontFamily
                     font.pixelSize: 13
                     font.weight: Font.Medium
-                    color: Qt.rgba(255, 255, 255, 0.7)
+                    color: Qt.rgba(255, 255, 255, 0.65)
+                }
+
+                Item { Layout.fillWidth: true }
+
+                LibraryCompactBar {
+                    accentColor: root.accentColor
+                    activeTab: "playlists"
+                    compactLabels: mainCol.width < 640
+                    onTabRequested: key => root.libraryTabRequested(key)
                 }
             }
 
             // Hero Header Row: Collage/Cover + Metadata + Action Buttons
             RowLayout {
                 Layout.fillWidth: true
-                spacing: 24
+                spacing: root.showLibraryRail ? 24 : 18
 
-                // Large Artwork
+                // Large Artwork (scales slightly when Mochy side panel is open so actions breathe)
                 PlaylistCollageThumbnail {
-                    Layout.preferredWidth: 170
-                    Layout.preferredHeight: 170
-                    width: 170
-                    height: 170
-                    radius: 16
+                    readonly property real artDim: root.showLibraryRail ? 170 : 136
+                    Layout.preferredWidth: artDim
+                    Layout.preferredHeight: artDim
+                    width: artDim
+                    height: artDim
+                    radius: root.showLibraryRail ? 16 : 12
                     playlistCover: root.playlist ? (root.playlist.image || root.playlist.thumbnail || "") : ""
                     customCover: root.playlist ? (root.playlist.customCover || "") : ""
                     tracks: root.playlistTracks
@@ -214,7 +260,7 @@ Rectangle {
                         Layout.fillWidth: true
                         text: root.playlist ? (root.playlist.title || root.playlist.name || I18n.tr("Danh sách phát", "Playlist")) : ""
                         font.family: Theme.fontFamily
-                        font.pixelSize: 28
+                        font.pixelSize: root.showLibraryRail ? 28 : 24
                         font.weight: Font.Bold
                         color: "#ffffff"
                         elide: Text.ElideRight
@@ -373,267 +419,271 @@ Rectangle {
                 }
             }
 
-            // Tracklist Items
-            ColumnLayout {
+            // Bottom breathing room between the hero header and the first track row
+            Item {
                 Layout.fillWidth: true
+                Layout.preferredHeight: 4
                 visible: root.playlistTracks.length > 0
-                spacing: 2
+            }
+        }
 
-                Repeater {
-                    model: root.playlistTracks
-                    delegate: Item {
-                        Layout.fillWidth: true
-                        height: 52
+            // Virtualized track rows (60fps on large Spotify/custom playlists)
+            delegate: Item {
+                id: plRowItem
+                required property var modelData
+                required property int index
+                width: Math.max(0, scrollArea.width - 12)
+                height: 52
 
-                        readonly property var trk: modelData
-                        readonly property bool isCurrent: {
-                            if (!root.currentTrack || !trk) return false;
-                            if (root.currentTrack.path && trk.path && root.currentTrack.path === trk.path) return true;
-                            if (root.currentTrack.videoId && trk.videoId && root.currentTrack.videoId === trk.videoId) return true;
-                            return false;
+                readonly property var trk: modelData
+                readonly property bool isCurrent: {
+                    if (!root.currentTrack || !trk) return false;
+                    if (root.currentTrack.path && trk.path && root.currentTrack.path === trk.path) return true;
+                    if (root.currentTrack.videoId && trk.videoId && root.currentTrack.videoId === trk.videoId) return true;
+                    return false;
+                }
+
+                Rectangle {
+                    anchors.fill: parent
+                    radius: 8
+                    // Same row language as the library: hover tint, accent hairline on the playing song
+                    color: rowMouse.containsMouse ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.08) : "transparent"
+                    border.width: 1
+                    border.color: isCurrent ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.45)
+                                  : (rowMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.18) : "transparent")
+
+                    Behavior on color { ColorAnimation { duration: 100 } }
+
+                    // dragged up, the song goes to the notch's "Sắp phát" (#13)
+                    NotchDragArea {
+                        id: rowMouse
+                        anchors.fill: parent
+                        ghostAnchor: parent
+                        dragPayload: trk ? ({ kind: "track", item: trk, title: trk.title || trk.name || "",
+                                              image: trk.image || trk.cover || trk.thumbnail || trk.artUrl || "" }) : null
+                        onTapped: mouse => {
+                            if (mouse.button === Qt.RightButton) {
+                                var pos = rowMouse.mapToItem(null, mouse.x, mouse.y);
+                                root.trackContextMenuRequested(trk, pos.x, pos.y);
+                            } else {
+                                root.trackPlayRequested(trk, plRowItem.index, root.playlistTracks);
+                            }
+                        }
+                    }
+
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 12
+                        anchors.rightMargin: 14
+                        spacing: 12
+                        z: 1
+
+                        // Index Number or Play/Pause Indicator
+                        Item {
+                            Layout.preferredWidth: 24
+                            Layout.preferredHeight: 24
+
+                            CircularSpinner {
+                                anchors.centerIn: parent
+                                visible: isCurrent && root.isLoadingAudio
+                                size: 14
+                                strokeWidth: 2.0
+                                color: root.accentColor
+                            }
+
+                            AppIcon {
+                                anchors.centerIn: parent
+                                visible: isCurrent && !root.isLoadingAudio && root.isPlaying
+                                source: "../assets/icons/audio-volume-high-symbolic.svg"
+                                iconSize: 14
+                                color: root.accentColor
+                            }
+
+                            Text {
+                                anchors.centerIn: parent
+                                visible: !isCurrent || (!root.isLoadingAudio && !root.isPlaying)
+                                text: String(plRowItem.index + 1)
+                                font.family: Theme.fontFamily
+                                font.pixelSize: 12
+                                font.weight: Font.Medium
+                                color: isCurrent ? root.accentColor : Theme.textMuted
+                            }
                         }
 
-                        Rectangle {
-                            anchors.fill: parent
-                            radius: 8
-                            // Same row language as the library: hover tint, accent hairline on the playing song
-                            color: rowMouse.containsMouse ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.08) : "transparent"
-                            border.width: 1
-                            border.color: isCurrent ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.45)
-                                          : (rowMouse.containsMouse ? Qt.rgba(1, 1, 1, 0.18) : "transparent")
+                        // Track Artwork (RoundedImage)
+                        RoundedImage {
+                            Layout.preferredWidth: 38
+                            Layout.preferredHeight: 38
+                            radius: 6
+                            source: trk ? (trk.image || trk.cover || trk.thumbnail || "") : ""
+                            sourceSize: Qt.size(76, 76)
+                            asynchronous: true
+                            initialsText: trk ? (trk.title || trk.name || "") : ""
+                        }
 
-                            Behavior on color { ColorAnimation { duration: 100 } }
+                        // Title and Artist
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 2
 
-                            // dragged up, the song goes to the notch's "Sắp phát" (#13)
-                            NotchDragArea {
-                                id: rowMouse
-                                anchors.fill: parent
-                                ghostAnchor: parent
-                                dragPayload: trk ? ({ kind: "track", item: trk, title: trk.title || trk.name || "",
-                                                      image: trk.image || trk.cover || trk.thumbnail || trk.artUrl || "" }) : null
-                                onTapped: mouse => {
-                                    if (mouse.button === Qt.RightButton) {
-                                        var pos = rowMouse.mapToItem(null, mouse.x, mouse.y);
-                                        root.trackContextMenuRequested(trk, pos.x, pos.y);
-                                    } else {
-                                        root.trackPlayRequested(trk, index, root.playlistTracks);
-                                    }
-                                }
+                            Text {
+                                Layout.fillWidth: true
+                                text: trk ? (trk.title || trk.name || "") : ""
+                                font.family: Theme.fontFamily
+                                font.pixelSize: 13
+                                font.weight: Font.DemiBold
+                                color: isCurrent ? root.accentColor : "#ffffff"
+                                elide: Text.ElideRight
                             }
 
                             RowLayout {
-                                anchors.fill: parent
-                                anchors.leftMargin: 12
-                                anchors.rightMargin: 14
-                                spacing: 12
-                                z: 1
+                                Layout.fillWidth: true
+                                spacing: 6
 
-                                // Index Number or Play/Pause Indicator
-                                Item {
-                                    Layout.preferredWidth: 24
-                                    Layout.preferredHeight: 24
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: trk ? (trk.artist || "") : ""
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: 11
+                                    color: Theme.textSecondary
+                                    elide: Text.ElideRight
+                                }
 
-                                    CircularSpinner {
-                                        anchors.centerIn: parent
-                                        visible: isCurrent && root.isLoadingAudio
-                                        size: 14
-                                        strokeWidth: 2.0
-                                        color: root.accentColor
-                                    }
+                                // Added in Nutsty, not on the Spotify side of a linked playlist
+                                Text {
+                                    visible: root.spotifyLinked && trk && !trk.spotifyId
+                                    text: I18n.tr("Chỉ có trên Nutsty", "Only in Nutsty")
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: 10
+                                    color: Theme.textMuted
+                                }
+                            }
+                        }
+
+                        // Duration (Fixed width + AlignRight to keep column strictly aligned)
+                        Text {
+                            Layout.preferredWidth: 46
+                            Layout.alignment: Qt.AlignVCenter
+                            horizontalAlignment: Text.AlignRight
+                            text: {
+                                if (!trk || !trk.duration) return "";
+                                if (typeof trk.duration === "number") {
+                                    var m = Math.floor(trk.duration / 60);
+                                    var s = Math.floor(trk.duration % 60);
+                                    return m + ":" + (s < 10 ? "0" : "") + s;
+                                }
+                                return String(trk.duration);
+                            }
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 12
+                            color: Theme.textMuted
+                        }
+
+                        // Action Buttons Container (Fixed width 88px prevents column shifting)
+                        Item {
+                            Layout.preferredWidth: 88
+                            Layout.preferredHeight: 28
+                            Layout.alignment: Qt.AlignVCenter
+
+                            Row {
+                                anchors.right: parent.right
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: 4
+
+                                // Move Up Button (↑)
+                                Rectangle {
+                                    width: 26
+                                    height: 26
+                                    radius: 13
+                                    visible: plRowItem.index > 0
+                                    opacity: (rowMouse.containsMouse || upArea.containsMouse) ? 1.0 : 0.0
+                                    color: upArea.containsMouse ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.25) : "transparent"
+                                    border.color: upArea.containsMouse ? root.accentColor : "transparent"
+                                    border.width: 1
+
+                                    Behavior on opacity { NumberAnimation { duration: 120 } }
+                                    Behavior on color { ColorAnimation { duration: 120 } }
 
                                     AppIcon {
                                         anchors.centerIn: parent
-                                        visible: isCurrent && !root.isLoadingAudio && root.isPlaying
-                                        source: "../assets/icons/audio-volume-high-symbolic.svg"
-                                        iconSize: 14
-                                        color: root.accentColor
+                                        source: "../assets/icons/go-up-symbolic.svg"
+                                        iconSize: 13
+                                        color: upArea.containsMouse ? root.accentColor : Qt.rgba(255, 255, 255, 0.6)
                                     }
 
-                                    Text {
+                                    MouseArea {
+                                        id: upArea
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: {
+                                            if (root.playlist && plRowItem.index > 0) {
+                                                root.reorderTrackRequested(root.playlist.id || root.playlist.playlistId, plRowItem.index, plRowItem.index - 1);
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // Move Down Button (↓)
+                                Rectangle {
+                                    width: 26
+                                    height: 26
+                                    radius: 13
+                                    visible: plRowItem.index < root.playlistTracks.length - 1
+                                    opacity: (rowMouse.containsMouse || downArea.containsMouse) ? 1.0 : 0.0
+                                    color: downArea.containsMouse ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.25) : "transparent"
+                                    border.color: downArea.containsMouse ? root.accentColor : "transparent"
+                                    border.width: 1
+
+                                    Behavior on opacity { NumberAnimation { duration: 120 } }
+                                    Behavior on color { ColorAnimation { duration: 120 } }
+
+                                    AppIcon {
                                         anchors.centerIn: parent
-                                        visible: !isCurrent || (!root.isLoadingAudio && !root.isPlaying)
-                                        text: String(index + 1)
-                                        font.family: Theme.fontFamily
-                                        font.pixelSize: 12
-                                        font.weight: Font.Medium
-                                        color: isCurrent ? root.accentColor : Theme.textMuted
-                                    }
-                                }
-
-                                // Track Artwork (RoundedImage)
-                                RoundedImage {
-                                    Layout.preferredWidth: 38
-                                    Layout.preferredHeight: 38
-                                    radius: 6
-                                    source: trk ? (trk.image || trk.cover || trk.thumbnail || "") : ""
-                                    initialsText: trk ? (trk.title || trk.name || "") : ""
-                                }
-
-                                // Title and Artist
-                                ColumnLayout {
-                                    Layout.fillWidth: true
-                                    spacing: 2
-
-                                    Text {
-                                        Layout.fillWidth: true
-                                        text: trk ? (trk.title || trk.name || "") : ""
-                                        font.family: Theme.fontFamily
-                                        font.pixelSize: 13
-                                        font.weight: Font.DemiBold
-                                        color: isCurrent ? root.accentColor : "#ffffff"
-                                        elide: Text.ElideRight
+                                        source: "../assets/icons/go-down-symbolic.svg"
+                                        iconSize: 13
+                                        color: downArea.containsMouse ? root.accentColor : Qt.rgba(255, 255, 255, 0.6)
                                     }
 
-                                    RowLayout {
-                                        Layout.fillWidth: true
-                                        spacing: 6
-
-                                        Text {
-                                            Layout.fillWidth: true
-                                            text: trk ? (trk.artist || "") : ""
-                                            font.family: Theme.fontFamily
-                                            font.pixelSize: 11
-                                            color: Theme.textSecondary
-                                            elide: Text.ElideRight
-                                        }
-
-                                        // Added in Nutsty, not on the Spotify side of a linked playlist
-                                        Text {
-                                            visible: root.spotifyLinked && trk && !trk.spotifyId
-                                            text: I18n.tr("Chỉ có trên Nutsty", "Only in Nutsty")
-                                            font.family: Theme.fontFamily
-                                            font.pixelSize: 10
-                                            color: Theme.textMuted
+                                    MouseArea {
+                                        id: downArea
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: {
+                                            if (root.playlist && plRowItem.index < root.playlistTracks.length - 1) {
+                                                root.reorderTrackRequested(root.playlist.id || root.playlist.playlistId, plRowItem.index, plRowItem.index + 1);
+                                            }
                                         }
                                     }
                                 }
 
-                                // Duration (Fixed width + AlignRight to keep column strictly aligned)
-                                Text {
-                                    Layout.preferredWidth: 46
-                                    Layout.alignment: Qt.AlignVCenter
-                                    horizontalAlignment: Text.AlignRight
-                                    text: {
-                                        if (!trk || !trk.duration) return "";
-                                        if (typeof trk.duration === "number") {
-                                            var m = Math.floor(trk.duration / 60);
-                                            var s = Math.floor(trk.duration % 60);
-                                            return m + ":" + (s < 10 ? "0" : "") + s;
-                                        }
-                                        return String(trk.duration);
+                                // Remove Track Button (Muted Rose hover)
+                                Rectangle {
+                                    width: 28
+                                    height: 28
+                                    radius: 14
+                                    color: remArea.containsMouse ? Qt.rgba(244, 63, 94, 0.2) : "transparent"
+                                    opacity: rowMouse.containsMouse || remArea.containsMouse ? 1.0 : 0.0
+
+                                    Behavior on opacity { NumberAnimation { duration: 120 } }
+                                    Behavior on color { ColorAnimation { duration: 120 } }
+
+                                    AppIcon {
+                                        anchors.centerIn: parent
+                                        source: "../assets/icons/user-trash-symbolic.svg"
+                                        iconSize: 13
+                                        color: remArea.containsMouse ? "#f43f5e" : Qt.rgba(255, 255, 255, 0.6)
                                     }
-                                    font.family: Theme.fontFamily
-                                    font.pixelSize: 12
-                                    color: Theme.textMuted
-                                }
 
-                                // Action Buttons Container (Fixed width 88px prevents column shifting)
-                                Item {
-                                    Layout.preferredWidth: 88
-                                    Layout.preferredHeight: 28
-                                    Layout.alignment: Qt.AlignVCenter
-
-                                    Row {
-                                        anchors.right: parent.right
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        spacing: 4
-
-                                        // Move Up Button (↑)
-                                        Rectangle {
-                                            width: 26
-                                            height: 26
-                                            radius: 13
-                                            visible: index > 0
-                                            opacity: (rowMouse.containsMouse || upArea.containsMouse) ? 1.0 : 0.0
-                                            color: upArea.containsMouse ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.25) : "transparent"
-                                            border.color: upArea.containsMouse ? root.accentColor : "transparent"
-                                            border.width: 1
-
-                                            Behavior on opacity { NumberAnimation { duration: 120 } }
-                                            Behavior on color { ColorAnimation { duration: 120 } }
-
-                                            AppIcon {
-                                                anchors.centerIn: parent
-                                                source: "../assets/icons/go-up-symbolic.svg"
-                                                iconSize: 13
-                                                color: upArea.containsMouse ? root.accentColor : Qt.rgba(255, 255, 255, 0.6)
-                                            }
-
-                                            MouseArea {
-                                                id: upArea
-                                                anchors.fill: parent
-                                                hoverEnabled: true
-                                                cursorShape: Qt.PointingHandCursor
-                                                onClicked: {
-                                                    if (root.playlist && index > 0) {
-                                                        root.reorderTrackRequested(root.playlist.id || root.playlist.playlistId, index, index - 1);
-                                                    }
-                                                }
-                                            }
-                                        }
-
-                                        // Move Down Button (↓)
-                                        Rectangle {
-                                            width: 26
-                                            height: 26
-                                            radius: 13
-                                            visible: index < root.playlistTracks.length - 1
-                                            opacity: (rowMouse.containsMouse || downArea.containsMouse) ? 1.0 : 0.0
-                                            color: downArea.containsMouse ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.25) : "transparent"
-                                            border.color: downArea.containsMouse ? root.accentColor : "transparent"
-                                            border.width: 1
-
-                                            Behavior on opacity { NumberAnimation { duration: 120 } }
-                                            Behavior on color { ColorAnimation { duration: 120 } }
-
-                                            AppIcon {
-                                                anchors.centerIn: parent
-                                                source: "../assets/icons/go-down-symbolic.svg"
-                                                iconSize: 13
-                                                color: downArea.containsMouse ? root.accentColor : Qt.rgba(255, 255, 255, 0.6)
-                                            }
-
-                                            MouseArea {
-                                                id: downArea
-                                                anchors.fill: parent
-                                                hoverEnabled: true
-                                                cursorShape: Qt.PointingHandCursor
-                                                onClicked: {
-                                                    if (root.playlist && index < root.playlistTracks.length - 1) {
-                                                        root.reorderTrackRequested(root.playlist.id || root.playlist.playlistId, index, index + 1);
-                                                    }
-                                                }
-                                            }
-                                        }
-
-                                        // Remove Track Button (Muted Rose hover)
-                                        Rectangle {
-                                            width: 28
-                                            height: 28
-                                            radius: 14
-                                            color: remArea.containsMouse ? Qt.rgba(244, 63, 94, 0.2) : "transparent"
-                                            opacity: rowMouse.containsMouse || remArea.containsMouse ? 1.0 : 0.0
-
-                                            Behavior on opacity { NumberAnimation { duration: 120 } }
-                                            Behavior on color { ColorAnimation { duration: 120 } }
-
-                                            AppIcon {
-                                                anchors.centerIn: parent
-                                                source: "../assets/icons/user-trash-symbolic.svg"
-                                                iconSize: 13
-                                                color: remArea.containsMouse ? "#f43f5e" : Qt.rgba(255, 255, 255, 0.6)
-                                            }
-
-                                            MouseArea {
-                                                id: remArea
-                                                anchors.fill: parent
-                                                hoverEnabled: true
-                                                cursorShape: Qt.PointingHandCursor
-                                                onClicked: {
-                                                    if (root.playlist) {
-                                                        root.removeTrackRequested(root.playlist.id || root.playlist.playlistId, trk);
-                                                    }
-                                                }
+                                    MouseArea {
+                                        id: remArea
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: {
+                                            if (root.playlist) {
+                                                root.removeTrackRequested(root.playlist.id || root.playlist.playlistId, trk);
                                             }
                                         }
                                     }
@@ -643,8 +693,13 @@ Rectangle {
                     }
                 }
             }
+
+            footer: Item {
+                width: scrollArea.width
+                height: 100
+            }
         }
-    }
+    } // end detailStage
     ScrollEdgeFade {
         flickable: scrollArea
         fadeLength: 40

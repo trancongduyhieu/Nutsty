@@ -27,6 +27,9 @@ Item {
     readonly property color ink: "#14100a"
     readonly property var keys: ["recent", "title", "artist", "duration"]
     readonly property bool searchOpen: searchInput.activeFocus || bar.searchQuery !== "" || searchInput.preeditText !== ""
+    // Keep sort controls visible even with the Mochy panel open by dropping the "Xếp theo" prefix when tight
+    readonly property bool compactSort: bar.width < 780 || (bar.searchOpen && bar.width < 920)
+    readonly property bool hideSort: bar.searchOpen && bar.width < 560
     function accentA(a) { return Qt.rgba(bar.accentColor.r, bar.accentColor.g, bar.accentColor.b, a); }
     function keyLabel(k) {
         if (k === "title") return I18n.tr("tên bài", "title");
@@ -182,8 +185,8 @@ Item {
         Rectangle {
             Layout.alignment: Qt.AlignVCenter
             Layout.preferredHeight: 40
-            Layout.preferredWidth: sentence.implicitWidth + 28
-            visible: !bar.searchOpen || bar.width > 820
+            Layout.preferredWidth: sentence.implicitWidth + (bar.compactSort ? 22 : 28)
+            visible: !bar.hideSort
             radius: 10
             color: "transparent"
             border.width: 1
@@ -201,6 +204,7 @@ Item {
                 color: "#ffffff"
             }
             Text {
+                visible: !bar.compactSort
                 anchors.verticalCenter: parent.verticalCenter
                 text: I18n.tr("Xếp theo", "Sorted by")
                 font.family: Theme.fontFamily
@@ -232,10 +236,9 @@ Item {
         // Search folds into its icon; it opens on click or Ctrl+F and closes when empty and blurred
         Rectangle {
             id: searchBox
-            Layout.leftMargin: 10
             Layout.preferredHeight: 40
-            Layout.preferredWidth: bar.searchOpen ? Math.min(300, bar.width * 0.34) : 40
-            Behavior on Layout.preferredWidth { NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
+            Layout.preferredWidth: bar.searchOpen ? Math.min(280, Math.max(150, bar.width * (bar.compactSort ? 0.27 : 0.34))) : 40
+            Behavior on Layout.preferredWidth { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
             radius: 10
             color: !bar.searchOpen && searchHover.hovered ? bar.accentA(0.12) : "transparent"
             border.width: 1

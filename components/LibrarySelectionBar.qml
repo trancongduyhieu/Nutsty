@@ -12,6 +12,8 @@ Item {
     property color accentColor: Theme.accent
     property int selectedCount: 0
     property int totalCount: 0
+    property string mode: "tracks" // "favorites" | "tracks"
+    property bool liteMode: typeof win !== "undefined" && win && Boolean(win.liteMode)
 
     signal closeRequested()
     signal selectAllRequested()
@@ -36,27 +38,29 @@ Item {
         implicitHeight: 40
         radius: 10
         opacity: enabled ? 1 : 0.35
-        Behavior on opacity { NumberAnimation { duration: 160 } }
+        scale: (!bar.liteMode && ibTap.pressed && ib.enabled) ? 0.92 : 1.0
+        Behavior on opacity { NumberAnimation { duration: bar.liteMode ? 1 : 140 } }
+        Behavior on scale { NumberAnimation { duration: bar.liteMode ? 1 : 100; easing.type: Easing.OutCubic } }
         // Danger keeps the Muted Rose pair from AGENTS.md rule 8
-        color: ib.danger ? (ibHover.hovered ? Qt.rgba(0.937, 0.267, 0.267, 0.24) : Qt.rgba(0.957, 0.247, 0.369, 0.12))
-                         : (ibHover.hovered ? bar.accentA(0.12) : "transparent")
+        color: ib.danger ? (ibHover.hovered && ib.enabled ? Qt.rgba(0.937, 0.267, 0.267, 0.24) : Qt.rgba(0.957, 0.247, 0.369, 0.12))
+                         : (ibHover.hovered && ib.enabled ? bar.accentA(0.12) : "transparent")
         border.width: 1
-        border.color: ib.danger ? (ibHover.hovered ? Qt.rgba(0.937, 0.267, 0.267, 0.48) : Qt.rgba(0.957, 0.247, 0.369, 0.26))
-                                : (ibHover.hovered ? bar.accentA(0.45) : Qt.rgba(1, 1, 1, 0.16))
-        Behavior on color { ColorAnimation { duration: 140 } }
-        Behavior on border.color { ColorAnimation { duration: 140 } }
+        border.color: ib.danger ? (ibHover.hovered && ib.enabled ? Qt.rgba(0.937, 0.267, 0.267, 0.48) : Qt.rgba(0.957, 0.247, 0.369, 0.26))
+                                : (ibHover.hovered && ib.enabled ? bar.accentA(0.45) : Qt.rgba(1, 1, 1, 0.16))
+        Behavior on color { ColorAnimation { duration: bar.liteMode ? 1 : 140 } }
+        Behavior on border.color { ColorAnimation { duration: bar.liteMode ? 1 : 140 } }
         Accessible.role: Accessible.Button
         Accessible.name: ib.tip
         AppIcon {
             anchors.centerIn: parent
             source: ib.icon
             iconSize: 15
-            color: ib.danger ? (ibHover.hovered ? "#ffe4e6" : "#fda4af") : "#ffffff"
+            color: ib.danger ? (ibHover.hovered && ib.enabled ? "#ffe4e6" : "#fda4af") : "#ffffff"
         }
-        HoverHandler { id: ibHover; cursorShape: Qt.PointingHandCursor }
-        TapHandler { onTapped: ib.clicked() }
-        ToolTip.visible: ibHover.hovered && ib.tip !== ""
-        ToolTip.delay: 450
+        HoverHandler { id: ibHover; enabled: ib.enabled; cursorShape: Qt.PointingHandCursor }
+        TapHandler { id: ibTap; enabled: ib.enabled; onTapped: ib.clicked() }
+        ToolTip.visible: ibHover.hovered && ib.enabled && ib.tip !== ""
+        ToolTip.delay: 350
         ToolTip.text: ib.tip
     }
 
@@ -86,8 +90,10 @@ Item {
                     var up = bar.selectedCount > counter.shown;
                     oldText.text = String(counter.shown);
                     counter.shown = bar.selectedCount;
-                    roll.dir = up ? 1 : -1;
-                    roll.restart();
+                    if (!bar.liteMode) {
+                        roll.dir = up ? 1 : -1;
+                        roll.restart();
+                    }
                 }
             }
             Text {
@@ -219,7 +225,9 @@ Item {
             enabled: bar.hasSelection
             danger: true
             icon: "../assets/icons/user-trash-symbolic.svg"
-            tip: I18n.tr("Xóa ", "Delete ") + bar.selectedCount + I18n.tr(" bài", bar.selectedCount === 1 ? " song" : " songs")
+            tip: bar.mode === "favorites"
+                 ? (I18n.tr("Bỏ thích ", "Remove ") + bar.selectedCount + I18n.tr(" bài", bar.selectedCount === 1 ? " song" : " songs"))
+                 : (I18n.tr("Xóa ", "Delete ") + bar.selectedCount + I18n.tr(" bài đã tải", bar.selectedCount === 1 ? " downloaded song" : " downloaded songs"))
             onClicked: bar.deleteRequested()
         }
     }

@@ -24,6 +24,7 @@ Rectangle {
     signal downloadAlbumRequested(var tracks)
     signal albumSelected(var album)
     signal batchDeleteRequested(var paths)
+    signal batchUnlikeRequested(var tracks)
     signal createPlaylistRequested(var tracks)
     signal playlistSelected(var playlist)
     signal playPlaylistRequested(var playlist, bool shuffle)
@@ -32,6 +33,10 @@ Rectangle {
     signal toggleFavoritePlaylistRequested(var playlist)
     signal spotifyImportRequested()
     signal groupPlayRequested(var tracks)
+    signal queueOrderChanged(var tracks)
+    signal openSearchRequested()
+
+    readonly property bool liteMode: typeof win !== "undefined" && win && Boolean(win.liteMode)
 
     property var albumMetadata: null
     property string downloadsSubTab: "playlists" // "playlists", "favorites", "tracks" (Đã tải)
@@ -39,17 +44,31 @@ Rectangle {
         if (sortPopover.isOpen) {
             sortPopover.isOpen = false;
         }
-        if (downloadsSubTab === "tracks" && typeof win !== "undefined" && win) {
+        if (downloadsSubTab === "tracks" && typeof win !== "undefined" && win && win.browsingTracks !== win.allTracks) {
             win.browsingTracks = win.allTracks;
         }
-        if (typeof win !== "undefined" && win) {
+        if (typeof win !== "undefined" && win && win.lastLibrarySubTab !== downloadsSubTab) {
             win.lastLibrarySubTab = downloadsSubTab;
         }
-        root.searchQuery = "";
+        if (root.searchQuery !== "") root.searchQuery = "";
         // Selection belongs to one list: switching tabs ends it
-        root.isSelectionMode = false;
-        root.clearSelection();
+        if (root.isSelectionMode) root.isSelectionMode = false;
+        if (root.selectedTrackPaths.length > 0) root.clearSelection();
         scrollArea.contentY = 0;
+        if (timelineList) timelineList.positionViewAtBeginning();
+        root.triggerSurfaceReveal();
+    }
+    onVisibleChanged: {
+        if (visible && root.isLibraryShell) root.triggerSurfaceReveal();
+    }
+
+    function triggerSurfaceReveal() {
+        if (root.liteMode) {
+            contentStage.opacity = 1.0;
+            stageSlide.y = 0;
+            return;
+        }
+        tabTransitionAnim.restart();
     }
     property var localAlbums: []
     property var customPlaylists: []
@@ -62,7 +81,22 @@ Rectangle {
     property string sortBy: "recent" // "recent", "oldest" (legacy), "title", "artist", "duration"
     // Direction for the library chips; each key starts in its natural direction (newest / longest first, A-Z)
     property bool sortDesc: true
-    onSortByChanged: sortDesc = Timeline.defaultDesc(sortBy)
+    property bool _sortEmitPending: false
+    function scheduleQueueOrderSync() {
+        if (!root.isLibraryTimeline || root._sortEmitPending) return;
+        root._sortEmitPending = true;
+        Qt.callLater(function() {
+            root._sortEmitPending = false;
+            if (root.isLibraryTimeline && root.fullSortedTracks && root.fullSortedTracks.length > 0) {
+                root.queueOrderChanged(root.fullSortedTracks);
+            }
+        });
+    }
+    onSortByChanged: {
+        sortDesc = Timeline.defaultDesc(sortBy);
+        scheduleQueueOrderSync();
+    }
+    onSortDescChanged: scheduleQueueOrderSync()
     property string searchQuery: ""
 
     // Favorites and Downloaded are one timeline surface: rail on the left, rows grouped by date / letter / artist
@@ -88,9 +122,23 @@ Rectangle {
         }
     }
 
+    function trackKey(trk) {
+        if (!trk) return "";
+        if (trk.path) return String(trk.path);
+        if (trk.videoId) return "ytdl://" + String(trk.videoId);
+        var t = String(trk.title || trk.name || "").trim().toLowerCase();
+        var a = String(trk.artist || "").trim().toLowerCase();
+        return t ? ("title_" + t + "_" + a) : "";
+    }
+
+    function isTrackSelected(trk) {
+        var k = trackKey(trk);
+        return k !== "" && selectedTrackPaths.indexOf(k) !== -1;
+    }
+
     function toggleTrackSelection(trk) {
-        if (!trk || !trk.path) return;
-        var p = trk.path;
+        var p = trackKey(trk);
+        if (!p) return;
         var idx = selectedTrackPaths.indexOf(p);
         var updated = selectedTrackPaths.slice();
         if (idx !== -1) {
@@ -104,9 +152,8 @@ Rectangle {
     function selectAllTracks() {
         var arr = [];
         for (var i = 0; i < sortedTracks.length; i++) {
-            if (sortedTracks[i] && sortedTracks[i].path) {
-                arr.push(sortedTracks[i].path);
-            }
+            var k = trackKey(sortedTracks[i]);
+            if (k) arr.push(k);
         }
         selectedTrackPaths = arr;
     }
@@ -119,11 +166,23 @@ Rectangle {
         var arr = [];
         for (var i = 0; i < sortedTracks.length; i++) {
             var t = sortedTracks[i];
-            if (t && selectedTrackPaths.indexOf(t.path) !== -1) {
-                arr.push(t);
-            }
+            if (isTrackSelected(t)) arr.push(t);
         }
         return arr;
+    }
+
+    function performBatchDelete() {
+        var chosenTracks = getSelectedTracks();
+        var chosenPaths = selectedTrackPaths.slice();
+        if (chosenTracks.length === 0 && chosenPaths.length === 0) return;
+        var isFav = (root.downloadsSubTab === "favorites");
+        root.clearSelection();
+        root.isSelectionMode = false;
+        if (isFav) {
+            root.batchUnlikeRequested(chosenTracks);
+        } else {
+            root.batchDeleteRequested(chosenPaths);
+        }
     }
 
     function parseDurationSecs(d) {
@@ -143,39 +202,51 @@ Rectangle {
         return t.mtime || t.timestamp || t.dateAdded || t.addedAt || t.time || 0;
     }
 
-    readonly property var sortedTracks: {
+    // Full collection sorted by the active sort key/direction (never truncated by the inline search box)
+    readonly property var fullSortedTracks: {
         if (!root.tracks || root.tracks.length === 0) return [];
-        var list = root.tracks;
-        if (root.isLibraryTimeline && root.searchQuery.trim() !== "") {
-            var q = root.searchQuery;
-            list = list.filter(t => t && Timeline.matches(t, q));
-        }
         var desc = root.sortBy === "oldest" ? false : root.sortDesc;
-        var out = Timeline.sortTracks(list, root.sortKey, desc);
+        var out = Timeline.sortTracks(root.tracks, root.sortKey, desc);
         // No dates at all: "oldest" still means the reverse of the stored order
         if (root.sortKey === "recent" && !desc && !out.some(t => Timeline.addedAt(t) > 0)) out.reverse();
         return out;
     }
 
-    // Scroll so the group starting at row `idx` sits at the top
+    // Visible list: fullSortedTracks narrowed by the inline search query when typing
+    readonly property var sortedTracks: {
+        if (!root.fullSortedTracks || root.fullSortedTracks.length === 0) return [];
+        if (root.isLibraryTimeline && root.searchQuery.trim() !== "") {
+            var q = root.searchQuery;
+            return root.fullSortedTracks.filter(t => t && Timeline.matches(t, q));
+        }
+        return root.fullSortedTracks;
+    }
+
+    // Scroll so the group starting at row `idx` sits at the top (works on virtualized ListView)
     function jumpToRow(idx) {
-        var item = rowsRepeater.itemAt(idx);
-        if (!item) return;
-        var y = item.mapToItem(scrollArea.contentItem, 0, 0).y;
-        jumpAnim.to = Math.max(0, Math.min(y, scrollArea.contentHeight - scrollArea.height));
+        if (!timelineList || idx < 0 || idx >= timelineList.count) return;
+        var oldY = timelineList.contentY;
+        timelineList.positionViewAtIndex(idx, ListView.Beginning);
+        var targetY = timelineList.contentY;
+        if (root.liteMode || Math.abs(targetY - oldY) < 4) {
+            root.updateActiveGroup();
+            return;
+        }
+        timelineList.contentY = oldY;
+        jumpAnim.from = oldY;
+        jumpAnim.to = targetY;
         jumpAnim.restart();
     }
 
-    // Which group the top of the list is in: drives the rail highlight
+    // O(1) lookup of which group sits at the top of the virtualized ListView
     function updateActiveGroup() {
         var groups = root.timeline.groups;
         if (!root.isLibraryTimeline || groups.length === 0) { root.activeGroupKey = ""; return; }
-        var current = null;
+        var topIdx = timelineList ? timelineList.indexAt(16, timelineList.contentY + 24) : -1;
+        if (topIdx < 0) topIdx = 0;
+        var current = groups[0];
         for (var i = 0; i < groups.length; i++) {
-            var item = rowsRepeater.itemAt(groups[i].index);
-            if (!item) continue;
-            var y = item.mapToItem(scrollArea, 0, 0).y;
-            if (y <= 8 || current === null) current = groups[i];
+            if (groups[i].index <= topIdx) current = groups[i];
             else break;
         }
         root.activeGroupKey = current ? current.key : "";
@@ -216,36 +287,620 @@ Rectangle {
 
     Shortcut {
         sequence: StandardKey.Find
-        enabled: root.visible && root.isLibraryTimeline && libraryTools.visible
-        onActivated: libraryTools.openSearch()
+        enabled: root.visible && root.isLibraryTimeline && !root.isSelectionMode && root.tracks && root.tracks.length > 0
+        onActivated: root.openSearchRequested()
     }
 
     NumberAnimation {
         id: jumpAnim
-        target: scrollArea
+        target: timelineList
         property: "contentY"
-        duration: 380
+        duration: 320
         easing.type: Easing.OutExpo
     }
 
-    Flickable {
-        id: scrollArea
+    // Crisp Operate-mode surface reveal: rail stays anchored while the right surface settles in 170ms
+    ParallelAnimation {
+        id: tabTransitionAnim
+        NumberAnimation {
+            target: contentStage
+            property: "opacity"
+            from: 0.25
+            to: 1.0
+            duration: 170
+            easing.type: Easing.OutExpo
+        }
+        NumberAnimation {
+            target: stageSlide
+            property: "y"
+            from: 8
+            to: 0
+            duration: 180
+            easing.type: Easing.OutExpo
+        }
+    }
+
+    Component {
+        id: groupHeaderComp
+        LibraryGroupHeader {
+            property var targetGroup: null
+            width: parent ? parent.width : 0
+            group: targetGroup
+            compact: !!targetGroup && targetGroup.count < 3
+            accentColor: root.accentColor
+            onPlayRequested: {
+                if (targetGroup) root.groupPlayRequested(root.sortedTracks.slice(targetGroup.index, targetGroup.index + targetGroup.count));
+            }
+        }
+    }
+
+    Item {
+        id: contentStage
         anchors.fill: parent
         anchors.margins: 20
         anchors.leftMargin: root.showLibraryRail ? libraryRail.width + 28 : 20
-        contentWidth: width
-        contentHeight: contentCol.implicitHeight + 110
-        clip: true
-        boundsBehavior: Flickable.StopAtBounds
+        transform: Translate { id: stageSlide; y: 0 }
 
-        onContentYChanged: {
-            if (typeof win !== "undefined" && win && typeof win.triggerBackdropUpdate === "function") {
-                win.triggerBackdropUpdate();
+        // =============================================================
+        // Virtualized Timeline ListView for Favorites & Downloaded (60fps)
+        // =============================================================
+        ListView {
+            id: timelineList
+            anchors.fill: parent
+            visible: root.isLibraryTimeline
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            cacheBuffer: 360
+            topMargin: 2
+            spacing: 2
+            model: (root.isLibraryTimeline && !root.isLoading) ? root.sortedTracks : []
+
+            // Keep the header flush at the top when header height grows after initial load
+            onOriginYChanged: {
+                if (atYBeginning || Math.abs(contentY - originY) < 80) positionViewAtBeginning();
             }
-            if (root.isLibraryTimeline) root.updateActiveGroup();
+            onCountChanged: {
+                if (atYBeginning || contentY <= originY + 4) Qt.callLater(positionViewAtBeginning);
+            }
+            Component.onCompleted: Qt.callLater(positionViewAtBeginning)
+
+            onContentYChanged: {
+                if (typeof win !== "undefined" && win && typeof win.triggerBackdropUpdate === "function") {
+                    win.triggerBackdropUpdate();
+                }
+                if (sortPopover.isOpen) sortPopover.isOpen = false;
+                if (root.isLibraryTimeline) root.updateActiveGroup();
+            }
+
+            ScrollBar.vertical: LiquidScrollBar {}
+
+            header: ColumnLayout {
+                width: Math.max(0, timelineList.width - 12)
+                spacing: 12
+
+                // Unified responsive header:
+                // - Wide (rail visible): Title + inline count + moment on one calm baseline
+                // - Compact (Mochy open): Title left + LibraryCompactBar right on row 1, meta tucked 4px below
+                //   (mirrors Mochy's "Tiếp theo / 120 bài" pairing; title never truncates to "Bài há...")
+                ColumnLayout {
+                    id: tlHeaderBox
+                    Layout.fillWidth: true
+                    spacing: 4
+                    readonly property bool switcherInline: !root.showLibraryRail
+                        && (tlTitleText.implicitWidth + tlCompactInline.implicitWidth + 16 <= width)
+                    readonly property string metaSummary: {
+                        if (!root.tracks || root.tracks.length === 0) return "";
+                        var n = root.tracks.length;
+                        var len = Timeline.totalLength(root.tracks);
+                        var count = root.searchQuery.trim() !== "" ? (root.sortedTracks.length + " / " + n) : String(n);
+                        return count + I18n.tr(" bài", n === 1 ? " song" : " songs") + (len ? " · " + I18n.tr(len.vi, len.en) : "");
+                    }
+                    readonly property var momentObj: root.tracks ? Timeline.lengthMoment(root.tracks) : null
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 12
+
+                        Text {
+                            id: tlTitleText
+                            Layout.alignment: Qt.AlignVCenter
+                            text: root.downloadsSubTab === "favorites"
+                                  ? I18n.tr("Bài hát yêu thích", "Favorite Songs")
+                                  : I18n.tr("Đã tải", "Downloaded")
+                            font.family: Theme.fontFamily
+                            font.pixelSize: root.showLibraryRail ? 28 : 24
+                            font.bold: true
+                            color: Theme.textPrimary
+                        }
+
+                        // Inline meta only when the left rail is visible (plenty of horizontal room)
+                        Text {
+                            visible: root.showLibraryRail && tlHeaderBox.metaSummary !== ""
+                            text: tlHeaderBox.metaSummary
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 13
+                            color: Theme.textSecondary
+                            Layout.alignment: Qt.AlignBaseline
+                        }
+
+                        Text {
+                            id: tlLengthMoment
+                            visible: root.showLibraryRail && tlHeaderBox.momentObj !== null && tlHeaderBox.width > 640
+                            text: tlHeaderBox.momentObj ? I18n.tr(tlHeaderBox.momentObj.vi, tlHeaderBox.momentObj.en) : ""
+                            readonly property bool hasVietnamese: /[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/i.test(text)
+                            font.family: hasVietnamese ? "Noto Serif" : "Instrument Serif"
+                            font.italic: true
+                            font.pixelSize: hasVietnamese ? 13 : 16
+                            color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.85)
+                            Layout.alignment: Qt.AlignBaseline
+                            opacity: root.liteMode ? 1 : 0
+                            onTextChanged: { if (!root.liteMode) { opacity = 0; tlFadeIn.restart(); } else opacity = 1; }
+                            Component.onCompleted: { if (!root.liteMode) tlFadeIn.restart(); else opacity = 1; }
+                            NumberAnimation { id: tlFadeIn; target: tlLengthMoment; property: "opacity"; to: 1; duration: 480; easing.type: Easing.OutCubic }
+                        }
+
+                        Item { Layout.fillWidth: true }
+
+                        LibraryCompactBar {
+                            id: tlCompactInline
+                            visible: !root.showLibraryRail && tlHeaderBox.switcherInline
+                            Layout.alignment: Qt.AlignVCenter
+                            accentColor: root.accentColor
+                            activeTab: root.downloadsSubTab
+                            compactLabels: tlHeaderBox.width < 640
+                            onTabRequested: key => root.downloadsSubTab = key
+                        }
+                    }
+
+                    // Compact subtitle row (when Mochy is open): sits right under the title, left-aligned
+                    RowLayout {
+                        visible: !root.showLibraryRail && tlHeaderBox.metaSummary !== ""
+                        Layout.fillWidth: true
+                        spacing: 8
+
+                        Text {
+                            text: tlHeaderBox.metaSummary
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 12
+                            color: Theme.textSecondary
+                            Layout.alignment: Qt.AlignBaseline
+                        }
+
+                        Text {
+                            visible: tlHeaderBox.momentObj !== null && tlHeaderBox.width > 500
+                            text: tlHeaderBox.momentObj ? ("·  " + I18n.tr(tlHeaderBox.momentObj.vi, tlHeaderBox.momentObj.en)) : ""
+                            readonly property bool hasVietnamese: /[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/i.test(text)
+                            font.family: hasVietnamese ? "Noto Serif" : "Instrument Serif"
+                            font.italic: true
+                            font.pixelSize: hasVietnamese ? 12 : 15
+                            color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.85)
+                            elide: Text.ElideRight
+                            Layout.fillWidth: true
+                            Layout.alignment: Qt.AlignBaseline
+                        }
+                    }
+
+                    // Fallback row only on ultra-narrow viewports where title + switcher cannot share a row
+                    LibraryCompactBar {
+                        visible: !root.showLibraryRail && !tlHeaderBox.switcherInline
+                        Layout.topMargin: 6
+                        Layout.alignment: Qt.AlignLeft
+                        accentColor: root.accentColor
+                        activeTab: root.downloadsSubTab
+                        compactLabels: true
+                        onTabRequested: key => root.downloadsSubTab = key
+                    }
+                }
+
+                // Smooth crossfade + subtle vertical settle between ControlBar and SelectionBar (zero layout jump)
+                Item {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 44
+                    Layout.bottomMargin: 10
+                    visible: root.tracks && root.tracks.length > 0
+
+                    LibraryControlBar {
+                        id: timelineControlBar
+                        anchors.fill: parent
+                        opacity: root.isSelectionMode ? 0.0 : 1.0
+                        visible: opacity > 0.01
+                        enabled: !root.isSelectionMode
+                        transform: Translate {
+                            y: (!root.liteMode && root.isSelectionMode) ? -6 : 0
+                            Behavior on y { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+                        }
+                        Behavior on opacity { NumberAnimation { duration: root.liteMode ? 1 : 150; easing.type: Easing.OutCubic } }
+                        accentColor: root.accentColor
+                        sortKey: root.sortKey
+                        sortDesc: root.sortBy === "oldest" ? false : root.sortDesc
+                        searchQuery: root.searchQuery
+                        searchPlaceholder: root.downloadsSubTab === "favorites"
+                                           ? I18n.tr("Tìm trong Yêu thích", "Search Favorites")
+                                           : I18n.tr("Tìm trong Đã tải", "Search Downloaded")
+                        selectionMode: root.isSelectionMode
+                        onPlayAllRequested: root.playAllRequested()
+                        onShuffleRequested: root.shufflePlayRequested()
+                        onSortKeyRequested: key => root.sortBy = key
+                        onDirectionToggled: {
+                            if (root.sortBy === "oldest") { root.sortBy = "recent"; root.sortDesc = true; }
+                            else root.sortDesc = !root.sortDesc;
+                        }
+                        onSearchEdited: text => root.searchQuery = text
+                        onSelectionToggled: {
+                            root.isSelectionMode = !root.isSelectionMode;
+                            if (!root.isSelectionMode) root.clearSelection();
+                        }
+                        Connections {
+                            target: root
+                            function onOpenSearchRequested() { timelineControlBar.openSearch(); }
+                        }
+                    }
+
+                    LibrarySelectionBar {
+                        anchors.fill: parent
+                        opacity: root.isSelectionMode ? 1.0 : 0.0
+                        visible: opacity > 0.01
+                        enabled: root.isSelectionMode
+                        transform: Translate {
+                            y: (!root.liteMode && !root.isSelectionMode) ? 6 : 0
+                            Behavior on y { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+                        }
+                        Behavior on opacity { NumberAnimation { duration: root.liteMode ? 1 : 150; easing.type: Easing.OutCubic } }
+                        accentColor: root.accentColor
+                        mode: root.downloadsSubTab
+                        selectedCount: root.selectedTrackPaths.length
+                        totalCount: root.sortedTracks ? root.sortedTracks.length : 0
+                        onCloseRequested: { root.isSelectionMode = false; root.clearSelection(); }
+                        onSelectAllRequested: root.selectAllTracks()
+                        onClearRequested: root.clearSelection()
+                        onCreatePlaylistRequested: root.createPlaylistRequested(root.getSelectedTracks())
+                        onDeleteRequested: root.performBatchDelete()
+                    }
+                }
+            }
+
+            delegate: Item {
+                id: rowWrap
+                required property var modelData
+                required property int index
+                width: Math.max(0, timelineList.width - 12)
+                readonly property var groupStart: root.timeline.starts[index] || null
+                readonly property real headerTopGap: (groupStart !== null && index > 0) ? 14 : 0
+                readonly property real headerBottomGap: groupStart !== null ? 6 : 0
+                readonly property real headerH: groupHeaderLoader.active ? (groupStart.count < 3 ? 44 : 58) : 0
+                height: headerTopGap + headerH + headerBottomGap + 54
+
+                Loader {
+                    id: groupHeaderLoader
+                    active: rowWrap.groupStart !== null
+                    x: 0
+                    y: rowWrap.headerTopGap
+                    width: parent.width
+                    height: rowWrap.headerH
+                    sourceComponent: groupHeaderComp
+                    onLoaded: {
+                        if (item) item.targetGroup = Qt.binding(() => rowWrap.groupStart);
+                    }
+                }
+
+                Rectangle {
+                    id: dlRow
+                    x: 0
+                    y: rowWrap.headerTopGap + rowWrap.headerH + rowWrap.headerBottomGap
+                    width: parent.width
+                    height: 54
+                    radius: 8
+                    color: dlRow.isSelected
+                           ? Qt.rgba(1.0, 1.0, 1.0, 0.08)
+                           : (dlRowMouse.containsMouse ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.08) : "transparent")
+                    border.color: dlRow.isCurrentTrack
+                                  ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.45)
+                                  : (dlRowMouse.containsMouse ? Qt.rgba(1.0, 1.0, 1.0, 0.18) : "transparent")
+                    border.width: 1
+
+                    readonly property bool isCurrentTrack: !!(root.currentTrack && modelData && (root.currentTrack.path === modelData.path || (modelData.videoId && root.currentTrack.videoId === modelData.videoId) || (modelData.videoId && root.currentTrack.path && root.currentTrack.path.indexOf(modelData.videoId) !== -1)))
+                    readonly property bool isCurrentPlaying: isCurrentTrack && root.isPlaying
+                    readonly property bool isCurrentLoading: isCurrentTrack && root.isLoadingAudio && !root.isPlaying
+                    readonly property bool isSelected: root.isTrackSelected(modelData)
+
+                    Behavior on color { ColorAnimation { duration: 100 } }
+                    Behavior on border.color { ColorAnimation { duration: 100 } }
+
+                    NotchDragArea {
+                        id: dlRowMouse
+                        anchors.fill: parent
+                        pressAndHoldInterval: 450
+                        liftOnHold: false
+                        ghostAnchor: dlRow
+                        dragPayload: root.isSelectionMode || !modelData ? null
+                            : ({ kind: "track", item: modelData, title: modelData.title || modelData.name || "",
+                                 image: modelData.thumbnail || modelData.cover || modelData.image || modelData.artUrl || "" })
+
+                        property bool wasLongPress: false
+                        onPressed: mouse => { wasLongPress = false; }
+                        onPressAndHold: mouse => {
+                            if (mouse.button === Qt.LeftButton && !root.isSelectionMode) {
+                                wasLongPress = true;
+                                root.isSelectionMode = true;
+                                root.toggleTrackSelection(modelData);
+                            }
+                        }
+                        onTapped: mouse => {
+                            if (wasLongPress) {
+                                wasLongPress = false;
+                                return;
+                            }
+                            if (mouse.button === Qt.RightButton) {
+                                var pt = dlRow.mapToItem(null, mouse.x, mouse.y);
+                                root.trackContextMenuRequested(modelData, pt.x, pt.y);
+                            } else if (root.isSelectionMode) {
+                                root.toggleTrackSelection(modelData);
+                            } else {
+                                root.trackPlayRequested(modelData);
+                            }
+                        }
+                    }
+
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 12
+                        anchors.rightMargin: 16
+                        spacing: 14
+                        z: 1
+
+                        Item {
+                            width: 28
+                            height: 28
+                            Layout.alignment: Qt.AlignVCenter
+
+                            Rectangle {
+                                anchors.centerIn: parent
+                                width: 20
+                                height: 20
+                                radius: 4
+                                visible: root.isSelectionMode
+                                color: dlRow.isSelected ? root.accentColor : "transparent"
+                                border.color: dlRow.isSelected ? root.accentColor : Qt.rgba(1, 1, 1, 0.3)
+                                border.width: 1.5
+                                Behavior on color { ColorAnimation { duration: 110 } }
+
+                                AppIcon {
+                                    anchors.centerIn: parent
+                                    visible: dlRow.isSelected
+                                    source: "../assets/icons/emblem-ok-symbolic.svg"
+                                    iconSize: 12
+                                    color: "#000000"
+                                }
+
+                                MouseArea {
+                                    anchors.fill: parent
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: root.toggleTrackSelection(modelData)
+                                }
+                            }
+
+                            Item {
+                                anchors.fill: parent
+                                visible: !root.isSelectionMode
+
+                                CircularSpinner {
+                                    anchors.centerIn: parent
+                                    size: 15
+                                    strokeWidth: 2.0
+                                    color: root.accentColor
+                                    visible: dlRow.isCurrentLoading
+                                    running: dlRow.isCurrentLoading
+                                }
+
+                                AppIcon {
+                                    anchors.centerIn: parent
+                                    visible: !dlRow.isCurrentLoading && (dlRowMouse.containsMouse || dlRow.isCurrentTrack)
+                                    source: dlRow.isCurrentPlaying
+                                            ? "../assets/icons/media-playback-pause-symbolic.svg"
+                                            : "../assets/icons/media-playback-start-symbolic.svg"
+                                    iconSize: 15
+                                    color: dlRow.isCurrentTrack ? root.accentColor : "#ffffff"
+                                }
+
+                                Text {
+                                    anchors.centerIn: parent
+                                    visible: !dlRow.isCurrentLoading && !dlRowMouse.containsMouse && !dlRow.isCurrentTrack
+                                    text: String(index + 1)
+                                    color: Theme.textSecondary
+                                    font.pixelSize: 13
+                                    font.family: Theme.fontFamily
+                                }
+                            }
+                        }
+
+                        Item {
+                            width: 42
+                            height: 42
+                            Layout.alignment: Qt.AlignVCenter
+
+                            RoundedImage {
+                                anchors.fill: parent
+                                radius: 6
+                                source: {
+                                    if (!modelData) return "";
+                                    var img = modelData.image || modelData.cover || modelData.artUrl || "";
+                                    if (!img && modelData.videoId) {
+                                        img = "https://i.ytimg.com/vi/" + modelData.videoId + "/hqdefault.jpg";
+                                    }
+                                    if (!img) return "";
+                                    return (img.startsWith("/") && !img.startsWith("file://")) ? ("file://" + img) : img;
+                                }
+                                fillMode: Image.PreserveAspectCrop
+                                autoCropBlackBars: true
+                                sourceSize: Qt.size(88, 88)
+                                asynchronous: true
+                                fallbackIcon: "../assets/icons/media-optical-audio-symbolic.svg"
+                                fallbackIconSize: 20
+                            }
+
+                            Rectangle {
+                                anchors.fill: parent
+                                radius: 6
+                                color: "transparent"
+                                border.color: Qt.rgba(1, 1, 1, 0.12)
+                                border.width: 1
+                                z: 2
+                            }
+                        }
+
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            Layout.alignment: Qt.AlignVCenter
+                            spacing: 2
+
+                            Text {
+                                Layout.fillWidth: true
+                                text: modelData.name || modelData.title || I18n.tr("Bài hát không tên", "Unknown Track")
+                                font.family: Theme.fontFamily
+                                font.pixelSize: 13
+                                font.bold: true
+                                color: dlRow.isCurrentTrack ? root.accentColor : Theme.textPrimary
+                                elide: Text.ElideRight
+                                maximumLineCount: 1
+                            }
+
+                            Text {
+                                Layout.fillWidth: true
+                                text: {
+                                    var art = modelData.artist || I18n.tr("Nghệ sĩ chưa rõ", "Unknown Artist");
+                                    var alb = modelData.album || "";
+                                    return (alb && alb !== art) ? (art + " • " + alb) : art;
+                                }
+                                font.family: Theme.fontFamily
+                                font.pixelSize: 12
+                                color: Theme.textSecondary
+                                elide: Text.ElideRight
+                                maximumLineCount: 1
+                            }
+                        }
+
+                        Text {
+                            Layout.preferredWidth: 52
+                            Layout.alignment: Qt.AlignVCenter
+                            horizontalAlignment: Text.AlignRight
+                            text: Timeline.formatDuration(modelData)
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 12
+                            font.features: { "tnum": 1 }
+                            color: Theme.textSecondary
+                        }
+
+                        Rectangle {
+                            width: 32
+                            height: 32
+                            radius: 16
+                            Layout.alignment: Qt.AlignVCenter
+                            color: dlDotsH.hovered ? Qt.rgba(1, 1, 1, 0.12) : "transparent"
+                            HoverHandler { id: dlDotsH }
+
+                            AppIcon {
+                                anchors.centerIn: parent
+                                source: "../assets/icons/view-more-symbolic.svg"
+                                iconSize: 16
+                                color: dlDotsH.hovered ? "#ffffff" : Theme.textSecondary
+                            }
+
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    var pt = dlRow.mapToItem(null, dlRow.width - 200, dlRow.height);
+                                    root.trackContextMenuRequested(modelData, pt.x, pt.y);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            footer: Item {
+                width: timelineList.width
+                height: Math.max(110, noMatchCol.visible ? (noMatchCol.implicitHeight + 130) : (emptyDlText.visible ? 160 : 110))
+
+                // Search found nothing: centered across the list area
+                ColumnLayout {
+                    id: noMatchCol
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    anchors.top: parent.top
+                    anchors.topMargin: 48
+                    width: Math.min(parent.width - 32, 420)
+                    spacing: 14
+                    visible: !root.isLoading && root.searchQuery.trim() !== "" && root.sortedTracks.length === 0
+                    Text {
+                        Layout.fillWidth: true
+                        horizontalAlignment: Text.AlignHCenter
+                        text: I18n.tr("Không có bài nào khớp “", "Nothing matches “") + root.searchQuery.trim() + "”"
+                        font.family: Theme.fontFamily
+                        font.pixelSize: 15
+                        font.weight: Font.DemiBold
+                        color: Theme.textPrimary
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        horizontalAlignment: Text.AlignHCenter
+                        wrapMode: Text.WordWrap
+                        text: I18n.tr("Thử tên bài, tên nghệ sĩ hoặc album, gõ không dấu cũng được.", "Try a song, artist or album name.")
+                        font.family: Theme.fontFamily
+                        font.pixelSize: 13
+                        color: Theme.textSecondary
+                    }
+                    Rectangle {
+                        Layout.alignment: Qt.AlignHCenter
+                        implicitWidth: clearAllText.implicitWidth + 28
+                        implicitHeight: 34
+                        radius: 8
+                        color: "transparent"
+                        border.width: 1
+                        border.color: clearAllH.hovered ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.45) : Qt.rgba(1, 1, 1, 0.16)
+                        Text {
+                            id: clearAllText
+                            anchors.centerIn: parent
+                            text: I18n.tr("Xoá tìm kiếm", "Clear search")
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 13
+                            font.weight: Font.DemiBold
+                            color: "#ffffff"
+                        }
+                        HoverHandler { id: clearAllH; cursorShape: Qt.PointingHandCursor }
+                        TapHandler { onTapped: root.searchQuery = "" }
+                    }
+                }
+
+                Text {
+                    id: emptyDlText
+                    anchors.top: parent.top
+                    anchors.topMargin: 12
+                    width: parent.width
+                    visible: !root.isLoading && root.downloadsSubTab === "tracks" && (!root.sortedTracks || root.sortedTracks.length === 0) && root.searchQuery.trim() === ""
+                    text: I18n.pick("grid.emptySearch", ["Không tìm thấy bài hát nào. Nhập vào thanh tìm kiếm để khám phá!", "Không thấy bài nào. Gõ vào thanh tìm kiếm thử xem!", "Bài hát đi trốn hết rồi. Gõ vào thanh tìm kiếm để lùng nhé!", "Ở đây chưa có gì. Gõ tên bài vào thanh tìm kiếm nhé!", "Tìm hoài không ra. Thử một cái tên khác trên thanh tìm kiếm xem!", "Trống trơn. Gõ vào thanh tìm kiếm, nhạc sẽ tới!", "U là trời, chẳng có bài nào. Gõ vào thanh tìm kiếm đi!"], ["No tracks found. Type in search bar to explore online tracks!", "No songs here. Try the search bar!", "The songs are all hiding. Use the search bar to find them!", "Nothing here yet. Type a song name in the search bar!", "Can't find it. Try another name in the search bar!", "All empty. Type in the search bar and the music will come!", "Oh no, not a single song. Try the search bar!"])
+                    font.family: Theme.fontFamily
+                    font.pixelSize: 14
+                    color: Theme.textSecondary
+                }
+            }
         }
 
-        ScrollBar.vertical: LiquidScrollBar {}
+        Flickable {
+            id: scrollArea
+            anchors.fill: parent
+            visible: !root.isLibraryTimeline
+            contentWidth: width
+            contentHeight: contentCol.implicitHeight + 110
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+
+            onContentYChanged: {
+                if (typeof win !== "undefined" && win && typeof win.triggerBackdropUpdate === "function") {
+                    win.triggerBackdropUpdate();
+                }
+            }
+
+            ScrollBar.vertical: LiquidScrollBar {}
 
         ColumnLayout {
             id: contentCol
@@ -402,28 +1057,23 @@ Rectangle {
                     }
                 }
 
-                // Normal View Header: Title, Count & View Options (Downloads Sub-tabs)
-                // Narrow (e.g. with the Mochy panel open): the tabs drop under the title instead of
-                // pushing the whole page wider than the window
-                GridLayout {
+                // Normal View Header: Playlists / Search / Online Playlist (identical compact geometry to Timeline)
+                ColumnLayout {
                     id: headerGrid
                     Layout.fillWidth: true
                     visible: root.albumMetadata === null
-                    readonly property bool roomy: titleRow.implicitWidth + (subTabTrack.visible ? subTabTrack.implicitWidth : 120) + 48 <= width
-                    columns: roomy ? 3 : 1
-                    columnSpacing: 16
-                    rowSpacing: 12
+                    spacing: 4
+                    readonly property bool showSwitcher: root.isDownloadsView && !root.showLibraryRail
+                    readonly property bool switcherInline: showSwitcher
+                        && (normalTitleText.implicitWidth + normalCompactInline.implicitWidth + 16 <= width)
 
-                    // Title & Static Count
                     RowLayout {
-                        id: titleRow
+                        Layout.fillWidth: true
                         spacing: 12
-                        Layout.fillWidth: !headerGrid.roomy
-                        Layout.minimumWidth: 0
 
                         Text {
-                            Layout.fillWidth: !headerGrid.roomy
-                            Layout.minimumWidth: 0
+                            id: normalTitleText
+                            Layout.alignment: Qt.AlignVCenter
                             elide: Text.ElideRight
                             text: {
                                 if (!root.isDownloadsView) return root.sectionTitle;
@@ -432,142 +1082,52 @@ Rectangle {
                                 return I18n.tr("Đã tải", "Downloaded");
                             }
                             font.family: Theme.fontFamily
-                            font.pixelSize: 28
+                            font.pixelSize: (!root.isDownloadsView || root.showLibraryRail) ? 28 : 24
                             font.bold: true
                             color: Theme.textPrimary
                         }
 
-                        // Plain static text (No capsule, no border)
+                        Item { Layout.fillWidth: true }
+
+                        LibraryCompactBar {
+                            id: normalCompactInline
+                            visible: headerGrid.showSwitcher && headerGrid.switcherInline
+                            Layout.alignment: Qt.AlignVCenter
+                            accentColor: root.accentColor
+                            activeTab: root.downloadsSubTab
+                            compactLabels: headerGrid.width < 640
+                            onTabRequested: key => root.downloadsSubTab = key
+                        }
+
                         Text {
-                            visible: root.isLibraryTimeline && root.tracks && root.tracks.length > 0
-                            // "48 bài · 3 giờ 12 phút": the whole collection, whatever the search shows
-                            text: {
-                                if (!visible) return "";
-                                var n = root.tracks.length;
-                                var len = Timeline.totalLength(root.tracks);
-                                // While searching: how many of the collection are showing
-                                var count = root.searchQuery.trim() !== "" ? (root.sortedTracks.length + " / " + n) : String(n);
-                                return count + I18n.tr(" bài", n === 1 ? " song" : " songs") + (len ? " · " + I18n.tr(len.vi, len.en) : "");
-                            }
+                            visible: !root.isDownloadsView && !root.isLoading
+                            text: (root.sortedTracks ? root.sortedTracks.length + I18n.tr(" bài", " tracks") : "")
                             font.family: Theme.fontFamily
                             font.pixelSize: 13
-                            font.bold: false
+                            font.bold: true
                             color: Theme.textSecondary
-                            Layout.alignment: Qt.AlignBaseline
-                        }
-
-                        // Delight: the length as a moment of the day, in the serif voice of the group headings
-                        Text {
-                            id: lengthMoment
-                            readonly property var moment: root.isLibraryTimeline && root.tracks ? Timeline.lengthMoment(root.tracks) : null
-                            visible: moment !== null && headerGrid.width > 640
-                            text: moment ? I18n.tr(moment.vi, moment.en) : ""
-                            readonly property bool hasVietnamese: /[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/i.test(text)
-                            font.family: hasVietnamese ? "Noto Serif" : "Instrument Serif"
-                            font.italic: true
-                            font.pixelSize: hasVietnamese ? 13 : 16
-                            color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.85)
-                            Layout.alignment: Qt.AlignBaseline
-                            opacity: 0
-                            onTextChanged: { opacity = 0; fadeIn.restart(); }
-                            Component.onCompleted: fadeIn.restart()
-                            NumberAnimation { id: fadeIn; target: lengthMoment; property: "opacity"; to: 1; duration: 600; easing.type: Easing.OutCubic }
+                            Layout.alignment: Qt.AlignVCenter
                         }
                     }
 
-                    Item { Layout.fillWidth: true; visible: headerGrid.roomy }
-
-                    // Library sub-tabs [ Danh sách phát | Yêu thích | Đã tải ] as one segmented track;
-                    // the last one is remembered in win.lastLibrarySubTab
-                    Rectangle {
-                        id: subTabTrack
-                        visible: root.isDownloadsView && !root.showLibraryRail
-                        Layout.alignment: headerGrid.roomy ? (Qt.AlignVCenter | Qt.AlignRight) : (Qt.AlignVCenter | Qt.AlignLeft)
-                        implicitWidth: subTabRow.implicitWidth + 8
-                        Layout.preferredWidth: subTabRow.implicitWidth + 8
-                        Layout.preferredHeight: 40
-                        radius: 20
-                        color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.08)
-                        border.width: 1
-                        border.color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.18)
-
-                        // One shared pill moves to the active tab like slime (SlimePill, also used by
-                        // NowPlayingActionRow): the edge ahead lands first, the edge behind wobbles after it
-                        SlimePill {
-                            id: subTabPill
-                            readonly property Item target: {
-                                var keys = ["playlists", "favorites", "tracks"];
-                                return subTabRepeater.count === keys.length ? subTabRepeater.itemAt(Math.max(0, keys.indexOf(root.downloadsSubTab))) : null;
-                            }
-                            visible: target !== null
-                            targetX: subTabRow.x + (target ? target.x : 0)
-                            y: subTabRow.y
-                            targetWidth: target ? target.width : 0
-                            height: 32
-                            radius: 16
-                            color: root.accentColor   // solid pill, dark label: a thin tint over black reads muddy
-                        }
-
-                        Row {
-                            id: subTabRow
-                            anchors.centerIn: parent
-                            spacing: 2
-
-                            Repeater {
-                                id: subTabRepeater
-                                model: [
-                                    { key: "playlists", vi: "Danh sách phát", en: "Playlists", icon: "../assets/icons/material/ms-library_music-fill.svg" },
-                                    { key: "favorites", vi: "Yêu thích", en: "Favorites", icon: "../assets/icons/material/ms-favorite-fill.svg" },
-                                    { key: "tracks", vi: "Đã tải", en: "Downloaded", icon: "../assets/icons/material/ms-download.svg" }
-                                ]
-                                delegate: Rectangle {
-                                    id: subTab
-                                    required property var modelData
-                                    readonly property bool active: root.downloadsSubTab === modelData.key
-                                    // Concentric with the track: 20 - 4 = 16
-                                    width: subTabContent.implicitWidth + 28
-                                    height: 32
-                                    radius: 16
-                                    // The active fill is the sliding pill above; a tab only tints on hover
-                                    color: !subTab.active && subTabHover.hovered ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.12) : "transparent"
-                                    Behavior on color { ColorAnimation { duration: 150 } }
-                                    HoverHandler { id: subTabHover; cursorShape: Qt.PointingHandCursor }
-                                    TapHandler { onTapped: root.downloadsSubTab = subTab.modelData.key }
-                                    Accessible.role: Accessible.PageTab
-                                    Accessible.name: subTabText.text
-
-                                    Row {
-                                        id: subTabContent
-                                        anchors.centerIn: parent
-                                        spacing: 7
-                                        AppIcon {
-                                            anchors.verticalCenter: parent.verticalCenter
-                                            source: subTab.modelData.icon
-                                            iconSize: 15
-                                            color: subTab.active ? "#14100a" : Theme.textSecondary
-                                        }
-                                        Text {
-                                            id: subTabText
-                                            text: I18n.tr(subTab.modelData.vi, subTab.modelData.en)
-                                            font.family: Theme.fontFamily
-                                            font.pixelSize: 13
-                                            font.weight: subTab.active ? Font.DemiBold : Font.Medium
-                                            color: subTab.active ? "#14100a" : subTabHover.hovered ? "#ffffff" : Theme.textSecondary
-                                            Behavior on color { ColorAnimation { duration: 150 } }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
+                    // Subtitle count for Playlists when Mochy is open (matches Timeline + Mochy header rhythm)
                     Text {
-                        visible: !root.isDownloadsView && !root.isLoading
-                        text: (root.sortedTracks ? root.sortedTracks.length + I18n.tr(" bài", " tracks") : "")
+                        visible: headerGrid.showSwitcher && root.downloadsSubTab === "playlists"
+                        readonly property int plCount: (root.customPlaylists ? root.customPlaylists.length : 0) + (root.favoritePlaylists ? root.favoritePlaylists.length : 0)
+                        text: plCount + I18n.tr(" danh sách", plCount === 1 ? " playlist" : " playlists")
                         font.family: Theme.fontFamily
-                        font.pixelSize: 13
-                        font.bold: true
+                        font.pixelSize: 12
                         color: Theme.textSecondary
+                    }
+
+                    LibraryCompactBar {
+                        visible: headerGrid.showSwitcher && !headerGrid.switcherInline
+                        Layout.topMargin: 6
+                        Layout.alignment: Qt.AlignLeft
+                        accentColor: root.accentColor
+                        activeTab: root.downloadsSubTab
+                        compactLabels: true
+                        onTabRequested: key => root.downloadsSubTab = key
                     }
                 }
 
@@ -881,47 +1441,6 @@ Rectangle {
                             }
                         }
                     }
-                }
-
-                // Library controls: one row that reads like a sentence (LibraryControlBar)
-                LibraryControlBar {
-                    id: libraryTools
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: implicitHeight
-                    visible: root.isLibraryTimeline && root.tracks && root.tracks.length > 0 && !root.isSelectionMode
-                    accentColor: root.accentColor
-                    sortKey: root.sortKey
-                    sortDesc: root.sortBy === "oldest" ? false : root.sortDesc
-                    searchQuery: root.searchQuery
-                    searchPlaceholder: root.downloadsSubTab === "favorites" ? I18n.tr("Tìm trong Yêu thích", "Search Favorites") : I18n.tr("Tìm trong Đã tải", "Search Downloaded")
-                    selectionMode: root.isSelectionMode
-                    onPlayAllRequested: root.playAllRequested()
-                    onShuffleRequested: root.shufflePlayRequested()
-                    onSortKeyRequested: key => root.sortBy = key
-                    onDirectionToggled: {
-                        if (root.sortBy === "oldest") { root.sortBy = "recent"; root.sortDesc = true; }
-                        else root.sortDesc = !root.sortDesc;
-                    }
-                    onSearchEdited: text => root.searchQuery = text
-                    onSelectionToggled: {
-                        root.isSelectionMode = !root.isSelectionMode;
-                        if (!root.isSelectionMode) root.clearSelection();
-                    }
-                }
-
-                // Multi-select: takes the control row's place while selecting (LibrarySelectionBar)
-                LibrarySelectionBar {
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: implicitHeight
-                    visible: root.isLibraryTimeline && root.isSelectionMode
-                    accentColor: root.accentColor
-                    selectedCount: root.selectedTrackPaths.length
-                    totalCount: root.sortedTracks ? root.sortedTracks.length : 0
-                    onCloseRequested: { root.isSelectionMode = false; root.clearSelection(); }
-                    onSelectAllRequested: root.selectAllTracks()
-                    onClearRequested: root.clearSelection()
-                    onCreatePlaylistRequested: root.createPlaylistRequested(root.getSelectedTracks())
-                    onDeleteRequested: root.batchDeleteRequested(root.selectedTrackPaths)
                 }
 
                 // Skeleton Lazy Loading Grid (Pure Visual Shimmer, Matching TrackCard 176x250 Grid)
@@ -1457,340 +1976,6 @@ Rectangle {
 
 
 
-                // =============================================================
-                // SimpMusic Clean Horizontal List View for Downloads & Favorites
-                // =============================================================
-                ColumnLayout {
-                    id: downloadRowsColumn
-                    Layout.fillWidth: true
-                    spacing: 2
-                    visible: !root.isLoading && root.isLibraryTimeline && root.sortedTracks && root.sortedTracks.length > 0
-
-                    Repeater {
-                        id: rowsRepeater
-                        // Hidden lists keep no delegates: otherwise every track row (and its cover) stays in RAM
-                        model: downloadRowsColumn.visible ? root.sortedTracks : []
-
-                        // A row, preceded by its group heading when it opens a group (date, letter or artist)
-                        ColumnLayout {
-                            id: rowWrap
-                            Layout.fillWidth: true
-                            spacing: 2
-                            readonly property var groupStart: root.timeline.starts[index] || null
-
-                            LibraryGroupHeader {
-                                visible: rowWrap.groupStart !== null
-                                Layout.fillWidth: true
-                                Layout.preferredHeight: implicitHeight
-                                Layout.topMargin: index === 0 ? 0 : 14
-                                Layout.bottomMargin: 4
-                                group: rowWrap.groupStart
-                                compact: !!rowWrap.groupStart && rowWrap.groupStart.count < 3
-                                accentColor: root.accentColor
-                                onPlayRequested: {
-                                    var g = rowWrap.groupStart;
-                                    if (g) root.groupPlayRequested(root.sortedTracks.slice(g.index, g.index + g.count));
-                                }
-                            }
-
-                        Rectangle {
-                            id: dlRow
-                            Layout.fillWidth: true
-                            height: 54
-                            radius: 8
-                            // No box per row: a hover tint, a hairline for the playing song, a light fill when selected
-                            color: dlRow.isSelected
-                                   ? Qt.rgba(1.0, 1.0, 1.0, 0.08)
-                                   : (dlRowMouse.containsMouse ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.08) : "transparent")
-                            border.color: dlRow.isCurrentTrack
-                                          ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.45)
-                                          : (dlRowMouse.containsMouse ? Qt.rgba(1.0, 1.0, 1.0, 0.18) : "transparent")
-                            border.width: 1
-
-                            readonly property bool isCurrentTrack: !!(root.currentTrack && modelData && (root.currentTrack.path === modelData.path || (modelData.videoId && root.currentTrack.videoId === modelData.videoId) || (modelData.videoId && root.currentTrack.path && root.currentTrack.path.indexOf(modelData.videoId) !== -1)))
-                            readonly property bool isCurrentPlaying: isCurrentTrack && root.isPlaying
-                            readonly property bool isCurrentLoading: isCurrentTrack && root.isLoadingAudio && !root.isPlaying
-                            readonly property bool isSelected: !!(modelData && modelData.path && root.selectedTrackPaths.indexOf(modelData.path) !== -1)
-
-                            Behavior on color { ColorAnimation { duration: 100 } }
-                            Behavior on border.color { ColorAnimation { duration: 100 } }
-
-                            // dragged up, the song goes to the notch (#13); a long press still starts selecting
-                            NotchDragArea {
-                                id: dlRowMouse
-                                anchors.fill: parent
-                                pressAndHoldInterval: 450
-                                liftOnHold: false
-                                ghostAnchor: dlRow
-                                dragPayload: root.isSelectionMode || !modelData ? null
-                                    : ({ kind: "track", item: modelData, title: modelData.title || modelData.name || "",
-                                         image: modelData.thumbnail || modelData.cover || modelData.image || modelData.artUrl || "" })
-
-                                property bool wasLongPress: false
-
-                                onPressed: mouse => {
-                                    wasLongPress = false;
-                                }
-
-                                onPressAndHold: mouse => {
-                                    if (mouse.button === Qt.LeftButton && !root.isSelectionMode) {
-                                        wasLongPress = true;
-                                        root.isSelectionMode = true;
-                                        root.toggleTrackSelection(modelData);
-                                    }
-                                }
-
-                                onTapped: mouse => {
-                                    if (wasLongPress) {
-                                        wasLongPress = false;
-                                        return;
-                                    }
-                                    if (mouse.button === Qt.RightButton) {
-                                        var pt = dlRow.mapToItem(null, mouse.x, mouse.y);
-                                        root.trackContextMenuRequested(modelData, pt.x, pt.y);
-                                    } else {
-                                        if (root.isSelectionMode) {
-                                            root.toggleTrackSelection(modelData);
-                                        } else {
-                                            root.trackPlayRequested(modelData);
-                                        }
-                                    }
-                                }
-                            }
-
-                            RowLayout {
-                                anchors.fill: parent
-                                anchors.leftMargin: 12
-                                anchors.rightMargin: 16
-                                spacing: 14
-                                z: 1
-
-                                // Index Number / Play Icon OR Selection Checkbox
-                                Item {
-                                    width: 28
-                                    height: 28
-                                    Layout.alignment: Qt.AlignVCenter
-
-                                    // Checkbox in selection mode
-                                    Rectangle {
-                                        anchors.centerIn: parent
-                                        width: 20
-                                        height: 20
-                                        radius: 4
-                                        visible: root.isSelectionMode
-                                        color: dlRow.isSelected ? root.accentColor : "transparent"
-                                        border.color: dlRow.isSelected ? root.accentColor : Qt.rgba(1, 1, 1, 0.3)
-                                        border.width: 1.5
-
-                                        AppIcon {
-                                            anchors.centerIn: parent
-                                            visible: dlRow.isSelected
-                                            source: "../assets/icons/emblem-ok-symbolic.svg"
-                                            iconSize: 12
-                                            color: "#000000"
-                                        }
-
-                                        MouseArea {
-                                            anchors.fill: parent
-                                            cursorShape: Qt.PointingHandCursor
-                                            onClicked: root.toggleTrackSelection(modelData)
-                                        }
-                                    }
-
-                                    // Play icon / Index number in normal mode
-                                    Item {
-                                        anchors.fill: parent
-                                        visible: !root.isSelectionMode
-
-                                        CircularSpinner {
-                                            anchors.centerIn: parent
-                                            size: 15
-                                            strokeWidth: 2.0
-                                            color: root.accentColor
-                                            visible: dlRow.isCurrentLoading
-                                            running: dlRow.isCurrentLoading
-                                        }
-
-                                        AppIcon {
-                                            anchors.centerIn: parent
-                                            visible: !dlRow.isCurrentLoading && (dlRowMouse.containsMouse || dlRow.isCurrentTrack)
-                                            source: dlRow.isCurrentPlaying
-                                                    ? "../assets/icons/media-playback-pause-symbolic.svg"
-                                                    : "../assets/icons/media-playback-start-symbolic.svg"
-                                            iconSize: 15
-                                            color: dlRow.isCurrentTrack ? root.accentColor : "#ffffff"
-                                        }
-
-                                        Text {
-                                            anchors.centerIn: parent
-                                            visible: !dlRow.isCurrentLoading && !dlRowMouse.containsMouse && !dlRow.isCurrentTrack
-                                            text: String(index + 1)
-                                            color: Theme.textSecondary
-                                            font.pixelSize: 13
-                                            font.family: Theme.fontFamily
-                                        }
-                                    }
-                                }
-
-                                // Masked Artwork (42x42, radius 6, matching Home)
-                                Item {
-                                    width: 42
-                                    height: 42
-                                    Layout.alignment: Qt.AlignVCenter
-
-                                    RoundedImage {
-                                        id: dlArtImg
-                                        anchors.fill: parent
-                                        radius: 6
-                                        source: {
-                                            if (!modelData) return "";
-                                            var img = modelData.image || modelData.cover || modelData.artUrl || "";
-                                            if (!img && modelData.videoId) {
-                                                img = "https://i.ytimg.com/vi/" + modelData.videoId + "/hqdefault.jpg";
-                                            }
-                                            if (!img) return "";
-                                            return (img.startsWith("/") && !img.startsWith("file://")) ? ("file://" + img) : img;
-                                        }
-                                        fillMode: Image.PreserveAspectCrop
-                                        autoCropBlackBars: true
-                                        sourceSize: Qt.size(88, 88)
-                                        asynchronous: true
-                                        fallbackIcon: "../assets/icons/media-optical-audio-symbolic.svg"
-                                        fallbackIconSize: 20
-                                    }
-
-                                    // 1px Hairline Border Overlay on top of image (matching Home)
-                                    Rectangle {
-                                        anchors.fill: parent
-                                        radius: 6
-                                        color: "transparent"
-                                        border.color: Qt.rgba(1, 1, 1, 0.12)
-                                        border.width: 1
-                                        z: 2
-                                    }
-                                }
-
-                                // Title & Artist • Album
-                                ColumnLayout {
-                                    Layout.fillWidth: true
-                                    Layout.alignment: Qt.AlignVCenter
-                                    spacing: 2
-
-                                    Text {
-                                        Layout.fillWidth: true
-                                        text: modelData.name || modelData.title || I18n.tr("Bài hát không tên", "Unknown Track")
-                                        font.family: Theme.fontFamily
-                                        font.pixelSize: 13
-                                        font.bold: true
-                                        color: dlRow.isCurrentTrack ? root.accentColor : Theme.textPrimary
-                                        elide: Text.ElideRight
-                                        maximumLineCount: 1
-                                    }
-
-                                    Text {
-                                        Layout.fillWidth: true
-                                        text: {
-                                            var art = modelData.artist || I18n.tr("Nghệ sĩ chưa rõ", "Unknown Artist");
-                                            var alb = modelData.album || "";
-                                            return (alb && alb !== art) ? (art + " • " + alb) : art;
-                                        }
-                                        font.family: Theme.fontFamily
-                                        font.pixelSize: 12
-                                        color: Theme.textSecondary
-                                        elide: Text.ElideRight
-                                        maximumLineCount: 1
-                                    }
-                                }
-
-                                // Duration (Fixed width + AlignRight for strict column alignment)
-                                Text {
-                                    Layout.preferredWidth: 52
-                                    Layout.alignment: Qt.AlignVCenter
-                                    horizontalAlignment: Text.AlignRight
-                                    text: Timeline.formatDuration(modelData)
-                                    font.family: Theme.fontFamily
-                                    font.pixelSize: 12
-                                    font.features: { "tnum": 1 }
-                                    color: Theme.textSecondary
-                                }
-
-                                // 3-Dots Context Menu Button
-                                Rectangle {
-                                    width: 32
-                                    height: 32
-                                    radius: 16
-                                    Layout.alignment: Qt.AlignVCenter
-                                    color: dlDotsH.hovered ? Qt.rgba(1, 1, 1, 0.12) : "transparent"
-                                    HoverHandler { id: dlDotsH }
-
-                                    AppIcon {
-                                        anchors.centerIn: parent
-                                        source: "../assets/icons/view-more-symbolic.svg"
-                                        iconSize: 16
-                                        color: dlDotsH.hovered ? "#ffffff" : Theme.textSecondary
-                                    }
-
-                                    MouseArea {
-                                        anchors.fill: parent
-                                        cursorShape: Qt.PointingHandCursor
-                                        onClicked: {
-                                            var pt = dlRow.mapToItem(null, dlRow.width - 200, dlRow.height);
-                                            root.trackContextMenuRequested(modelData, pt.x, pt.y);
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        }
-                    }
-                }
-
-                // Search found nothing: say so in place, with the way back
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    Layout.topMargin: 48
-                    spacing: 14
-                    visible: !root.isLoading && root.isLibraryTimeline && root.searchQuery.trim() !== "" && root.sortedTracks.length === 0
-                    Text {
-                        Layout.fillWidth: true
-                        horizontalAlignment: Text.AlignHCenter
-                        text: I18n.tr("Không có bài nào khớp “", "Nothing matches “") + root.searchQuery.trim() + "”"
-                        font.family: Theme.fontFamily
-                        font.pixelSize: 15
-                        font.weight: Font.DemiBold
-                        color: Theme.textPrimary
-                    }
-                    Text {
-                        Layout.fillWidth: true
-                        horizontalAlignment: Text.AlignHCenter
-                        wrapMode: Text.WordWrap
-                        text: I18n.tr("Thử tên bài, tên nghệ sĩ hoặc album, gõ không dấu cũng được.", "Try a song, artist or album name.")
-                        font.family: Theme.fontFamily
-                        font.pixelSize: 13
-                        color: Theme.textSecondary
-                    }
-                    Rectangle {
-                        Layout.alignment: Qt.AlignHCenter
-                        implicitWidth: clearAllText.implicitWidth + 28
-                        implicitHeight: 34
-                        radius: 8
-                        color: "transparent"
-                        border.width: 1
-                        border.color: clearAllH.hovered ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.45) : Qt.rgba(1, 1, 1, 0.16)
-                        Text {
-                            id: clearAllText
-                            anchors.centerIn: parent
-                            text: I18n.tr("Xoá tìm kiếm", "Clear search")
-                            font.family: Theme.fontFamily
-                            font.pixelSize: 13
-                            font.weight: Font.DemiBold
-                            color: "#ffffff"
-                        }
-                        HoverHandler { id: clearAllH; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: root.searchQuery = "" }
-                    }
-                }
-
                 // Grid of tracks (Online searches, or playlists with no hero album)
                 Flow {
                     id: trackCardFlow
@@ -1807,7 +1992,7 @@ Rectangle {
                             staggerIndex: index
                             isPlaying: root.currentTrack && root.currentTrack.path === modelData.path && root.isPlaying
                             isSelectionMode: root.isSelectionMode
-                            isSelected: root.selectedTrackPaths.indexOf(modelData.path) !== -1
+                            isSelected: root.isTrackSelected(modelData)
                             onSelectionToggled: trk => root.toggleTrackSelection(trk)
                             onPlayRequested: trk => root.trackPlayRequested(trk)
                             onDetailsRequested: trk => root.trackDetailsRequested(trk)
@@ -1817,6 +2002,7 @@ Rectangle {
                 }
             }
         }
+    } // end contentStage
 
     // Automatically dismiss sort popover if user scrolls
     Connections {
@@ -1826,7 +2012,13 @@ Rectangle {
         }
     }
     ScrollEdgeFade {
+        flickable: timelineList
+        when: root.isLibraryTimeline
+        fadeLength: 40
+    }
+    ScrollEdgeFade {
         flickable: scrollArea
+        when: !root.isLibraryTimeline
         fadeLength: 40
     }
 
