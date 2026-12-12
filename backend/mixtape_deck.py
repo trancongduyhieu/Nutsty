@@ -108,9 +108,58 @@ def stop(suffix=None):
                 pass
 
 
+def _kill_strays(suffix: str) -> int:
+    """Kill every mpv started as this profile's deck (its --title=nutsty-tape<suffix> argument),
+    whoever started it: a deck left by a crashed run or by another copy of Nutsty (the installed
+    one while testing from source) keeps the IPC name, and a new deck then cannot listen on it.
+    stop() only knows the deck whose pid file it wrote. Returns how many were killed."""
+    title_arg = f"--title=nutsty-tape{suffix}"
+    killed = 0
+    try:
+        if pc.IS_WINDOWS:
+            # no quotes at all: they get mangled on the way into -Command, so no WQL -Filter either
+            script = ("Get-CimInstance Win32_Process | Where-Object Name -eq mpv.exe | "
+                      "ForEach-Object { [string]$_.ProcessId + [char]9 + $_.CommandLine }")
+            out = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
+                                 capture_output=True, text=True, timeout=8, creationflags=0x08000000).stdout
+        else:
+            out = subprocess.run(["pgrep", "-a", "mpv"], capture_output=True, text=True, timeout=4).stdout
+            out = "\n".join(ln.replace(" ", "\t", 1) for ln in out.splitlines())
+        for line in out.splitlines():
+            pid_s, _, cmdline = line.partition("\t")
+            # the exact argument, so the deck of profile "" never takes down "_user2"'s
+            if not pid_s.strip().isdigit() or title_arg not in cmdline.replace('"', " ").split():
+                continue
+            pid = int(pid_s.strip())
+            try:
+                if pc.IS_WINDOWS:
+                    subprocess.run(["taskkill", "/F", "/PID", str(pid)], capture_output=True, timeout=3,
+                                   creationflags=0x08000000)
+                else:
+                    os.kill(pid, signal.SIGTERM)
+                killed += 1
+            except Exception:
+                pass
+    except Exception as e:
+        sys.stderr.write(f"[mixtape_deck] could not look for old decks: {e}\n")
+    if killed:
+        time.sleep(0.3)   # let Windows release the pipe name
+    return killed
+
+
 def spawn(stream_args, volume=100.0, suffix=None) -> bool:
     """Start a fresh, paused, idle deck. Returns True once it answers on its IPC endpoint."""
     suffix = profile_suffix() if suffix is None else suffix
+    if _spawn_once(stream_args, volume, suffix):
+        return True
+    # usually an old deck still holding the IPC name: clear it out and try once more
+    if _kill_strays(suffix) and _spawn_once(stream_args, volume, suffix):
+        return True
+    sys.stderr.write("[mixtape_deck] the deck did not answer on its IPC endpoint\n")
+    return False
+
+
+def _spawn_once(stream_args, volume, suffix) -> bool:
     stop(suffix)
     ipc_type, address = target(suffix)
     cmd = [

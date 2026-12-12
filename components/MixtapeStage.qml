@@ -546,8 +546,10 @@ Item {
         finished = false;
         reading = false;
         noteKey = "";
+        // playing turning on with an empty deck loads it (onPlayingChanged); otherwise load here
+        var cueHere = playing || deckToken !== "";
         playing = true;
-        deckCue();
+        if (cueHere) deckCue();
     }
     readonly property real totalDur: tracks.reduce((a, t) => a + t.dur, 0)
     readonly property real elapsed: {
@@ -613,7 +615,8 @@ Item {
         easing.type: Easing.Linear
         onFinished: {
             if (win.fly <= 0) { win.flyIdx = -1; win.boxPick = -1; }
-            else if (!win.finished && !win.reading) { win.playing = true; win.deckCue(); }   // đặt xuống bàn rồi mới chạy
+            // đặt xuống bàn rồi mới chạy (onPlayingChanged nạp deck khi playing bật lên)
+            else if (!win.finished && !win.reading) { if (win.playing) win.deckCue(); else win.playing = true; }
         }
     }
     FrameAnimation {
@@ -1014,17 +1017,41 @@ Item {
         deckToken = (curTape ? curTape.mixId : "tape") + ":" + trackIdx + ":" + Date.now();
         deckStarted = false;
         deckAskedAt = Date.now();
-        playRealAudio(t, t.clipStart + pos, t.clipEnd, pos > 0.5 ? 0.3 : 1.2, deckToken);
+        // the tape's other songs ride along, next one first, so the backend looks them up while this
+        // one plays and a click on any of them starts at once
+        var rest = tracks.slice(trackIdx + 1).concat(tracks.slice(0, trackIdx));
+        playRealAudio(t, t.clipStart + pos, t.clipEnd, pos > 0.5 ? 0.3 : 1.2, deckToken, rest);
     }
     function stopDeck() {
         if (deckToken === "" && !realTape) return;
         deckToken = ""; deckStarted = false;
         apiPost("/api/mixtapes/deck", { action: "stop" });
     }
+    // leaving the room stops the deck; the tape on the desk waits paused where it was
+    function leaveRoom() {
+        if (mode === "listen") playing = false;
+        stopDeck();
+    }
+    // back in the room: a tape left on the desk mid-listen plays on from where it stopped
+    // (onPlayingChanged loads the deck; a tape that has since gone is sent back by the inbox refresh)
+    function enterRoom() {
+        if (mode === "listen" && fly >= 1 && !finished && !reading && !playing) playing = true;
+    }
     onPlayingChanged: {
-        if (!realTape || deckToken === "" || mode !== "listen") return;
+        if (!realTape || mode !== "listen") return;
+        if (deckToken === "") {
+            // nothing on the deck (back in the room after leaving it): load from where the tape is
+            if (playing && fly >= 1 && !reading && !finished) deckCue();
+            return;
+        }
         if (!playing) apiPost("/api/mixtapes/deck", { action: "pause" });
         else if (deckStarted) apiPost("/api/mixtapes/deck", { action: "resume" });
+        else if (Date.now() - deckAskedAt < 30000) {
+            // still loading: the backend keeps the pause/resume for it, asking again would restart
+            // the load (and two loads in flight used to race for the deck)
+            deckAskedAt = Date.now();
+            apiPost("/api/mixtapes/deck", { action: "resume" });
+        }
         else deckCue();
     }
     Timer {
@@ -4815,12 +4842,16 @@ function apiPost(path, payload, cb) {
     xhr.send(JSON.stringify(payload || {}));
 }
 
-function playRealAudio(trk, startSec, endSec, fadeSec, token) {
+function playRealAudio(trk, startSec, endSec, fadeSec, token, upcoming) {
     if (!trk) return;
     var vid = trk.videoId || trk.id || "";
     var p = trk.path || "";
     if (!p && !vid) return;
+    var ahead = (upcoming || []).map(function(u) {
+        return { path: u.path || "", videoId: u.videoId || u.id || "", title: u.title || "", artist: u.artist || "" };
+    });
     apiPost("/api/mixtapes/play_clip", {
+        upcoming: ahead,
         path: p,
         videoId: vid,
         start: startSec || 0,
@@ -4884,6 +4915,10 @@ function refreshInboxFromBackend() {
     apiGet("/api/mixtapes/inbox", function(st, res) {
         if (st !== 200 || !res || !res.success) return;
         var rawTapes = res.tapes || [];
+        // the tape on the desk is known by its id, not its slot: a tape that arrived meanwhile goes up
+        // front and moves every slot, and the desk would show the new tape with the old one's song
+        // and time
+        var openId = win.mode === "listen" && win.curTape ? String(win.curTape.mixId || "") : "";
         shelf.clear();
         var bx = [];
         var map = {};
@@ -4906,6 +4941,14 @@ function refreshInboxFromBackend() {
         }
         win.realTracksByTape = map;
         win.boxTapes = bx;
+        if (openId !== "") {
+            var at = -1, inBox = -1;
+            for (var s = 0; s < shelf.count; s++) if (shelf.get(s).mixId === openId) { at = s; break; }
+            for (var b = 0; at < 0 && b < bx.length; b++) if (bx[b].mixId === openId) { inBox = b; break; }
+            if (at >= 0) { win.boxPick = -1; win.tapeIdx = at; win.flyIdx = at; }
+            else if (inBox >= 0) { win.boxPick = inBox; win.flyIdx = win.shelfMax + inBox; }
+            else win.backToShelf();     // that tape is gone (expired or sent back)
+        }
         win.shelfRev++;
         if (res.draft && res.draft.tracks && res.draft.tracks.length > 0 && recList.count === 0) {
             win.recName = res.draft.name || "";

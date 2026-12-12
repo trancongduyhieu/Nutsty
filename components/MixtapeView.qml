@@ -72,7 +72,7 @@ Item {
 
     function close() {
         isOpen = false;
-        if (stageLoader.item) stageLoader.item.stopDeck();   // the tape stops when you leave the room
+        if (stageLoader.item) stageLoader.item.leaveRoom();   // the tape stops (paused) when you leave the room
         pollTimer.stop();
         seekLockChanged(false);
         closeRequested();
@@ -150,6 +150,8 @@ Item {
             stageLoader.item.openForFriend(root.pendingFriend);
             root.pendingRecordMode = false;
             root.pendingFriend = null;
+        } else {
+            stageLoader.item.enterRoom();
         }
     }
 
@@ -161,11 +163,15 @@ Item {
     }
 
     // the room answers its own keys first (arrows/Tab pick a tape, Enter opens it, Space pauses,
-    // Esc steps back to the shelf); Esc on the shelf leaves the room
-    Keys.onPressed: (e) => {
-        if (root.assetState === "ready" && stageLoader.item && stageLoader.item.handleKey(e.key)) { e.accepted = true; return; }
-        if (e.key === Qt.Key_Escape) { root.close(); e.accepted = true; }
+    // Esc steps back to the shelf); Esc on the shelf leaves the room. While it is open the app's
+    // Space/arrow shortcuts stay off (shortcuts.js claimsKeys), else Space would play the player bar
+    readonly property bool claimsKeys: isOpen
+    function takeKey(key) {
+        if (root.assetState === "ready" && stageLoader.item && stageLoader.item.handleKey(key)) return true;
+        if (key === Qt.Key_Escape) { root.close(); return true; }
+        return false;
     }
+    Keys.onPressed: (e) => { if (root.takeKey(e.key)) e.accepted = true; }
 
     // Full-window container clipped concentrically to masterContainer.radius
     Item {

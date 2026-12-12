@@ -2968,7 +2968,10 @@ Scope {
     // The keys stay off while a text field has the keyboard, or while the focused item reads them
     // itself (claimsKeys: the tick rulers, the recap story).
     readonly property bool shortcutsPanelOpen: shortcutsPanelLoader.item !== null && shortcutsPanelLoader.item.isOpen
+    // the Mixtape room plays its own deck: its keys belong to the tape even if focus slipped out of it
+    readonly property bool mixtapeOpen: mixtapeViewLoader.item !== null && mixtapeViewLoader.item.isOpen
     readonly property bool keysFree: !((searchView && searchView.isInputActiveFocus)
+                                       || win.mixtapeOpen
                                        || ShortcutKeys.isTextItem(win.activeFocusItem)
                                        || ShortcutKeys.claimsKeys(win.activeFocusItem))
 
@@ -3101,6 +3104,11 @@ Scope {
         }
         PointHandler { onActiveChanged: win.noteUserActive() }
         Keys.onPressed: (event) => {
+            if (win.mixtapeOpen) {
+                // focus slipped out of the room: its keys still go to the tape, not the player bar
+                if (mixtapeViewLoader.item.takeKey(event.key)) event.accepted = true;
+                return;
+            }
             if (event.key === Qt.Key_Space) {
                 if (searchView && searchView.isInputActiveFocus) return;
                 var af = win.activeFocusItem;

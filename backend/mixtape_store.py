@@ -6,7 +6,6 @@ Cloudflare D1 inbox/send/opened/dismiss proxying, and mpv clip preview commands.
 """
 import json
 import os
-import subprocess
 import sys
 import threading
 import time
@@ -209,43 +208,146 @@ def dismiss_slip(payload: Dict[str, Any]) -> Dict[str, Any]:
         return {"success": False, "error": str(e)}
 
 
+def _clip_media(path: str, vid: str) -> str:
+    """What the deck should open for one song of a tape. A received tape carries the sender's own
+    file path, which does not exist on this machine: then the song plays from its videoId. A local
+    path that is missing and has no videoId is still passed on, and tape_play finds the song by
+    title and artist."""
+    if vid.startswith("yt_"):
+        vid = vid[3:]
+    if path and (path.startswith(("ytdl://", "http://", "https://")) or os.path.exists(path)):
+        return path
+    if vid:
+        return f"ytdl://{vid}"
+    return path
+
+
+def _player():
+    try:
+        from . import player_daemon as pd
+    except (ImportError, ValueError):
+        import player_daemon as pd
+    return pd
+
+
+class _TapeLoader:
+    """Loads clips onto the tape deck from this resident worker, one at a time, newest request wins.
+
+    Each play used to start its own `player_daemon.py tape_play` process (~1.3 s of Python start and
+    imports before the ~1.3 s stream lookup). Those ran side by side: pressing play twice while a clip
+    loaded could let the older one finish last, take the deck with a token the room no longer waited
+    for, and the room skipped the song after 30 s of sound with a still progress line. Here a newer
+    request makes the one in flight stale (player_daemon.tape_play checks between its slow steps), a
+    pause sent while loading is kept, and the next song is resolved ahead so its URL is cached."""
+
+    def __init__(self):
+        self._cv = threading.Condition()
+        self._want = None
+        self._seq = 0
+        self._thread = None
+        self.paused = False
+        self.stopped = False     # the last word was "stop": nothing should play
+        self.active = False      # route_dispatcher keeps the worker alive while a clip loads
+
+    def request(self, req: Dict[str, Any]) -> None:
+        with self._cv:
+            self._seq += 1
+            req["seq"] = self._seq
+            self._want = req
+            self.paused = False
+            self.stopped = False
+            self.active = True
+            self._cv.notify()
+            if self._thread is None or not self._thread.is_alive():
+                self._thread = threading.Thread(target=self._run, name="tape-loader", daemon=True)
+                self._thread.start()
+        if req.get("upcoming"):
+            # the rest of the tape, looked up while this song loads: a lookup already running is
+            # shared (player_daemon.tape_resolve), so this never doubles the clip's own work
+            threading.Thread(target=self._prefetch, args=(req["seq"], req["upcoming"]),
+                             name="tape-prefetch", daemon=True).start()
+
+    def _prefetch(self, seq: int, songs) -> None:
+        try:
+            pd = _player()
+        except Exception:
+            return
+        for s in songs:
+            if self._seq != seq:       # a newer request brings its own list
+                return
+            pd.tape_prefetch([s])
+
+    def set_paused(self, on: bool) -> None:
+        with self._cv:
+            self.paused = bool(on)
+
+    def cancel(self) -> None:
+        with self._cv:
+            self._seq += 1
+            self._want = None
+            self.stopped = True
+
+    def _run(self) -> None:
+        while True:
+            with self._cv:
+                if self._want is None:
+                    self.active = False
+                    self._cv.wait(timeout=120)
+                    if self._want is None:
+                        self._thread = None
+                        return
+                req, self._want = self._want, None
+                self.active = True
+            seq = req["seq"]
+            stale = lambda: self._seq != seq   # noqa: E731
+            try:
+                pd = _player()
+                res = pd.tape_play(req["media"], req["start"], req["end"], req["fade"], req["title"],
+                                   req["artist"], req["token"], stale=stale, paused=lambda: self.paused)
+                if not res.get("success") and res.get("error") != "superseded":
+                    sys.stderr.write(f"[mixtape] clip did not start: {res}\n")
+            except Exception as e:
+                sys.stderr.write(f"[mixtape] clip failed: {e}\n")
+                continue
+            with self._cv:
+                cancelled = self.stopped and self._want is None
+            if cancelled:
+                # the room was left (stop) while this loaded: do not leave the clip playing
+                try:
+                    from . import mixtape_deck as deck
+                except (ImportError, ValueError):
+                    import mixtape_deck as deck
+                deck.stop()
+
+
+tape_loader = _TapeLoader()
+
+
 def trigger_clip_playback(payload: Dict[str, Any]) -> Dict[str, Any]:
-    """Start a trimmed clip on the room's tape deck (player_daemon.py tape_play, mixtape_deck.py):
+    """Start a trimmed clip on the room's tape deck (_TapeLoader -> player_daemon.tape_play):
     tape listening and the record desk's clip / pin previews all play there, never on the main mpv."""
-    media = str(payload.get("path") or "").strip()
-    vid = str(payload.get("videoId") or "").strip()
-    if not media and vid:
-        media = f"ytdl://{vid}"
+    media = _clip_media(str(payload.get("path") or "").strip(), str(payload.get("videoId") or "").strip())
     if not media:
         return {"success": False, "error": "Missing track path or videoId"}
     start_s = max(0.0, float(payload.get("start") or 0.0))
     end_s = max(0.0, float(payload.get("end") or 0.0))
     fade_s = max(0.0, min(5.0, float(payload.get("fade") if payload.get("fade") is not None else 1.5)))
-    title = str(payload.get("title") or "")
-    artist = str(payload.get("artist") or "")
-    daemon_py = Path(pc.APP_ROOT) / "backend" / "player_daemon.py"
-    cmd = [
-        sys.executable,
-        str(daemon_py),
-        "tape_play",
-        media,
-        f"{start_s:.2f}",
-        f"{end_s:.2f}",
-        f"{fade_s:.2f}",
-        title,
-        artist,
-        str(payload.get("token") or ""),
-    ]
-    try:
-        subprocess.Popen(
-            cmd,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            env=os.environ.copy(),
-        )
-        return {"success": True, "media": media, "start": start_s, "end": end_s, "fade": fade_s}
-    except Exception as e:
-        return {"success": False, "error": str(e)}
+    req = {
+        "media": media, "start": start_s, "end": end_s, "fade": fade_s,
+        "title": str(payload.get("title") or ""), "artist": str(payload.get("artist") or ""),
+        "token": str(payload.get("token") or ""),
+    }
+    upcoming = payload.get("upcoming") if isinstance(payload.get("upcoming"), list) else []
+    req["upcoming"] = []
+    for u in upcoming[:12]:
+        if not isinstance(u, dict):
+            continue
+        u_media = _clip_media(str(u.get("path") or "").strip(), str(u.get("videoId") or "").strip())
+        if u_media:
+            req["upcoming"].append({"media": u_media, "title": str(u.get("title") or ""),
+                                    "artist": str(u.get("artist") or "")})
+    tape_loader.request(req)
+    return {"success": True, "media": media, "start": start_s, "end": end_s, "fade": fade_s}
 
 
 def _lyric_hook(title: str, artist: str) -> str:
@@ -381,8 +483,10 @@ def handle_http_path(handler, method: str, clean_path: str, query_dict=None, req
             return True
         act = str(body.get("action") or "")
         if act in ("pause", "resume"):
+            tape_loader.set_paused(act == "pause")   # a clip still loading starts in this state
             deck.command(["set_property", "pause", act == "pause"])
         elif act == "stop":
+            tape_loader.cancel()
             deck.stop()
         else:
             handler._send_json({"success": False, "error": "unknown action"}, 400)

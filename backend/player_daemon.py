@@ -1247,6 +1247,134 @@ def get_audio_specs_dict():
 def get_status_json():
     return json.dumps(get_status_dict())
 
+def tape_media(target_file, title, artist):
+    """What the Mixtape deck opens for a tape song. A song from the sender's own library carries
+    their file path, which is not on this machine: then the same song here (a download of it), else
+    on YouTube Music by title and artist."""
+    if _is_online_path(target_file) or target_file.startswith(("http://", "https://")) \
+            or os.path.exists(target_file) or not title:
+        return target_file
+    found = find_local_downloaded_file("", title, artist)
+    if found and os.path.exists(found):
+        return found
+    try:
+        try:
+            import catalog_engine as ce
+        except ImportError:
+            from . import catalog_engine as ce
+        hits = ce.search_ytmusic(f"{title} {artist}".strip(), limit=1)
+        vid = str((hits[0] or {}).get("videoId") or "") if hits else ""
+        if vid:
+            return f"ytdl://{vid}"
+    except Exception as e:
+        sys.stderr.write(f"[player_daemon] tape song search failed: {e}\n")
+    return target_file
+
+
+# A tape song's lookup (tape_media + stream URL), shared by the clip that plays and the songs looked
+# up ahead: a click waits for a lookup already running for that song instead of starting its own.
+_TAPE_MEMO = {}
+_TAPE_MEMO_LOCK = threading.Lock()
+_TAPE_MEMO_TTL = 1800      # stream URLs live for hours; half an hour keeps clear of expiry
+
+
+def tape_resolve(target_file, title, artist):
+    """(media, stream_url, user_agent) for a tape song, from the memo when fresh."""
+    key = (target_file, title, artist)
+    with _TAPE_MEMO_LOCK:
+        ent = _TAPE_MEMO.get(key)
+        fresh = ent is not None and (not ent["ev"].is_set()
+                                     or (ent["res"][1] and time.time() - ent["at"] < _TAPE_MEMO_TTL))
+        if not fresh:
+            ent = {"ev": threading.Event(), "res": (target_file, "", DEFAULT_UA), "at": time.time()}
+            _TAPE_MEMO[key] = ent
+            if len(_TAPE_MEMO) > 64:
+                for k in [k for k, e in _TAPE_MEMO.items() if e["ev"].is_set()][:16]:
+                    _TAPE_MEMO.pop(k, None)
+    if fresh:
+        ent["ev"].wait(45)
+        return ent["res"]
+    try:
+        media = tape_media(target_file, title, artist)
+        url, ua, _, _ = _resolve_for_crossfade(media, title, artist)
+        ent["res"] = (media, url or "", ua or DEFAULT_UA)
+    except Exception as e:
+        sys.stderr.write(f"[player_daemon] tape lookup failed for {title}: {e}\n")
+    finally:
+        ent["at"] = time.time()
+        ent["ev"].set()
+    return ent["res"]
+
+
+def tape_play(target_file, clip_start, clip_end, fade_sec, title, artist, token,
+              stale=None, paused=None):
+    """Start a trimmed clip on the Mixtape room's deck (mixtape_deck.py): its own mpv, so a clip never
+    poses as the song in the player bar. stale(): True once a newer request replaced this one, checked
+    between the slow steps so an old request never takes the deck from a newer one; paused(): the
+    listener paused while it loaded, so the clip is left paused."""
+    try:
+        import mixtape_deck as deck
+    except ImportError:
+        from . import mixtape_deck as deck
+    stale = stale or (lambda: False)
+    paused = paused or (lambda: False)
+    clip_start = max(0.0, float(clip_start or 0.0))
+    clip_end = max(0.0, float(clip_end or 0.0))
+    fade_sec = max(0.0, min(5.0, float(fade_sec if fade_sec is not None else 1.5)))
+    # the tape takes over the speakers: pause the main song (it stays where it was)
+    try:
+        s_main = pc.connect_mpv_socket(IPC_TYPE, IPC_TARGET, timeout=0.4)
+        s_main.close()
+        send_mpv_cmd(["set_property", "pause", True])
+    except Exception:
+        pass
+    _, url, ua = tape_resolve(target_file, title, artist)
+    if not url:
+        return {"success": False, "error": "unresolved"}
+    if stale():
+        return {"success": False, "error": "superseded"}
+    fmt = YTDL_FORMAT_MAP.get(get_current_streaming_quality(), "774/141/251/140/bestaudio/best")
+    volume = 100.0
+    try:
+        v = xf.ipc_get(IPC_TYPE, IPC_TARGET, "volume")
+        if isinstance(v, (int, float)):
+            volume = float(v)
+    except Exception:
+        pass
+    if not deck.spawn(_mpv_stream_args(fmt, ua), volume=volume, suffix=PROFILE_SUFFIX):
+        return {"success": False, "error": "deck"}
+    opts = {}
+    if clip_start > 0:
+        opts["start"] = f"{clip_start:.2f}"
+    if clip_end > clip_start:
+        opts["end"] = f"{clip_end:.2f}"
+    af_parts = []
+    if fade_sec > 0:
+        af_parts.append(f"afade=t=in:st={clip_start:.2f}:d={fade_sec:.2f}")
+        if clip_end > clip_start + fade_sec * 1.2:
+            af_parts.append(f"afade=t=out:st={max(clip_start, clip_end - fade_sec):.2f}:d={fade_sec:.2f}")
+    if af_parts:
+        opts["af"] = ",".join(af_parts)
+    d_type, d_target = deck.target(PROFILE_SUFFIX)
+    deck.command(["set_property", "user-data/nutsty-token", token], suffix=PROFILE_SUFFIX)
+    res = xf.loadfile_with_options(d_type, d_target, url, opts)
+    if res.get("error") != "success":
+        deck.command(["loadfile", url, "replace"], suffix=PROFILE_SUFFIX)
+        if clip_start > 0:
+            deck.command(["seek", clip_start, "absolute"], suffix=PROFILE_SUFFIX)
+    if stale():
+        return {"success": False, "error": "superseded"}
+    deck.command(["set_property", "pause", bool(paused())], suffix=PROFILE_SUFFIX)
+    return {"success": True, "token": token}
+
+
+def tape_prefetch(songs):
+    """Look the tape's other songs up ahead, next one first ([{media, title, artist}]), so a click on
+    any of them or the move to the next starts in well under a second."""
+    for s in songs:
+        tape_resolve(s["media"], s["title"], s["artist"])
+
+
 def _float_arg(args, i, default=0.0):
     try:
         return float(args[i]) if len(args) > i else default
@@ -1544,62 +1672,11 @@ def execute_command(args):
             execute_command(["play", args[1], args[2], args[3], args[4], args[5]])
 
     elif action == "tape_play" and len(args) > 1:
-        # The Mixtape room's deck (mixtape_deck.py): its own mpv, so a clip never poses as the song in
-        # the player bar. args: media start end fade title artist token
-        try:
-            import mixtape_deck as deck
-        except ImportError:
-            from . import mixtape_deck as deck
-        target_file = args[1]
-        clip_start = max(0.0, _float_arg(args, 2, 0.0))
-        clip_end = max(0.0, _float_arg(args, 3, 0.0))
-        fade_sec = max(0.0, min(5.0, _float_arg(args, 4, 1.5)))
-        c_title = args[5] if len(args) > 5 else ""
-        c_artist = args[6] if len(args) > 6 else ""
-        token = args[7] if len(args) > 7 else ""
-        # the tape takes over the speakers: pause the main song (it stays where it was)
-        try:
-            s_main = pc.connect_mpv_socket(IPC_TYPE, IPC_TARGET, timeout=0.4)
-            s_main.close()
-            send_mpv_cmd(["set_property", "pause", True])
-        except Exception:
-            pass
-        url, ua, _, _ = _resolve_for_crossfade(target_file, c_title, c_artist)
-        if not url:
-            print(json.dumps({"success": False, "error": "unresolved"}))
-            return
-        fmt = YTDL_FORMAT_MAP.get(get_current_streaming_quality(), "774/141/251/140/bestaudio/best")
-        volume = 100.0
-        try:
-            v = xf.ipc_get(IPC_TYPE, IPC_TARGET, "volume")
-            if isinstance(v, (int, float)):
-                volume = float(v)
-        except Exception:
-            pass
-        if not deck.spawn(_mpv_stream_args(fmt, ua), volume=volume, suffix=PROFILE_SUFFIX):
-            print(json.dumps({"success": False, "error": "deck"}))
-            return
-        opts = {}
-        if clip_start > 0:
-            opts["start"] = f"{clip_start:.2f}"
-        if clip_end > clip_start:
-            opts["end"] = f"{clip_end:.2f}"
-        af_parts = []
-        if fade_sec > 0:
-            af_parts.append(f"afade=t=in:st={clip_start:.2f}:d={fade_sec:.2f}")
-            if clip_end > clip_start + fade_sec * 1.2:
-                af_parts.append(f"afade=t=out:st={max(clip_start, clip_end - fade_sec):.2f}:d={fade_sec:.2f}")
-        if af_parts:
-            opts["af"] = ",".join(af_parts)
-        d_type, d_target = deck.target(PROFILE_SUFFIX)
-        deck.command(["set_property", "user-data/nutsty-token", token], suffix=PROFILE_SUFFIX)
-        res = xf.loadfile_with_options(d_type, d_target, url, opts)
-        if res.get("error") != "success":
-            deck.command(["loadfile", url, "replace"], suffix=PROFILE_SUFFIX)
-            if clip_start > 0:
-                deck.command(["seek", clip_start, "absolute"], suffix=PROFILE_SUFFIX)
-        deck.command(["set_property", "pause", False], suffix=PROFILE_SUFFIX)
-        print(json.dumps({"success": True, "token": token}))
+        # args: media start end fade title artist token (mixtape_store.py runs tape_play() in its
+        # resident worker; this CLI form stays for manual tests and older callers)
+        print(json.dumps(tape_play(args[1], _float_arg(args, 2, 0.0), _float_arg(args, 3, 0.0),
+                                   _float_arg(args, 4, 1.5), args[5] if len(args) > 5 else "",
+                                   args[6] if len(args) > 6 else "", args[7] if len(args) > 7 else "")))
 
     elif action == "media_duration" and len(args) > 1:
         # Length of an upcoming track, so the player can show it the moment a blend switches to it

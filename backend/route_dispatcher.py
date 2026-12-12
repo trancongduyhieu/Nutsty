@@ -320,8 +320,10 @@ MAX_REQUESTS = 500
 
 
 def _background_busy():
-    """True while an update download, Spotify import or Spotify sync in this worker is running."""
-    for mod_name, attr in (("updater", "direct_updater"), ("spotify_importer", "importer")):
+    """True while an update download, Spotify import, Spotify sync or a Mixtape clip load in this
+    worker is running."""
+    for mod_name, attr in (("updater", "direct_updater"), ("spotify_importer", "importer"),
+                           ("mixtape_store", "tape_loader")):
         mod = sys.modules.get(mod_name) or sys.modules.get(f"backend.{mod_name}")
         job = getattr(mod, attr, None) if mod else None
         if job is not None and getattr(job, "active", False):
