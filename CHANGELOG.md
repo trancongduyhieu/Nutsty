@@ -9,6 +9,15 @@ Số phiên bản có dạng `A.B.C`, ví dụ `1.2.0`:
 
 ## [Unreleased]
 
+## [3.4.2] - 2026-12-12
+
+### Fixed
+- **Nghe được cuộn băng bạn bè gửi**: Bài trong băng giờ phát có tiếng, kể cả bài người gửi lấy từ thư viện nhạc trong máy họ. Trước đây những bài này phát im lặng rồi băng tự nhảy bài.
+- **Phím cách điều khiển cuộn băng**: Khi đang ở phòng Mixtape, phím cách và các phím mũi tên tạm dừng, phát tiếp và tua cuộn băng, không còn phát nhạc ở thanh phát nhạc bên dưới nữa.
+- **Băng không còn tự nhảy bài giữa chừng**: Bấm phát hay tạm dừng nhiều lần lúc cuộn băng đang tải không còn làm thanh tiến độ đứng yên rồi tự nhảy sang bài kế sau vài chục giây.
+- **Chuyển bài trong băng nhanh hơn**: Bấm vào bài nào trên bìa băng là nghe được bài đó sau chưa đến một giây, vì Nutsty chuẩn bị sẵn cả cuộn ngay khi bạn bắt đầu nghe.
+- **Đúng băng, đúng bài khi quay lại phòng**: Ra khỏi phòng rồi quay lại, kể cả khi vừa nhận thêm băng mới, cuộn băng trên bàn vẫn là cuộn bạn đang nghe, đúng bài và đúng thời gian, và tự phát tiếp từ chỗ đã dừng.
+
 ## [3.4.1] - 2026-12-11
 
 ### Added
