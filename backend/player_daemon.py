@@ -11,6 +11,7 @@ import math
 import socket
 import subprocess
 import threading
+from contextlib import closing, suppress
 
 try:
     from . import platform_compat as pc
@@ -63,6 +64,93 @@ LOSSLESS_SUSPEND_FILE = os.path.join(TEMP_DIR, f"nutsty_lossless_suspended{PROFI
 NOW_SOURCE_FILE = os.path.join(TEMP_DIR, f"nutsty_now_source{PROFILE_SUFFIX}.json")
 TIDAL_SKIP_FILE = os.path.join(TEMP_DIR, f"nutsty_tidal_skip{PROFILE_SUFFIX}.json")
 TIDAL_SKIP_AFTER_FAILURE_S = 600
+PLAYER_OWNERS_DIR = os.path.join(TEMP_DIR, f"nutsty_player_owners{PROFILE_SUFFIX}")
+
+def _lock_owner_file(handle, nonblocking=False):
+    """Acquire one byte of an owner marker using the platform's interprocess file lock."""
+    handle.seek(0)
+    if pc.IS_WINDOWS:
+        import msvcrt
+        mode = msvcrt.LK_NBLCK if nonblocking else msvcrt.LK_LOCK
+        msvcrt.locking(handle.fileno(), mode, 1)
+    else:
+        import fcntl
+        flags = fcntl.LOCK_EX | (fcntl.LOCK_NB if nonblocking else 0)
+        fcntl.flock(handle.fileno(), flags)
+
+def _register_player_owner(owner_dir):
+    """Each helper locks its own marker until its UI's stdin pipe closes."""
+    os.makedirs(owner_dir, exist_ok=True)
+    with pc.InterprocessLock(os.path.join(owner_dir, "guard")):
+        path = os.path.join(owner_dir, f"{os.getpid()}.lock")
+        handle = open(path, "w+b")
+        try:
+            handle.write(b"\0")
+            handle.flush()
+            _lock_owner_file(handle)
+        except Exception:
+            handle.close()
+            raise
+    return path, handle
+
+
+def _live_player_owner_count(owner_dir):
+    """An unlocked marker belongs to a crashed helper. Close before unlinking on Windows."""
+    live = 0
+    for name in os.listdir(owner_dir):
+        if not name.endswith(".lock"):
+            continue
+        path = os.path.join(owner_dir, name)
+        try:
+            with open(path, "r+b") as marker:
+                _lock_owner_file(marker, nonblocking=True)
+        except FileNotFoundError:
+            continue
+        except OSError:
+            live += 1  # Locked or inaccessible: never stop another window's player.
+        else:
+            with suppress(OSError):
+                os.remove(path)
+    return live
+
+
+def _request_mpv_quit():
+    # send_mpv_cmd calls ensure_mpv and could start a new player just to close it.
+    with suppress(OSError), closing(pc.connect_mpv_socket(IPC_TYPE, IPC_TARGET, timeout=0.8)) as sock:
+        sock.sendall(b'{"command":["quit"]}\n')
+
+
+def _release_player_owner(path, handle, owner_dir, quit_callback):
+    with pc.InterprocessLock(os.path.join(owner_dir, "guard")):
+        handle.close()
+        with suppress(OSError):
+            os.remove(path)
+        if _live_player_owner_count(owner_dir) == 0:
+            quit_callback()
+
+
+def run_player_owner():
+    """Keep the player while any window of this profile is alive, including tray windows."""
+    stream = sys.stdin
+    if stream is None and pc.IS_WINDOWS:
+        # A windowed PyInstaller executable can have a redirected pipe but no sys.stdin.
+        import _winapi
+        import msvcrt
+        fd = msvcrt.open_osfhandle(_winapi.GetStdHandle(_winapi.STD_INPUT_HANDLE), os.O_RDONLY)
+        stream = os.fdopen(fd, "rb")
+    if stream is None:
+        return
+    if not pc.IS_WINDOWS:
+        # A session shutdown may signal the whole process group before pipe EOF arrives.
+        import signal
+        signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    path, handle = _register_player_owner(PLAYER_OWNERS_DIR)
+    try:
+        while stream.read(1):
+            pass
+    finally:
+        _release_player_owner(path, handle, PLAYER_OWNERS_DIR, _request_mpv_quit)
+
 
 def record_active_play_epoch(epoch, file_path, target_vid):
     payload = {
@@ -72,11 +160,13 @@ def record_active_play_epoch(epoch, file_path, target_vid):
         "file_path": file_path,
         "timestamp": time.time()
     }
-    try:
-        with open(PLAY_REQ_FILE, "w", encoding="utf-8") as f:
-            json.dump(payload, f)
-    except Exception:
-        pass
+    # Detached workers can start out of order. Claim the request before touching mpv,
+    # and publish atomically so a concurrent resolver never sees a truncated epoch.
+    with pc.InterprocessLock(PLAY_REQ_FILE + ".lock"):
+        if not is_play_epoch_active(epoch):
+            return False
+        _write_json_file(PLAY_REQ_FILE, payload)
+        return True
 
 def get_active_play_epoch():
     try:
@@ -989,7 +1079,8 @@ def crossfade_play(file_path, title, artist, art, my_epoch, fade_at, fade_dur, i
     if not out_url or main.get("pause") is True or out_dur < 20.0 or main.get("time-pos") is None:
         return plain_play()
 
-    record_active_play_epoch(my_epoch, file_path, _target_vid_of(file_path))
+    if not record_active_play_epoch(my_epoch, file_path, _target_vid_of(file_path)):
+        return
     src_box = {}
     stream_target, in_ua, file_path, target_vid = _resolve_for_crossfade(file_path, title, artist, my_epoch,
                                                                          source_out=src_box, duration_s=track_dur)
@@ -1395,6 +1486,10 @@ def execute_command(args):
 
     action = args[0].lower()
 
+    if action == "owner":
+        run_player_owner()
+        return
+
     if action == "play" and len(args) > 1:
         xf.kill_tail(TEMP_DIR, PROFILE_SUFFIX)
         epoch_arg = 0
@@ -1422,7 +1517,8 @@ def execute_command(args):
             target_vid = target_vid.split("watch?v=")[1].split("&")[0]
 
         # Record this request as the active epoch across all OS processes
-        record_active_play_epoch(my_req_id, file_path, target_vid)
+        if not record_active_play_epoch(my_req_id, file_path, target_vid):
+            return
 
         # Priority #1: Check if online track is ALREADY downloaded locally on disk
         if is_online:
@@ -1462,7 +1558,10 @@ def execute_command(args):
             sys.stderr.write(f"[player_daemon] Aborted superseded play request #{my_req_id} (active is #{get_active_play_epoch()}) for: {file_path}\n")
             return
 
-        send_mpv_cmd(["loadfile", stream_target, "replace"])
+        with pc.InterprocessLock(PLAY_REQ_FILE + ".lock"):
+            if not is_play_epoch_active(my_req_id):
+                return
+            send_mpv_cmd(["loadfile", stream_target, "replace"])
         record_now_source(target_vid, src_box.get("source", "local"), src_box.get("tidal"))
         if src_box.get("source") == "tidal":
             enforce_listen_along_suspension()

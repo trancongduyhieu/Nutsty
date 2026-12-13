@@ -36,6 +36,17 @@ Scope {
         readonly property bool startHidden: Quickshell.env("NUTSTY_START_HIDDEN") === "1"
         visible: !win.startHidden
 
+        // mpv is detached from short-lived playback commands; this per-window stdin lease lets
+        // player_daemon stop only this profile's player after every UI window has exited.
+        Process {
+            id: playerOwnerProcess
+            command: Qt.platform.os === "windows"
+                     ? [win.appDir + "/backend/player_daemon.py", "owner"]
+                     : ["python3", win.appDir + "/backend/player_daemon.py", "owner"]
+            stdinEnabled: true
+            running: true
+        }
+
         property bool isWindowActive: true
         // Set by launcher_win.py when D3D11 falls back to the CPU rasterizer (VMs without a GPU driver)
         readonly property bool softwareRendering: Quickshell.env("NUTSTY_SOFTWARE_RENDER") === "1"
@@ -585,9 +596,10 @@ Scope {
     property var listeningAlongFriend: null
     property real pendingListenAlongSeekPosition: 0.0
     property real lastTrackSwitchTimestamp: 0.0
-    property int playEpoch: 0
+    property double playEpoch: 0  // millisecond timestamps exceed the QML int range
     property string reconciledTrackId: ""
     property real lastSeekTimestamp: 0.0
+    property double lastManualSeekTimestamp: 0
     property bool isPendingTrackSwitch: false
     property var seekDebounceTimer: seekDebounceTimer
     property var rapidNavDebounceTimer: rapidNavDebounceTimer
@@ -2536,6 +2548,8 @@ Scope {
         }
     }
     onCurrentTrackChanged: {
+        listenAlongSeekSafetyTimer.stop();
+        win.lastManualSeekTimestamp = 0;
         bassPulseWake();
         win.currentResolvedCover = "";
         win.triggerUserActiveBoost();

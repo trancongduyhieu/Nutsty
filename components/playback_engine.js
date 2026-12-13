@@ -823,7 +823,8 @@ function seekAudio(win, sec) {
         return;
     }
     win.lastLocalActionTimestamp = Date.now();
-    win.lastSeekTimestamp = Date.now();
+    if (!win.isSyncingFromFriend) win.lastManualSeekTimestamp = win.lastLocalActionTimestamp;
+    win.lastSeekTimestamp = win.lastLocalActionTimestamp;
     win.currentTime = sec;
     win.lastSyncTime = sec;
     win.lastSyncTimestamp = Date.now();
@@ -1453,6 +1454,13 @@ function handlePlayerStatus(win, data, listenAlongSeekSafetyTimer, sessionFileVi
             }
             var hasStarted = Boolean((s.is_playing && (s.time_pos > 0.05 || !s.is_loading)) || (s.time_pos && s.time_pos > 0.3));
             if (!hasStarted) {
+                // A late pause can land just after mpv opens the next track. The stale path
+                // guard above excludes the previous file. An intentional pause clears isPlaying.
+                if (isListenAlongGuest(win) && win.isPlaying && s.is_paused && s.path && !s.is_loading &&
+                        !win.mixActive && elapsed > 600 && Date.now() - (win.postLoadGraceTimestamp || 0) > 600) {
+                    win.postLoadGraceTimestamp = Date.now();
+                    Quickshell.execDetached([win.appDir + "/bin/nutsty-bridge", "resume"]);
+                }
                 // During a blend the clock runs on its own from the known blend point (smoothProgressTimer)
                 if (!win.mixActive) win.currentTime = 0.0;
                 return;
@@ -1478,6 +1486,8 @@ function handlePlayerStatus(win, data, listenAlongSeekSafetyTimer, sessionFileVi
                     listenAlongSeekSafetyTimer.restart();
                 }
             }
+            // The initial track_change precedes stream resolution. Re-anchor at actual mpv start.
+            if (win.activeCoListeners && win.activeCoListeners.length) win.syncNowPlaying(true);
         } else {
             var seekGrace = Date.now() - (win.lastSeekTimestamp || 0) < 2500;
             if (s.is_loading && !s.is_playing && (!s.time_pos || s.time_pos <= 0.3) && !seekGrace) {
@@ -1491,7 +1501,7 @@ function handlePlayerStatus(win, data, listenAlongSeekSafetyTimer, sessionFileVi
                     win.isLoadingAudio = false;
                     win.isPlaying = true;
                 } else if (s.is_paused) {
-                    if (Date.now() - win.postLoadGraceTimestamp < 2500) {
+                    if (win.isPlaying && Date.now() - win.postLoadGraceTimestamp < 2500) {
                         Quickshell.execDetached([win.appDir + "/bin/nutsty-bridge", "resume"]);
                         win.isPlaying = true;
                     } else {

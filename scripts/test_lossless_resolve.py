@@ -153,6 +153,13 @@ class LosslessResolveTest(unittest.TestCase):
         self.assertEqual(pd.resolve_media_path("ytdl://vid1", "Yellow", "Coldplay", skip_tidal=True), "https://yt/vid1")
         self.assertEqual(self.tidal.calls, [])
 
+    def test_late_worker_cannot_replace_newer_track(self):
+        epoch = 1797175177000
+        pd.record_active_play_epoch(epoch + 3, "ytdl://vid3", "vid3")
+        pd.record_active_play_epoch(epoch + 2, "ytdl://vid2", "vid2")
+        self.assertEqual(pd.get_active_play_epoch(), epoch + 3)
+        self.assertFalse(pd.is_play_epoch_active(epoch + 2))
+
     def test_superseded_epoch_ignores_tidal_result(self):
         pd.record_active_play_epoch(100, "ytdl://vid1", "vid1")
         self.tidal.on_call = lambda: pd.record_active_play_epoch(200, "ytdl://vid2", "vid2")

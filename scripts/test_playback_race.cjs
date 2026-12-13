@@ -264,4 +264,32 @@ console.log("host clock offset is removed from the position estimate...");
     assert.strictEqual(execLog.filter(c => c.includes("stream_failed")).length, 2, "once per play, not per song forever");
 }
 
+console.log("a host reports actual mpv start, and an intentional early pause stays paused...");
+{
+    const w = makeWin(5);
+    w.activeCoListeners = ['guest'];
+    skipTo(w, B);
+    const starts = [];
+    w.syncNowPlaying = () => starts.push(w.currentTime);
+    NOW += 1100;
+    PE.handlePlayerStatus(w, status(PATH_B, 0.25, true, 200), null, null);
+    assert.deepStrictEqual(starts, [0.25]);
+    w.isPlaying = false;
+    NOW += 1000;
+    PE.handlePlayerStatus(w, status(PATH_B, 0.25, false, 200), null, null);
+    assert.strictEqual(w.isPlaying, false);
+}
+console.log("guest resumes a newly opened file stuck paused at zero, never the previous file...");
+{
+    const w = makeWin(9);
+    skipTo(w, B);
+    w.listeningAlongFriend = { user_id: "host" };
+    w.isPlaying = true;
+    execLog.length = 0;
+    NOW += 1000;
+    PE.handlePlayerStatus(w, status(PATH_A, 0, false, 260), null, null);
+    assert.strictEqual(execLog.length, 0);
+    PE.handlePlayerStatus(w, status(PATH_B, 0, false, 200), null, null);
+    assert.ok(execLog.some(c => c.endsWith("resume")));
+}
 console.log("ALL PLAYBACK RACE TESTS PASSED");

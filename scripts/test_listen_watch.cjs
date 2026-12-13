@@ -97,3 +97,40 @@ test('failed polls cannot keep a silent guest or avatar alive', () => {
     assert.equal(win.activeCoListeners.length, 0);
     assert.equal(win.activeCoListenersDetails.length, 0);
 });
+
+test('a guest corrects sustained sub-second drift but ignores timing noise', () => {
+    const { win, engine } = setup({ user_id: 'A' });
+    const seeks = [];
+    Object.assign(win, { currentTrack: { videoId: 'song' }, isPlaying: true, currentTime: 10,
+        guestCanControlHost: true, lastLocalActionTimestamp: Date.now() - 2100,
+        seekLocalOnly: pos => seeks.push(pos) });
+    const follow = position => engine.syncWithHostPeer(win, { user_id: 'A',
+        now_playing: { videoId: 'song', is_playing: true, position } });
+    follow(10.08);
+    assert.deepEqual(seeks, []);
+    follow(10.75);
+    assert.deepEqual(seeks, [10.75]);
+    win.lastSeekTimestamp = Date.now();
+    follow(10.85);
+    assert.equal(seeks.length, 1);
+});
+
+test('relay timestamps compensate polling delay even with a skewed host clock', () => {
+    const { win, reply } = setup({ user_id: 'A' });
+    const seeks = [];
+    Object.assign(win, { currentTrack: { videoId: 'song' }, isPlaying: true, currentTime: 1,
+        seekLocalOnly: pos => seeks.push(pos), formatPlaybackTime: String });
+    reply({ events: [{ event: 'seek', from_id: 'A', timestamp: (now - 1100) / 1000,
+        data: { position: 30, videoId: 'song', playing: true, at: Date.now() + 5900 } }] });
+    assert.ok(Math.abs(seeks[0] - 31.1) < 0.05, 'expected 31.1s, got ' + seeks);
+});
+
+test('first frame of a host track change accounts for time queued at the relay', () => {
+    const { win, reply } = setup({ user_id: 'A' });
+    win.currentTrack = { videoId: 'old' };
+    win.playOnlineTrack = track => { win.currentTrack = track; };
+    reply({ events: [{ event: 'track_change', from_id: 'A', timestamp: (now - 1250) / 1000,
+        data: { track: { videoId: 'next' } } }] });
+    assert.equal(win.currentTrack.videoId, 'next');
+    assert.ok(Math.abs(win.pendingListenAlongSeekPosition - 1.25) < 0.05);
+});

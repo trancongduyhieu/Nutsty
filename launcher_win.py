@@ -860,6 +860,11 @@ class NutstyBridge(QObject):
         if not args:
             return -1
         cmd = [str(a) for a in args]
+        # Quickshell's Windows compat uses startStream for stdinEnabled helpers. Backend .py
+        # arguments must go through this interpreter: in packaged builds sys.executable is
+        # Nutsty.exe, whose CLI dispatcher routes the script name to its bundled module.
+        if cmd[0].lower().endswith(".py"):
+            cmd = [sys.executable, *cmd]
         if not cmd[0].lower().endswith((".exe", ".bat", ".cmd")) and os.path.isfile(cmd[0] + ".exe"):
             cmd[0] = cmd[0] + ".exe"
         try:

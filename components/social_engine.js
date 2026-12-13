@@ -212,7 +212,9 @@ function socialTick(win, notesEveryMs) {
     };
     var np = _presenceNowPlaying(win);
     var npKey = _presenceKey(np);
-    var sendPresence = np !== undefined && (npKey !== _tick.presenceKey || now - _tick.presenceAt >= PRESENCE_HEARTBEAT_MS);
+    // Refresh a live room on an existing poll, including the final state after a burst.
+    var heartbeat = win.activeCoListeners && win.activeCoListeners.length ? 4500 : PRESENCE_HEARTBEAT_MS;
+    var sendPresence = np !== undefined && (npKey !== _tick.presenceKey || now - _tick.presenceAt >= heartbeat);
     if (sendPresence) body.now_playing = np;
     var wantNotes = _tick.notesNow || now - _tick.notesAt >= (notesEveryMs || 20000);
     if (wantNotes) {
@@ -268,6 +270,21 @@ function socialTick(win, notesEveryMs) {
         var serverMs = Number(res.server_time || 0);
         var events = Array.isArray(res.events) ? res.events : [];
         if (serverMs) {
+            // Event creation and tick time use the same relay clock, even across time zones.
+            // Include half a short round trip, never the full time of a stalled request.
+            var received = Date.now();
+            var returnMs = Math.min(250, Math.max(0, received - now) / 2);
+            events.forEach(function(ev) {
+                if (!ev || !ev.timestamp || !ev.data) return;
+                var ageMs = serverMs - Number(ev.timestamp) * 1000;
+                if (!(ageMs >= 0 && ageMs < 30000)) return;
+                ev.relayAgeSec = (ageMs + returnMs) / 1000;
+                if (ev.data.at && _isFromFollowedHost(win, ev)) {
+                    var key = _followedHostKey(win);
+                    // The relay's enqueue time removes the variable wait for the next guest poll.
+                    _relayClock = { key: key, offset: received - Number(ev.data.at) - ageMs - returnMs, at: received };
+                }
+            });
             events = events.filter(function(ev) {
                 return !ev || ev.event !== "join" || !ev.timestamp ||
                        serverMs - Number(ev.timestamp) * 1000 <= LISTENER_TIMEOUT_MS;
@@ -691,7 +708,8 @@ function syncWithHostPeer(win, updated) {
     if (np.allow_control !== undefined) {
         win.guestCanControlHost = Boolean(np.allow_control);
     }
-    if (win.guestCanControlHost && ((Date.now() - win.lastTrackSwitchTimestamp < 5000) || (Date.now() - win.lastLocalActionTimestamp < 5000))) {
+    // Allow one guest poll for a local action to reach the host without undoing it.
+    if (win.guestCanControlHost && Date.now() - Math.max(win.lastTrackSwitchTimestamp || 0, win.lastLocalActionTimestamp || 0) < 1800) {
         return;
     }
     win.listeningAlongFriend = updated;
@@ -710,7 +728,7 @@ function syncWithHostPeer(win, updated) {
         if (np.is_playing === false && win.isPlaying === true) {
             win.isPlaying = false;
             win.isLoadingAudio = false;
-            Quickshell.execDetached(["python3", win.appDir + "/backend/player_daemon.py", "pause"]);
+            Quickshell.execDetached([win.appDir + "/bin/nutsty-bridge", "pause"]);
         } else if (np.is_playing === true && win.isPlaying === false) {
             win.isPlaying = true;
             Quickshell.execDetached(["python3", win.appDir + "/backend/player_daemon.py", "resume", win.currentTrack.path || ""]);
@@ -723,7 +741,7 @@ function syncWithHostPeer(win, updated) {
             win.pendingListenAlongSeekPosition = expectedPos;
         } else {
             var drift = Math.abs(win.currentTime - expectedPos);
-            if (drift > DRIFT_TOLERANCE_SEC && expectedPos >= 0) {
+            if (drift > DRIFT_TOLERANCE_SEC && expectedPos >= 0 && Date.now() - (win.lastSeekTimestamp || 0) >= 900) {
                 win.seekLocalOnly(expectedPos);
             }
         }
@@ -733,7 +751,7 @@ function syncWithHostPeer(win, updated) {
 }
 
 // Drift beyond this between host and guest is corrected with a seek
-var DRIFT_TOLERANCE_SEC = 2.0;
+var DRIFT_TOLERANCE_SEC = 0.25;
 
 function _vidOf(trk) {
     if (!trk) return "";
@@ -768,7 +786,9 @@ function _isFromFollowedHost(win, ev) {
 
 // Seconds the host's song moved on while the event was on its way (0 when paused or unknown)
 function _eventTransitSec(win, ev) {
-    if (!ev || !ev.data || !ev.data.playing || !ev.data.at || !_isFromFollowedHost(win, ev)) return 0;
+    if (!ev || !ev.data || !ev.data.playing || !ev.data.at) return 0;
+    if (ev.relayAgeSec !== undefined) return ev.relayAgeSec;
+    if (!_isFromFollowedHost(win, ev)) return 0;
     return hostStampAgeSec(_followedHostKey(win), ev.data.at, 30);
 }
 
@@ -790,6 +810,7 @@ function _eventPositionForMe(win, ev) {
 // Each time a new stamp shows up, (guest now - stamp) = clock offset + delivery delay; the smallest
 // of the recent ones is the offset plus the shortest delay, so subtracting it removes the offset
 // (Cristian / NTP style minimum filter).
+var _relayClock = null;
 var _hostClock = { key: "", lastStamp: 0, samples: [] };
 
 function hostStampAgeSec(hostKey, stamp, maxSec) {
@@ -804,6 +825,8 @@ function hostStampAgeSec(hostKey, stamp, maxSec) {
     }
     var age = raw;
     if (_hostClock.samples.length >= 3) age = raw - Math.min.apply(null, _hostClock.samples);
+    if (_relayClock && _relayClock.key === hostKey && Date.now() - _relayClock.at < 60000)
+        age = raw - _relayClock.offset;
     var limit = (maxSec > 0 ? maxSec : 600) * 1000;
     return (age > 0 && age < limit) ? age / 1000.0 : 0;
 }
@@ -834,6 +857,27 @@ function pollSocialEventsFast(win) {
 
 // Applies events from /api/notes/events or /api/social/tick (join, play/pause/seek, chat, ...)
 function handleSocialEvents(win, events) {
+    // Collapse consecutive commands from the same peer for the same song. Starting several
+    // detached players for a burst lets a slow pause overtake the final resume.
+    function transportKind(ev) {
+        if (!ev) return "";
+        if (ev.event === "seek") return "seek";
+        if (ev.event === "track_change" && ev.data && ev.data.track) return "track";
+        return (ev.event === "play" || ev.event === "resume" || ev.event === "pause") ? "playback" : "";
+    }
+    events = events.filter(function(ev, index) {
+        var next = events[index + 1];
+        var kind = transportKind(ev);
+        if (!kind || !next || (ev.from_id || ev.from_email || ev.from_tag) !==
+                (next.from_id || next.from_email || next.from_tag)) return true;
+        // Do not launch a detached pause/seek against a file about to be replaced.
+        if (transportKind(next) === "track") {
+            var target = _vidOf(next.data.track);
+            return kind !== "track" && (!target || target === _vidOf(win.currentTrack));
+        }
+        return kind !== transportKind(next) || _vidOf(ev.data) !== _vidOf(next.data);
+    });
+    var manualSeekAge = Date.now() - (win.lastManualSeekTimestamp || 0);
     for (var i = 0; i < events.length; i++) {
         var ev = events[i];
         if (!ev) continue;
@@ -903,6 +947,7 @@ function handleSocialEvents(win, events) {
         } else if (ev.event === "pause") {
             var role = sessionRole(win, ev);
             if (!role) continue;
+            if (_eventIsForOtherTrack(win, ev)) continue;
             if (role === "listener" && !win.allowCoListenerControl) {
                 _forceResyncUnauthorizedGuest(win, ev);
                 continue;
@@ -914,12 +959,12 @@ function handleSocialEvents(win, events) {
                 win.isSyncingFromFriend = true;
                 win.isPlaying = false;
                 win.isLoadingAudio = false;
-                Quickshell.execDetached(["python3", win.appDir + "/backend/player_daemon.py", "pause"]);
+                Quickshell.execDetached([win.appDir + "/bin/nutsty-bridge", "pause"]);
                 win.syncNowPlaying(true);
                 win.isSyncingFromFriend = false;
             }
             // Stop on the sender's spot so the next play starts both from one place
-            if (pPos >= 0 && Math.abs(win.currentTime - pPos) > 0.3) {
+            if (pPos >= 0 && Math.abs(win.currentTime - pPos) > 0.08) {
                 win.seekLocalOnly(pPos);
             }
             var pName = ev.from_name || I18n.tr("Bạn bè", "Friend");
@@ -957,6 +1002,15 @@ function handleSocialEvents(win, events) {
             }
             // A seek made on the previous song, arriving after the switch
             if (_eventIsForOtherTrack(win, ev)) continue;
+            // The host's manual seek is authoritative over a simultaneous guest seek. Echo the
+            // current transport state immediately so the guest does not remain at its stale spot.
+            if (role === "listener" && manualSeekAge >= 0 && manualSeekAge < 1600) {
+                var seekTarget = ev.from_id || ev.from_email || "";
+                if (seekTarget) {
+                    win.sendSocialEventFast("seek", seekTarget, listenSyncData(win, win.currentTime, true));
+                }
+                continue;
+            }
             var sPos = (ev.data && ev.data.position !== undefined) ? Number(ev.data.position) : (ev.position !== undefined ? Number(ev.position) : -1);
             if (sPos >= 0) sPos += _eventTransitSec(win, ev);
             // A catch-up (or an older host's seek, which has no `at`) that lands where we already are:
@@ -995,7 +1049,10 @@ function handleSocialEvents(win, events) {
                 if (myVid.startsWith("yt_")) myVid = myVid.replace(/^yt_/, "");
                 if (newVid !== myVid) {
                     win.isSyncingFromFriend = true;
-                    win.pendingListenAlongSeekPosition = 0;
+                    // Start near the sender even before the first post-load presence arrives.
+                    // A backed-up queue is unreliable: let the live host snapshot recover it.
+                    win.pendingListenAlongSeekPosition = tcRole === "host" && ev.relayAgeSec > DRIFT_TOLERANCE_SEC &&
+                        ev.relayAgeSec < 3 ? ev.relayAgeSec : 0;
                     win.lastTrackSwitchTimestamp = Date.now();
                     win.lastLocalActionTimestamp = Date.now();
                     if ((newTrk.path && newTrk.path.startsWith("ytdl://")) || newTrk.videoId) {
