@@ -40,6 +40,18 @@ Scope {
         // player_daemon stop only this profile's player after every UI window has exited.
         Process {
             id: playerOwnerProcess
+            stdout: SplitParser {
+                splitMarker: "\n"
+                onRead: data => {
+                    try {
+                        var ready = JSON.parse(data);
+                        if (ready.videoId === win.listenAlongPrebufferVid) {
+                            ready.at = Date.now();
+                            win.listenPrefix = ready;
+                        }
+                    } catch (e) {}
+                }
+            }
             command: Qt.platform.os === "windows"
                      ? [win.appDir + "/backend/player_daemon.py", "owner"]
                      : ["python3", win.appDir + "/backend/player_daemon.py", "owner"]
@@ -596,6 +608,7 @@ Scope {
     property var listeningAlongFriend: null
     property real pendingListenAlongSeekPosition: 0.0
     property double pendingListenAlongSeekAt: 0
+    property var listenPrefix: null
     property string listenAlongPrebufferVid: ""
     property double lastHostSwitchTimestamp: 0
     property real lastTrackSwitchTimestamp: 0.0
@@ -1720,15 +1733,18 @@ Scope {
     function updateListenAlongPrebuffer(videoId) {
         var vid = String(videoId || "").replace(/^yt_/, "");
         if (!win.listeningAlongFriend || !/^[A-Za-z0-9_-]{11}$/.test(vid) || vid === String(win.currentTrack && (win.currentTrack.videoId || win.currentTrack.id) || "").replace(/^yt_/, "")) vid = "";
+        if (!win.listeningAlongFriend) win.listenPrefix = null;
         if (vid === win.listenAlongPrebufferVid) return;
-        listenAlongPrebufferProc.running = false;
         win.listenAlongPrebufferVid = vid;
-        if (vid) {
-            listenAlongPrebufferProc.command = (Qt.platform.os === "windows" ? [] : ["python3"]).concat(
-                        [win.appDir + "/backend/player_daemon.py", "prebuffer", vid]);
-            listenAlongPrebufferProc.running = true;
-        }
+        playerOwnerProcess.write("prefetch " + (vid || "-") + "\n");
     }
+
+    function playPrepared(args) {
+        if (!playerOwnerProcess.running) return false;
+        playerOwnerProcess.write("prepared " + JSON.stringify(args) + "\n");
+        return true;
+    }
+    function sendTrackReady() { SocialEngine.sendTrackReady(win); }
 
     // Relay request budget (Cloudflare Workers free plan: 100k requests a day for every user
     // together). Listen Along keeps the fast cadence; otherwise the polls slow down while the window
@@ -1736,7 +1752,7 @@ Scope {
     // send an invite or a chat. Friend requests also arrive as events, so the friends list polls rarely.
     readonly property bool anyFriendOnline: (win.friendsNotes || []).some(function(n) { return n && n.is_online === true; })
     readonly property bool socialInBackground: !win.visible || (typeof win.minimized !== "undefined" && win.minimized === true)
-    // Keep credentials in the profile helper. Only wake hints cross stdout.
+    // Keep credentials in the profile helper. Only wake hints and playback cues cross stdout.
     property bool roomSocketReady: false
     Process {
         id: roomSocket
@@ -1751,7 +1767,8 @@ Scope {
                 if (!roomSocket.running) return;
                 var hint = data.trim();
                 if (hint === "ready" || hint === "offline") win.roomSocketReady = hint === "ready";
-                if (hint === "wake" || hint === "ready") SocialEngine.socketWake(win);
+                if (hint.charAt(0) === "{") SocialEngine.receiveTrackReady(win, hint);
+                if (hint === "wake" || hint === "ready" || hint.charAt(0) === "{") SocialEngine.socketWake(win);
             }
         }
     }
@@ -6995,16 +7012,10 @@ Scope {
         repeat: false
         property string targetVid: ""
         onTriggered: {
-            if (targetVid) {
+            if (targetVid && !win.listeningAlongFriend) {
                 Quickshell.execDetached(["python3", win.appDir + "/backend/player_daemon.py", "prewarm", targetVid]);
             }
         }
-    }
-
-    Process {
-        id: listenAlongPrebufferProc
-        stdinEnabled: true
-        running: false
     }
 
     Timer {

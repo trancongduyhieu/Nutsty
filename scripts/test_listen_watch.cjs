@@ -275,3 +275,29 @@ test('soft sync slows an advanced guest then clears correction at pause', () => 
     engine.syncWithHostPeer(win, {user_id:'A', now_playing:np});
     assert.equal(rates.at(-1), 1);
 });
+
+test('socket cues only open the predicted track from the current host and never replay it', () => {
+    const {win, engine} = setup({user_id: 'host'});
+    engine.relayTime = () => now;
+    const vid = 'abcdefghijk';
+    win.listenPrefix = {videoId: vid};
+    win.listenAlongPrebufferVid = vid;
+    let plays = 0;
+    win.playOnlineTrack = track => { win.currentTrack = track; win.isLoadingAudio = true; plays++; };
+    const send = fields => engine.receiveTrackReady(win, JSON.stringify({
+        opening: true, from_id: 'host', videoId: vid, relay_ms: now - 2000, ...fields
+    }));
+    send({from_id: 'other'});
+    send({relay_ms: now - 6000});
+    send({videoId: 'zzzzzzzzzzz'});
+    assert.equal(plays, 0);
+    send({});
+    send({});
+    assert.equal(plays, 1);
+    assert.equal(win.pendingListenAlongSeekPosition, 2);
+    send({opening: false, position: 0.1, relay_ms: now - 1300});
+    assert.ok(Math.abs(win.pendingListenAlongSeekPosition - 1.4) < 0.001);
+    win.lastSeekTimestamp = Date.now() + 1;
+    send({opening: false, position: 0.1});
+    assert.ok(Math.abs(win.pendingListenAlongSeekPosition - 1.4) < 0.001);
+});

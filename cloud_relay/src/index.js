@@ -33,11 +33,11 @@ async function authenticateUser(db, userId, secretKey) {
 }
 
 // A socket is only a hint to poll /api/social/tick. It never carries event data.
-async function wakeUserSocket(env, userId) {
+async function wakeUserSocket(env, userId, body = "wake") {
   if (!env.SOCIAL_SOCKETS || !userId) return;
   try {
     const id = env.SOCIAL_SOCKETS.idFromName(String(userId));
-    await env.SOCIAL_SOCKETS.get(id).fetch("https://socket-hub/wake", { method: "POST" });
+    await env.SOCIAL_SOCKETS.get(id).fetch("https://socket-hub/wake", { method: "POST", body });
   } catch (err) {
     // The durable queue is authoritative; a disconnected/failed hint must not fail event delivery.
     console.warn("social socket wake failed", err);
@@ -342,7 +342,8 @@ export default {
       if (!(await authenticateUser(db, userId, secretKey))) return errorResponse("Unauthorized", 401);
       const id = env.SOCIAL_SOCKETS.idFromName(String(userId));
       return env.SOCIAL_SOCKETS.get(id).fetch(new Request("https://socket-hub/connect", {
-        method: "GET", headers: { Upgrade: "websocket" },
+        method: "GET", headers: { Upgrade: "websocket",
+          "X-Playback-Cues": request.headers.get("X-Playback-Cues") === "1" ? "1" : "0" },
       }));
     }
 
@@ -1077,6 +1078,21 @@ export default {
 
         if (!targetId) return errorResponse("Recipient user_id or tag required", 400);
 
+        // First-audio timing expires quickly. The regular track_change stays durable.
+        if (event === "track_ready") {
+          if (typeof data?.videoId !== "string" || !/^[A-Za-z0-9_-]{11}$/.test(data.videoId)
+              || !Number.isFinite(data.position) || !Number.isFinite(data.relay_ms))
+            return errorResponse("Invalid playback cue", 400);
+          const cue = JSON.stringify({
+            from_id: caller.id, videoId: data.videoId, position: data.position, relay_ms: data.relay_ms,
+            title: String(data.title || "").slice(0, 80), artist: String(data.artist || "").slice(0, 60),
+          });
+          const delivery = wakeUserSocket(env, targetId, cue);
+          if (ctx?.waitUntil) ctx.waitUntil(delivery);
+          else await delivery;
+          return jsonResponse({ success: true });
+        }
+
         const eventId = "evt_" + crypto.randomUUID().replace(/-/g, "").slice(0, 16);
         const now = Date.now();
         const payloadStr = JSON.stringify({
@@ -1095,8 +1111,15 @@ export default {
           .bind(eventId, targetId, user_id, event || "chat_bubble", payloadStr, now)
           .run();
 
-        if (ctx?.waitUntil) ctx.waitUntil(wakeUserSocket(env, targetId));
-        else await wakeUserSocket(env, targetId);
+        const track = event === "track_change" ? data?.track : null;
+        const vid = track?.videoId;
+        const hint = typeof vid === "string" && /^[A-Za-z0-9_-]{11}$/.test(vid)
+          ? JSON.stringify({ from_id: caller.id, videoId: vid, opening: true, relay_ms: now,
+              title: String(track.title || "").slice(0, 80), artist: String(track.artist || "").slice(0, 60) })
+          : "wake";
+        const delivery = wakeUserSocket(env, targetId, hint);
+        if (ctx?.waitUntil) ctx.waitUntil(delivery);
+        else await delivery;
 
         return jsonResponse({ success: true, event_id: eventId });
       }
@@ -1599,8 +1622,12 @@ export class SocialSocketHub {
   async fetch(request) {
     const url = new URL(request.url);
     if (url.pathname === "/wake" && request.method === "POST") {
+      const message = await request.text();
       for (const socket of this.ctx.getWebSockets()) {
-        try { socket.send("wake"); } catch (_) {}
+        try {
+          const cues = socket.deserializeAttachment()?.cues;
+          socket.send(cues && message ? message : "wake");
+        } catch (_) {}
       }
       return new Response(null, { status: 204 });
     }
@@ -1610,6 +1637,7 @@ export class SocialSocketHub {
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
     this.ctx.acceptWebSocket(server);
+    server.serializeAttachment({ cues: request.headers.get("X-Playback-Cues") === "1" });
     return new Response(null, { status: 101, webSocket: client });
   }
 

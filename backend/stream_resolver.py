@@ -5,7 +5,6 @@ Handles direct audio stream URL extraction, multi-client Innertube fallback,
 yt-dlp integration, playback history tracking, and resilient TTL stream caching.
 """
 import sys
-import io
 import os
 import json
 import time
@@ -238,18 +237,7 @@ def trim_audio_cache():
     except Exception:
         pass
 
-def prebuffer_audio(video_id):
-    """Fill a single regular audio-cache entry in the cancellable window helper."""
-    if not re.fullmatch(r"[A-Za-z0-9_-]{11}", video_id) or find_audio_disk_cache(video_id):
-        return
-    result = resolve_stream_url(video_id, cache_audio=False) or {}
-    url = result.get("stream_url", "")
-    if url.startswith("https://"):
-        _download_stream_worker(video_id, url, result.get("user_agent"), result.get("referer"),
-                                speculative=True)
-
-
-def _download_stream_worker(clean_vid, stream_url, user_agent=None, referer=None, speculative=False):
+def _download_stream_worker(clean_vid, stream_url, user_agent=None, referer=None):
     final_path = os.path.join(AUDIO_CACHE_DIR, f"{clean_vid}.opus")
     if os.path.exists(final_path) and os.path.getsize(final_path) > 65536:
         return
@@ -268,11 +256,7 @@ def _download_stream_worker(clean_vid, stream_url, user_agent=None, referer=None
 
         chunk_size = 1024 * 1024  # 1MB range chunks bypass YouTube bandwidth throttling
         start_pos = 0
-        # Quickshell can terminate a superseded prefetch during any network read.
-        # Keep only bounded, known-size songs in memory until publication.
-        if speculative and (not total_bytes or total_bytes > 16 * 1024 * 1024):
-            return
-        with (io.BytesIO() if speculative else open(tmp_path, "wb")) as f:
+        with open(tmp_path, "wb") as f:
             while True:
                 end_pos = start_pos + chunk_size - 1
                 if total_bytes and end_pos >= total_bytes:
@@ -283,9 +267,7 @@ def _download_stream_worker(clean_vid, stream_url, user_agent=None, referer=None
                 req = urllib.request.Request(stream_url, headers=h)
 
                 with urllib.request.urlopen(req, timeout=10) as resp:
-                    chunk = resp.read(chunk_size + 1) if speculative else resp.read()
-                    if speculative and (len(chunk) > chunk_size or start_pos + len(chunk) > total_bytes):
-                        return
+                    chunk = resp.read()
                     if not chunk:
                         break
                     f.write(chunk)
@@ -294,10 +276,6 @@ def _download_stream_worker(clean_vid, stream_url, user_agent=None, referer=None
                         break
                     if len(chunk) < chunk_size:
                         break
-
-            if speculative and start_pos == total_bytes:
-                with open(tmp_path, "wb") as output:
-                    output.write(f.getbuffer())
 
         if start_pos > 65536 and (not total_bytes or start_pos == total_bytes):
             os.replace(tmp_path, final_path)

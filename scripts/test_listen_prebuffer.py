@@ -1,31 +1,72 @@
-"""Check that speculative media never publishes a partial or oversized cache entry."""
+"""Exercise the same prefix and continuation ranges mpv reads, without the network."""
 import io
 import sys
-import tempfile
+import unittest
+import urllib.request
 from pathlib import Path
-from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
-import stream_resolver as streams
+from listen_buffer import Prefix, BufferServer
 
-vid = "abcdefghijk"
-with tempfile.TemporaryDirectory() as tmp, patch.object(streams, "AUDIO_CACHE_DIR", tmp), \
-        patch.object(streams, "trim_audio_cache"), patch.object(streams, "resolve_stream_url") as resolve, \
-        patch.object(streams.urllib.request, "urlopen") as fetch:
-    streams.prebuffer_audio("../wrong")
-    resolve.assert_not_called()
-    resolve.return_value = {"stream_url": "https://media.invalid/?clen=90000"}
-    fetch.return_value = io.BytesIO(b"a" * 80000)
-    streams.prebuffer_audio(vid)
-    assert not list(Path(tmp).iterdir())
-    resolve.return_value = {"stream_url": "https://media.invalid/?clen=99000000"}
-    streams.prebuffer_audio(vid)
-    assert fetch.call_count == 1
-    resolve.return_value = {"stream_url": "https://media.invalid/?clen=90000"}
-    fetch.return_value = io.BytesIO(b"a" * 90000)
-    streams.prebuffer_audio(vid)
-    resolve.assert_called_with(vid, cache_audio=False)
-    assert Path(streams.find_audio_disk_cache(vid)).stat().st_size == 90000
-    streams.prebuffer_audio(vid)
-    assert fetch.call_count == 2
-print("Listen Along prebuffer passed")
+
+class PrefixTest(unittest.TestCase):
+    def test_partial_range_and_seek(self):
+        audio = bytes(range(250)) * 8000
+        reads = []
+
+        def fetch(first, last):
+            reads.append((first, last))
+            return io.BytesIO(audio[first:last + 1])
+
+        track = Prefix("abcdefghijk", len(audio), 200, fetch)
+        track.prepare()
+        self.assertEqual(reads, [(0, 119999)])
+        server = BufferServer()
+        self.addCleanup(server.close)
+        url = server.publish(track)
+        self.assertEqual(len(reads), 1)
+        for start, end in [(0, 8000), (118000, 129000), (1200000, len(audio)-1)]:
+            req = urllib.request.Request(url, headers={"Range": f"bytes={start}-{end}"})
+            with urllib.request.urlopen(req) as resp:
+                self.assertEqual(resp.status, 206)
+                self.assertEqual(resp.read(), audio[start:end+1])
+        self.assertEqual(reads[1], (120000,129000))
+        self.assertEqual(reads[2][0], 1200000)
+        with urllib.request.urlopen(url) as response:
+            self.assertEqual(response.read(), audio)
+
+    def test_active_track_remains_seekable_when_queue_changes(self):
+        server = BufferServer()
+        self.addCleanup(server.close)
+
+        def publish(vid):
+            track = Prefix(vid, 100000, 100, lambda first, last: io.BytesIO(b"x" * (last - first + 1)))
+            track.prepare()
+            return server.publish(track)
+
+        def read(url, value):
+            req = urllib.request.Request(url, headers={"Range": value})
+            with urllib.request.urlopen(req) as response:
+                return response.read()
+
+        active = publish("abcdefghijk")
+        self.assertEqual(read(active, "bytes=0-1"), b"xx")
+        obsolete = publish("bcdefghijkl")
+        publish("cdefghijklm")
+        self.assertEqual(read(active, "bytes=99997-"), b"xxx")
+        for url, header, status in [(active, "bytes=100000-", 416), (obsolete, "bytes=0-1", 404)]:
+            with self.assertRaises(urllib.error.HTTPError) as error:
+                read(url, header)
+            self.assertEqual(error.exception.code, status)
+            error.exception.close()
+
+    def test_no_full_download(self):
+        for duration in [0, 10, 12]:
+            with self.assertRaises(ValueError):
+                Prefix("abcdefghijk", 1000000, duration, None)
+        with self.assertRaises(IOError):
+            Prefix("abcdefghijk", 1000000, 200, lambda *_:io.BytesIO(b'bad')).prepare()
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -148,7 +148,15 @@ function dispatchPlay(win, path, title, artist, image, epoch, durationSec) {
             String(plan.fade_at), String(plan.duration), String(plan.in_start || 0), dur]));
     } else {
         win.crossfadeHandoverUntil = 0;
-        Quickshell.execDetached(base.concat(["play", path, title, artist, image, String(epoch), dur]));
+        var args = ["play", path, title, artist, image, String(epoch), dur];
+        var prepared = win.listenPrefix;
+        if (isListenAlongGuest(win) && prepared && path === "ytdl://" + prepared.videoId &&
+                Date.now() - prepared.at < 900000) {
+            args.push(prepared.url, String(pendingListenPosition(win) || 0));
+            win.listenPrefix = null;
+            if (win.playPrepared && win.playPrepared(args)) return;
+        }
+        Quickshell.execDetached(base.concat(args));
     }
 }
 
@@ -1530,7 +1538,10 @@ function handlePlayerStatus(win, data, listenAlongSeekSafetyTimer, sessionFileVi
                 }
             }
             // The initial track_change precedes stream resolution. Re-anchor at actual mpv start.
-            if (win.activeCoListeners && win.activeCoListeners.length) win.syncNowPlaying(true);
+            if (win.activeCoListeners && win.activeCoListeners.length) {
+                if (win.sendTrackReady) win.sendTrackReady();
+                win.syncNowPlaying(true);
+            }
         } else {
             var seekGrace = Date.now() - (win.lastSeekTimestamp || 0) < 2500;
             if (s.is_loading && !s.is_playing && (!s.time_pos || s.time_pos <= 0.3) && !seekGrace) {

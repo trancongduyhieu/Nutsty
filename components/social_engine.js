@@ -300,6 +300,13 @@ function socialTick(win, notesEveryMs) {
                 var ageMs = serverMs - Number(ev.timestamp) * 1000;
                 if (!(ageMs >= 0 && ageMs < 30000)) return;
                 ev.relayAgeSec = (ageMs + returnMs) / 1000;
+                // A tick queued behind a network stall may have a very old server_time.
+                // Use the best recent clock sample for the prepared song, as on the socket.
+                if (ev.event === "track_change" && win.listenPrefix && _isFromFollowedHost(win, ev) &&
+                        _vidOf(ev.data.track) === win.listenPrefix.videoId) {
+                    var elapsed = relayTime(received) - Number(ev.timestamp) * 1000;
+                    if (elapsed > 0 && elapsed < 3000) ev.relayAgeSec = elapsed / 1000;
+                }
                 if (ev.data.at && _isFromFollowedHost(win, ev)) {
                     var key = _followedHostKey(win);
                     // The relay's enqueue time removes the variable wait for the next guest poll.
@@ -942,6 +949,51 @@ function pollSocialEventsFast(win) {
 }
 
 // Applies events from /api/notes/events or /api/social/tick (join, play/pause/seek, chat, ...)
+function sendTrackReady(win) {
+    var vid = _vidOf(win.currentTrack);
+    var stamp = relayTime(Date.now());
+    if (!stamp || win.listeningAlongFriend || !/^[A-Za-z0-9_-]{11}$/.test(vid)) return;
+    var data = {videoId: vid, position: win.currentTime, relay_ms: stamp,
+                title: win.currentTrack.title || "", artist: win.currentTrack.artist || ""};
+    for (var i = 0; i < win.activeCoListeners.length; ++i)
+        win.sendSocialEventFast("track_ready", win.activeCoListeners[i], data);
+}
+
+function receiveTrackReady(win, message) {
+    var cue;
+    try { cue = JSON.parse(message); } catch (e) { return; }
+    if (!_isFromFollowedHost(win, cue)) return;
+    var age = (relayTime(Date.now()) - cue.relay_ms) / 1000;
+    if (!(age >= -0.25 && age < 3)) return;
+    if (cue.opening) {
+        cue.position = 0;
+    } else if (!(cue.position >= 0 && cue.position + age < 3)) return;
+    if (cue.videoId === _vidOf(win.currentTrack)) {
+        // A loading snapshot can beat the socket after a network stall. Supply
+        // the missing start estimate, then let first audio refine it.
+        if ((!cue.opening || (win.isLoadingAudio && !win.pendingListenAlongSeekPosition)) &&
+                win.lastHostSwitchTimestamp &&
+                Date.now() - win.lastHostSwitchTimestamp < 1500 &&
+                !(win.lastManualSeekTimestamp > win.lastHostSwitchTimestamp) &&
+                !(win.lastSeekTimestamp > win.lastHostSwitchTimestamp)) {
+            var target = Math.max(0, age + cue.position);
+            if (win.isLoadingAudio) {
+                win.pendingListenAlongSeekPosition = target;
+                win.pendingListenAlongSeekAt = Date.now();
+            } else if (win.isPlaying && Math.abs(win.currentTime - target) > DRIFT_TOLERANCE_SEC) {
+                win.seekLocalOnly(target);
+            }
+        }
+        return;
+    }
+    if (!win.listenPrefix || cue.videoId !== win.listenAlongPrebufferVid ||
+            cue.videoId !== win.listenPrefix.videoId) return;
+    var track = {id: cue.videoId, videoId: cue.videoId, path: "ytdl://" + cue.videoId,
+                 title: cue.title, artist: cue.artist};
+    handleSocialEvents(win, [{event: "track_change", from_id: cue.from_id,
+        relayAgeSec: Math.max(0, age + cue.position), data: {track: track}}]);
+}
+
 function handleSocialEvents(win, events) {
     // Collapse consecutive commands from the same peer for the same song. Starting several
     // detached players for a burst lets a slow pause overtake the final resume.

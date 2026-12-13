@@ -146,8 +146,28 @@ def run_player_owner():
         signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     path, handle = _register_player_owner(PLAYER_OWNERS_DIR)
     try:
-        while stream.read(1):
-            pass
+        prefetcher = None
+        for line in stream:
+            if isinstance(line, bytes):
+                line = line.decode("ascii", errors="ignore")
+            if line.startswith("prepared ") and prefetcher:
+                try:
+                    args = json.loads(line[9:])
+                    if isinstance(args, list) and len(args) == 9 and args[0] == "play":
+                        execute_command(args)
+                except Exception as exc:
+                    print("Prepared playback failed:", type(exc).__name__, file=sys.stderr)
+            elif line.startswith("prefetch "):
+                if prefetcher is None:
+                    if __package__:
+                        from .listen_buffer import Prefetcher
+                    else:
+                        from listen_buffer import Prefetcher
+                    try:
+                        prefetcher = Prefetcher()
+                    except OSError:
+                        continue
+                prefetcher.request(line.strip().split(" ", 1)[-1])
     finally:
         _release_player_owner(path, handle, PLAYER_OWNERS_DIR, _request_mpv_quit)
 
@@ -1551,8 +1571,15 @@ def execute_command(args):
 
         meta = update_current_track_metadata(file_path, title_arg, artist_arg, art_arg)
         src_box = {"source": "local", "tidal": None}
-        stream_target = resolve_media_path(file_path, title_arg, artist_arg, my_epoch=my_req_id,
-                                           source_out=src_box, duration_s=_float_arg(args, 6)) if is_online else file_path
+        import re
+        prefix = args[7] if len(args) > 7 else ""
+        if (is_online and re.fullmatch(r"[A-Za-z0-9_-]{11}", target_vid)
+                and re.fullmatch(r"http://127[.]0[.]0[.]1:[0-9]{1,5}/[a-f0-9]{32}/" + re.escape(target_vid) + r"[.]webm", prefix)):
+            stream_target = prefix
+            src_box["source"] = "youtube"
+        else:
+            stream_target = resolve_media_path(file_path, title_arg, artist_arg, my_epoch=my_req_id,
+                                               source_out=src_box, duration_s=_float_arg(args, 6)) if is_online else file_path
 
         # Guard against stale concurrent play requests across all OS processes
         if not is_play_epoch_active(my_req_id) or not stream_target:
@@ -1562,7 +1589,12 @@ def execute_command(args):
         with pc.InterprocessLock(PLAY_REQ_FILE + ".lock"):
             if not is_play_epoch_active(my_req_id):
                 return
-            send_mpv_cmd(["loadfile", stream_target, "replace"])
+            start = _float_arg(args, 8)
+            if prefix and stream_target == prefix and 0 < start < 8:
+                send_mpv_cmd({"name": "loadfile", "url": prefix, "flags": "replace", "index": -1,
+                              "options": {"start": f"{start:.3f}"}})
+            else:
+                send_mpv_cmd(["loadfile", stream_target, "replace"])
         record_now_source(target_vid, src_box.get("source", "local"), src_box.get("tidal"))
         if src_box.get("source") == "tidal":
             enforce_listen_along_suspension()
@@ -1749,13 +1781,6 @@ def execute_command(args):
                 f.write("1")
         except Exception:
             pass
-
-    elif action == "prebuffer" and len(args) > 1:
-        try:
-            from .stream_resolver import prebuffer_audio
-        except (ImportError, ValueError):
-            from stream_resolver import prebuffer_audio
-        prebuffer_audio(args[1])
 
     elif action == "prewarm" and len(args) > 1:
         vid = args[1]

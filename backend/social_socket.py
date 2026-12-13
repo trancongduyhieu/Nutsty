@@ -1,4 +1,4 @@
-"""Per-window WebSocket wakeups. The social tick remains the event source."""
+"""Window wakeups and optional timing cues. The social tick remains authoritative."""
 import os
 import sys
 import threading
@@ -23,15 +23,17 @@ def listen(stop, url, suffix):
         if not identity:
             stop.wait(5)
             continue
-        headers = {"X-User-Id": identity["user_id"], "Authorization": "Bearer " + identity["secret_key"]}
+        headers = {"X-Playback-Cues": "1", "X-User-Id": identity["user_id"], "Authorization": "Bearer " + identity["secret_key"]}
         try:
             with connect(url, additional_headers=headers, open_timeout=6, close_timeout=1,
-                         max_size=256, compression=None) as ws:
+                         max_size=1024, compression=None) as ws:
                 print("ready", flush=True)
                 for message in ws:
                     if stop.is_set():
                         return
-                    if message == "wake":
+                    if isinstance(message, str) and message.startswith("{") and "\n" not in message:
+                        print(message, flush=True)
+                    elif message == "wake":
                         delay = 2
                         print("wake", flush=True)
         except Exception:

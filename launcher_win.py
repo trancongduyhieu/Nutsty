@@ -254,6 +254,20 @@ def check_cli_dispatch():
             mod_name = BACKEND_MAP[base_a]
             sys.argv = [a] + args[i + 1:]
             try:
+                # Windowed PyInstaller omits Python stdio even when startStream
+                # provided a pair of pipes. Restore them only for these helpers.
+                if sys.platform == "win32" and (mod_name == "social_socket" or
+                        (mod_name == "player_daemon" and sys.argv[1:2] == ["owner"])):
+                    import _winapi
+                    import msvcrt
+                    if sys.stdin is None:
+                        fd = msvcrt.open_osfhandle(_winapi.GetStdHandle(_winapi.STD_INPUT_HANDLE), os.O_RDONLY)
+                        sys.stdin = os.fdopen(fd, "r", encoding="utf-8")
+                    elif hasattr(sys.stdin, "reconfigure"):
+                        sys.stdin.reconfigure(encoding="utf-8")
+                    if isinstance(default_out, SafeLogWriter):
+                        fd = msvcrt.open_osfhandle(_winapi.GetStdHandle(_winapi.STD_OUTPUT_HANDLE), os.O_WRONLY)
+                        sys.stdout = os.fdopen(fd, "w", encoding="utf-8", buffering=1)
                 import importlib
                 mod = importlib.import_module(mod_name)
                 if hasattr(mod, "handle_cli"):
