@@ -200,6 +200,8 @@ function _isGuest(win) {
 
 function socialTick(win, notesEveryMs) {
     var now = Date.now();
+    // A stalled or failed request must not keep an offline listener visible forever.
+    _pruneSilentListeners(win);
     if (_tick.inFlight && now - _tick.startedAt < 15000) return;
     var email = win.getCurrentUserEmail();
     if (!email) return;
@@ -262,8 +264,27 @@ function socialTick(win, notesEveryMs) {
                 try { applyNotesFeed(win, res, seqAtStart, Boolean(hostId && res.watch)); } catch (e1) {}
             }
         }
-        try { handleSocialEvents(win, Array.isArray(res.events) ? res.events : []); } catch (e2) {}
+        // Both timestamps originate at the relay. Local clocks can differ by minutes.
+        var serverMs = Number(res.server_time || 0);
+        var events = Array.isArray(res.events) ? res.events : [];
+        if (serverMs) {
+            events = events.filter(function(ev) {
+                return !ev || ev.event !== "join" || !ev.timestamp ||
+                       serverMs - Number(ev.timestamp) * 1000 <= LISTENER_TIMEOUT_MS;
+            });
+        }
+        try { handleSocialEvents(win, events); } catch (e2) {}
         if (hostId && res.watch && _isGuest(win)) {
+            // The user may have switched rooms while the request was in flight.
+            var currentId = String(win.listeningAlongFriend.user_id || win.listeningAlongFriend.id || "");
+            if (currentId !== hostId || String(res.watch.user_id || res.watch.id || "") !== hostId) return;
+            // The Python backend normalizes last_active_at to seconds. Zero means explicit logout.
+            var activeSec = Number(res.watch.last_active_at);
+            if (res.watch.is_online === false && serverMs && res.watch.last_active_at != null &&
+                    serverMs - activeSec * 1000 > LISTENER_TIMEOUT_MS) {
+                exitListeningAlong(win);
+                return;
+            }
             try { syncWithHostPeer(win, res.watch); } catch (e3) {}
         }
     };
@@ -532,7 +553,7 @@ function sessionRole(win, ev) {
     return "";
 }
 
-// Guests send a join heartbeat every ~10 s while listening along. A listener that has been silent
+// Guests send a join heartbeat every ~15 s while listening along. A listener that has been silent
 // for LISTENER_TIMEOUT_MS closed the app or lost the connection without sending "leave".
 var LISTENER_TIMEOUT_MS = 35000;
 var _listenerSeenAt = {};
@@ -832,6 +853,8 @@ function handleSocialEvents(win, events) {
                 }
             }
         } else if (ev.event === "permission_update") {
+            // Only the host whose session is currently active may change guest permissions.
+            if (sessionRole(win, ev) !== "host") continue;
             if (ev.data && ev.data.allow_control !== undefined) {
                 var permNow = Boolean(ev.data.allow_control);
                 // The host repeats it on every join: only a change is news
@@ -843,20 +866,32 @@ function handleSocialEvents(win, events) {
                     : I18n.tr(hNamePerm + " đã khóa quyền điều khiển chung", hNamePerm + " disabled shared control"));
             }
         } else if (ev.event === "leave" || ev.event === "kick") {
-            var lEmail = (ev.from_email || "").trim().toLowerCase();
-            if (lEmail) {
-                if (win.activeCoListeners) {
-                    win.activeCoListeners = win.activeCoListeners.filter(function(e) { return (e || "").toLowerCase() !== lEmail; });
-                }
-                if (win.activeCoListenersDetails) {
-                    win.activeCoListenersDetails = win.activeCoListenersDetails.filter(function(d) { return (d.email || "").toLowerCase() !== lEmail; });
-                }
+            var leaveRole = sessionRole(win, ev);
+            // A leave/kick from an unrelated account is stale. In particular, display names
+            // are not identities and may be reused by a later host.
+            if (!leaveRole) continue;
+            if (leaveRole === "listener") {
+                // The compact list stores tags, but a leave may carry just a user ID.
+                var gone = [ev.from_id, ev.from_email, ev.from_tag].map(function(k) {
+                    return String(k || "").trim().toLowerCase();
+                });
+                win.activeCoListenersDetails = (win.activeCoListenersDetails || []).filter(function(d) {
+                    if (!_sameSender(d, ev)) return true;
+                    gone.push(String(d.email || d.tag || "").trim().toLowerCase());
+                    return false;
+                });
+                win.activeCoListeners = (win.activeCoListeners || []).filter(function(e) {
+                    var key = String(e || "").trim().toLowerCase();
+                    if (gone.indexOf(key) === -1) return true;
+                    delete _listenerSeenAt[key];
+                    return false;
+                });
                 if (coListenersPopover.visible) {
                     coListenersPopover.openAt(win.activeCoListenersDetails);
                 }
             }
             var fromName = ev.from_name || ev.from_email || I18n.tr("Bạn bè", "Friend");
-            if (win.listeningAlongFriend && (((win.listeningAlongFriend.user_email || "").toLowerCase() === lEmail) || win.listeningAlongFriend.user_name === ev.from_name)) {
+            if (leaveRole === "host" && win.listeningAlongFriend) {
                 win.listeningAlongFriend = null;
                 var leaveMsg = (ev.event === "kick")
                     ? I18n.tr("Bạn đã bị mời ra khỏi phòng nghe cùng", "You were removed from the co-listening session")
@@ -1416,7 +1451,7 @@ function sendListenInvite(win, friend) {
 
 function _sameSender(f, ev) {
     if (!f) return false;
-    var keys = [ev.from_id, ev.from_email].map(function(k) { return String(k || "").trim().toLowerCase(); }).filter(function(k) { return k !== ""; });
+    var keys = [ev.from_id, ev.from_email, ev.from_tag].map(function(k) { return String(k || "").trim().toLowerCase(); }).filter(function(k) { return k !== ""; });
     var fk = [f.user_id, f.id, f.tag, f.user_email, f.email].map(function(k) { return String(k || "").trim().toLowerCase(); });
     for (var i = 0; i < fk.length; i++) if (fk[i] && keys.indexOf(fk[i]) !== -1) return true;
     return false;
