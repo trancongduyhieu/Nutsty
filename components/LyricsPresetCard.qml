@@ -42,13 +42,6 @@ Item {
         font.bold: true
         color: Theme.textPrimary
     }
-    Rectangle {
-        x: strip.width + 9
-        y: strip.y
-        width: 1
-        height: strip.height
-        color: Qt.rgba(1,1,1,0.16)
-    }
 
     LyricsPresetPreview {
         id: preview
@@ -160,7 +153,7 @@ Item {
                 background: Rectangle {
                     radius: 6
                     color: sample.hovered ? Qt.rgba(root.accentColor.r,root.accentColor.g,root.accentColor.b,0.10) : "transparent"
-                    border.color: sample.visualFocus ? Theme.textPrimary : sample.chosen ? root.accentColor : "transparent"
+                    border.color: sample.visualFocus ? Theme.textPrimary : "transparent"
                 }
                 contentItem: Item {
                     Text {
@@ -174,7 +167,8 @@ Item {
                             : I18n.tr(sample.modelData.titleVi, sample.modelData.titleEn).replace(/^.*?: /, "")
                         font.family: Theme.fontFamily
                         font.pixelSize: root.narrow ? 11 : 12
-                        color: Theme.textPrimary
+                        font.weight: sample.chosen ? Font.DemiBold : Font.Normal
+                        color: sample.chosen ? root.accentColor : Theme.textPrimary
                         elide: Text.ElideRight
                     }
                     AppIcon {

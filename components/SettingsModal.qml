@@ -5371,7 +5371,7 @@ Rectangle {
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.top: parent.top
-                spacing: 5
+                spacing: 12
                 visible: root.currentTab === 1
 
                 // Master Switch: Desktop Lyrics (Frameless Row, Toggle Pinned to Right)
@@ -5430,14 +5430,9 @@ Rectangle {
                     }
                 }
 
-                Rectangle {
-                    Layout.fillWidth: true
-                    implicitHeight: 1
-                    color: Qt.rgba(1, 1, 1, 0.14)
-                }
-
                 LyricsPresetCard {
                     id: presetCard
+                    Layout.topMargin: 4
                     Layout.fillWidth: true
                     Layout.preferredHeight: implicitHeight
                     // Release the renderer outside the viewport
@@ -5468,12 +5463,6 @@ Rectangle {
                     onPicked: (presetId) => root.selectLyricsPresetRequested(presetId)
                     onCustomize: root.kineticPanelOpen = true
                 }
-                Rectangle {
-                    Layout.fillWidth: true
-                    implicitHeight: 1
-                    color: Qt.rgba(1, 1, 1, 0.14)
-                }
-
                 RowLayout {
                     Layout.fillWidth: true
                     Layout.preferredHeight: 34
@@ -6009,12 +5998,6 @@ Rectangle {
                     }
                 }
 
-                Rectangle {
-                    Layout.fillWidth: true
-                    implicitHeight: 1
-                    color: Qt.rgba(1, 1, 1, 0.14)
-                }
-
                 // Secondary Switch: Romanization (Romaji / Romaja / Pinyin)
                 Item {
                     Layout.fillWidth: true
@@ -6071,12 +6054,6 @@ Rectangle {
                             onClicked: root.toggleLyricsRomanizationRequested(!root.lyricsRomanizationEnabled)
                         }
                     }
-                }
-
-                Rectangle {
-                    Layout.fillWidth: true
-                    implicitHeight: 1
-                    color: Qt.rgba(1, 1, 1, 0.14)
                 }
 
                 // Lyrics Source Preference Row (100% Borderless, Expandable Clean Dropdown Pinned to Right)
