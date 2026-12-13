@@ -32,17 +32,18 @@ function timedWords(text, start, sung) {
     return out;
 }
 
-function build() {
+function build(lines) {
+    lines = lines || LINES;
     var lyrics = [];
-    for (var i = 0; i < LINES.length; i++) {
+    for (var i = 0; i < lines.length; i++) {
         var start = LEAD_IN + i * LINE_SPAN;
         lyrics.push({
             time: start,
             endTime: start + LINE_SPAN,
-            text: LINES[i],
+            text: lines[i],
             hasWords: true,
             isSynthetic: false,
-            words: timedWords(LINES[i], start, LINE_SPAN * SING_SHARE)
+            words: timedWords(lines[i], start, LINE_SPAN * SING_SHARE)
         });
     }
     return lyrics;

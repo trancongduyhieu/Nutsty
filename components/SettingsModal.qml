@@ -102,11 +102,18 @@ Rectangle {
     // Preset 8's own panel, laid over the dialog; the preset cards stop while it is up
     property bool kineticPanelOpen: false
     readonly property bool lyricsPreviewUsesSong: root.previewIsPlaying && !!root.previewLyrics && root.previewLyrics.length > 0
-    readonly property var demoLyrics: LyricsDemo.build()
+    readonly property var demoLyrics: LyricsDemo.build(I18n.tr([
+        "Gió khẽ lay hàng cây bên thềm",
+        "Mình đi qua mùa hạ",
+        "Nghe thành phố ngân nga",
+        "Đèn vừa lên trên con đường nhỏ",
+        "Có tiếng ai hát giữa chiều tà",
+        "La la la, mình hát theo"
+    ], LyricsDemo.LINES))
     property real demoTime: 0.0
     property real demoLastTick: 0
     onLyricsPreviewsLiveChanged: {
-        root.demoTime = 0.0;
+        root.demoTime = 4.2;
         root.demoLastTick = Date.now();
         if (!root.lyricsPreviewsLive) root.kineticPanelOpen = false;
     }
@@ -637,7 +644,7 @@ Rectangle {
         } else if (src === "youtube") {
             return I18n.tr("Phụ đề YouTube", "YouTube Subtitles");
         } else {
-            return I18n.tr("Tự động (Đa nguồn song song)", "Auto (Multi-Source)");
+            return I18n.tr("Tự động", "Automatic");
         }
     }
 
@@ -764,7 +771,7 @@ Rectangle {
         width: Math.min(600, root.width - 32)
         height: {
             if (root.currentTab === 1) {
-                return Math.min(560, root.height - 48);
+                return Math.min(634, root.height - 48);
             } else {
                 return root.isLoggedIn ? Math.min(660, root.height - 48) : Math.min(680, root.height - 48);
             }
@@ -957,7 +964,7 @@ Rectangle {
                         }
                     }
 
-                    // Tab 1: Lời bài hát Desktop
+                    // Tab 1: Lời nổi
                     Item {
                         id: tab1Btn
                         width: tab1Txt.implicitWidth
@@ -966,7 +973,7 @@ Rectangle {
                         Text {
                             id: tab1Txt
                             anchors.centerIn: parent
-                            text: I18n.tr("Lời bài hát Desktop", "Desktop Lyrics")
+                            text: I18n.tr("Lời nổi", "Desktop Lyrics")
                             font.family: Theme.fontFamily
                             font.pixelSize: 14
                             font.bold: root.currentTab === 1
@@ -1051,7 +1058,7 @@ Rectangle {
                     anchors.bottom: parent.bottom
                     height: 2
                     radius: 1
-                    color: "#ffffff"
+                    color: root.currentTab === 1 ? root.accentColor : "#ffffff"
                     readonly property Item activeBtn: [tab0Btn, tab1Btn, tab2Btn, tab3Btn, tab4Btn, tab5Btn][root.currentTab] || tab0Btn
                     x: activeBtn.x
                     width: activeBtn.width
@@ -1086,7 +1093,7 @@ Rectangle {
                     height: implicitHeight
                     // Room under the last row so an open dropdown can scroll into view
                     implicitHeight: (root.currentTab === 1
-                                     ? tab1Content.implicitHeight + (typeof lyricsSourceRowItem !== "undefined" && lyricsSourceRowItem.menuOpen ? 400 : 0)
+                                     ? tab1Content.implicitHeight + 12
                                      : root.currentTab === 2
                                        ? tab2Content.implicitHeight + (streamQualityRowItem.menuOpen || downloadQualityRowItem.menuOpen ? 240 : 30)
                                        : root.currentTab === 3
@@ -5364,7 +5371,7 @@ Rectangle {
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.top: parent.top
-                spacing: 12
+                spacing: 5
                 visible: root.currentTab === 1
 
                 // Master Switch: Desktop Lyrics (Frameless Row, Toggle Pinned to Right)
@@ -5380,19 +5387,13 @@ Rectangle {
                         spacing: 2
 
                         Text {
-                            text: I18n.tr("Hiển thị lời bài hát trên Desktop", "Desktop Lyrics Display")
+                            text: I18n.tr("Hiện lời trên màn hình", "Show desktop lyrics")
                             font.family: Theme.fontFamily
                             font.pixelSize: 14
                             font.bold: true
                             color: Theme.textPrimary
                         }
 
-                        Text {
-                            text: I18n.tr("Hiển thị lời bài hát nổi trực tiếp trên màn hình", "Display floating lyrics directly on desktop wallpaper")
-                            font.family: Theme.fontFamily
-                            font.pixelSize: 11
-                            color: Theme.textSecondary
-                        }
                     }
 
                     // Toggle Switch Pill (Pinned to Right)
@@ -5411,7 +5412,7 @@ Rectangle {
                             width: 18
                             height: 18
                             radius: 9
-                            color: "#ffffff"
+                            color: root.desktopLyricsEnabled ? "#14100a" : "#ffffff"
                             anchors.verticalCenter: parent.verticalCenter
                             x: root.desktopLyricsEnabled ? parent.width - width - 3 : 3
                             Behavior on x { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
@@ -5424,6 +5425,131 @@ Rectangle {
                             cursorShape: Qt.PointingHandCursor
                             onClicked: {
                                 root.toggleDesktopLyricsRequested(!root.desktopLyricsEnabled);
+                            }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    implicitHeight: 1
+                    color: Qt.rgba(1, 1, 1, 0.14)
+                }
+
+                LyricsPresetCard {
+                    id: presetCard
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: implicitHeight
+                    // Release the renderer outside the viewport
+                    readonly property bool inView: {
+                        settingsFlickable.contentY; settingsFlickable.height; presetCard.y; presetCard.height;
+                        if (!root.lyricsPreviewsLive) return false;
+                        var p = presetCard.mapToItem(settingsFlickable, 0, 0);
+                        return p.y + presetCard.height > 0 && p.y < settingsFlickable.height;
+                    }
+                    selectedId: root.lyricsPreset
+                    running: inView && !root.kineticPanelOpen
+                    isDemo: !root.lyricsPreviewUsesSong
+                    accentColor: root.accentColor
+                    wallpaperSource: wallStill.still
+                    magicFontFamily: root.magicFontFamily
+                    activeLyrics: root.lyricsPreviewUsesSong ? root.previewLyrics : root.demoLyrics
+                    currentTime: root.lyricsPreviewUsesSong ? root.previewTime : root.demoTime
+                    isPlaying: true
+                    currentTrack: root.lyricsPreviewUsesSong ? root.previewTrack : null
+                    lyricsRomanizationEnabled: root.lyricsRomanizationEnabled
+                    kineticOptions: root.kineticOptions
+                    colHighlight: root.lyricsHost ? root.lyricsHost.colHighlight : "#deb06c"
+                    colActiveText: root.lyricsHost ? root.lyricsHost.colActiveText : "#f8fafc"
+                    colDeadText: root.lyricsHost ? root.lyricsHost.colDeadText : "#f1f5f9"
+                    colShadowDir: root.lyricsHost ? root.lyricsHost.colShadowDir : "#a6020305"
+                    colShadowAmb: root.lyricsHost ? root.lyricsHost.colShadowAmb : "#66000000"
+                    isLightArea: root.lyricsHost ? root.lyricsHost.isLightArea : false
+                    onPicked: (presetId) => root.selectLyricsPresetRequested(presetId)
+                    onCustomize: root.kineticPanelOpen = true
+                }
+                Rectangle {
+                    Layout.fillWidth: true
+                    implicitHeight: 1
+                    color: Qt.rgba(1, 1, 1, 0.14)
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 34
+                    Text {
+                        Layout.fillWidth: true
+                        text: I18n.tr("Vị trí lời bài hát", "Lyrics position")
+                        font.family: Theme.fontFamily
+                        font.pixelSize: 14
+                        font.bold: true
+                        color: Theme.textPrimary
+                    }
+                    ComboBox {
+                        id: positionPicker
+                        readonly property var host: root.lyricsHost
+                        readonly property int span: host ? Math.max(0, host.width - host.currentPresetMaxWidth) : 0
+                        readonly property int inset: Math.min(24, Math.floor(span / 4))
+                        readonly property var offsets: [-1, inset, Math.round(span / 2), span - inset]
+                        enabled: !!host && host.width > 0
+                        model: [I18n.tr("Mặc định", "Default"), I18n.tr("Bên trái", "Left"),
+                                I18n.tr("Căn giữa", "Center"), I18n.tr("Bên phải", "Right")]
+                        currentIndex: root.customY >= 0 && host && root.customY !== host.defaultY ? -1 : offsets.indexOf(root.customX)
+                        displayText: currentIndex < 0 ? I18n.tr("Tùy chỉnh", "Custom") : model[currentIndex]
+                        onActivated: index => {
+                            if (index === 0) root.resetLyricsPositionRequested()
+                            else host.positionChanged(offsets[index], host.defaultY)
+                        }
+                        implicitWidth: 132
+                        implicitHeight: 30
+                        background: Rectangle {
+                            color: "transparent"
+                            radius: 6
+                            border.color: positionPicker.visualFocus ? root.accentColor : "transparent"
+                        }
+                        contentItem: Text {
+                            text: positionPicker.displayText
+                            color: Theme.textPrimary
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 12
+                            horizontalAlignment: Text.AlignRight
+                            verticalAlignment: Text.AlignVCenter
+                            rightPadding: 24
+                        }
+                        indicator: AppIcon {
+                            x: positionPicker.width - 18
+                            y: (positionPicker.height - height) / 2
+                            source: "../assets/icons/go-down-symbolic.svg"
+                            iconSize: 10
+                            color: root.accentColor
+                        }
+                        delegate: ItemDelegate {
+                            width: positionPicker.width
+                            height: 32
+                            contentItem: Text {
+                                text: modelData
+                                color: index === positionPicker.currentIndex ? root.accentColor : Theme.textPrimary
+                                font.family: Theme.fontFamily
+                                font.pixelSize: 12
+                            }
+                            background: Rectangle {
+                                color: index === positionPicker.highlightedIndex ? Qt.rgba(root.accentColor.r,root.accentColor.g,root.accentColor.b,0.16) : "transparent"
+                            }
+                        }
+                        popup: Popup {
+                            width: positionPicker.width
+                            implicitHeight: contentItem.implicitHeight + padding * 2
+                            padding: 5
+                            y: -height
+                            background: Rectangle {
+                                color: "#101b1d"
+                                radius: 10
+                                border.color: Qt.rgba(1,1,1,0.16)
+                            }
+                            contentItem: ListView {
+                                implicitHeight: contentHeight
+                                model: positionPicker.delegateModel
+                                currentIndex: positionPicker.highlightedIndex
                             }
                         }
                     }
@@ -5883,6 +6009,12 @@ Rectangle {
                     }
                 }
 
+                Rectangle {
+                    Layout.fillWidth: true
+                    implicitHeight: 1
+                    color: Qt.rgba(1, 1, 1, 0.14)
+                }
+
                 // Secondary Switch: Romanization (Romaji / Romaja / Pinyin)
                 Item {
                     Layout.fillWidth: true
@@ -5896,7 +6028,7 @@ Rectangle {
                         spacing: 2
 
                         Text {
-                            text: I18n.tr("Phiên âm lời bài hát Latinh (Romanization)", "Lyrics Romanization")
+                            text: I18n.tr("Phiên âm Latinh", "Lyrics Romanization")
                             font.family: Theme.fontFamily
                             font.pixelSize: 14
                             font.bold: true
@@ -5904,7 +6036,7 @@ Rectangle {
                         }
 
                         Text {
-                            text: I18n.tr("Hiển thị phát âm Romaji, Romaja, Pinyin bên dưới câu hát gốc", "Show Romaji, Romaja, and Pinyin readings under original lyrics")
+                            text: I18n.tr("Hiện cách đọc bên dưới lời gốc", "Show pronunciation below each line")
                             font.family: Theme.fontFamily
                             font.pixelSize: 11
                             color: Theme.textSecondary
@@ -5926,7 +6058,7 @@ Rectangle {
                             width: 18
                             height: 18
                             radius: 9
-                            color: "#ffffff"
+                            color: root.lyricsRomanizationEnabled ? "#14100a" : "#ffffff"
                             anchors.verticalCenter: parent.verticalCenter
                             x: root.lyricsRomanizationEnabled ? parent.width - width - 3 : 3
                             Behavior on x { NumberAnimation { duration: 150; easing.type: Easing.OutCubic } }
@@ -5941,6 +6073,12 @@ Rectangle {
                     }
                 }
 
+                Rectangle {
+                    Layout.fillWidth: true
+                    implicitHeight: 1
+                    color: Qt.rgba(1, 1, 1, 0.14)
+                }
+
                 // Lyrics Source Preference Row (100% Borderless, Expandable Clean Dropdown Pinned to Right)
                 Item {
                     id: lyricsSourceRowItem
@@ -5948,6 +6086,9 @@ Rectangle {
                     Layout.preferredHeight: 46
                     z: menuOpen ? 100 : 2
 
+                    onMenuOpenChanged: if (menuOpen) {
+                        settingsFlickable.contentY = Math.max(0, settingsFlickable.contentHeight - settingsFlickable.height)
+                    }
                     property bool menuOpen: false
 
                     Column {
@@ -5958,19 +6099,13 @@ Rectangle {
                         spacing: 2
 
                         Text {
-                            text: I18n.tr("Nguồn ưu tiên tìm kiếm lời bài hát", "Preferred Lyrics Source")
+                            text: I18n.tr("Nguồn lời ưu tiên", "Preferred Lyrics Source")
                             font.family: Theme.fontFamily
                             font.pixelSize: 13
                             font.bold: true
                             color: Theme.textPrimary
                         }
 
-                        Text {
-                            text: I18n.tr("Thứ tự ưu tiên phân giải lời bài hát (Spotify, BetterLyrics, LRCLIB...)", "Preferred source order for resolving lyrics (Spotify, BetterLyrics, LRCLIB...)")
-                            font.family: Theme.fontFamily
-                            font.pixelSize: 11
-                            color: Theme.textSecondary
-                        }
                     }
 
                     // Dropdown Trigger (Chromatic Ghost Action Button)
@@ -6029,11 +6164,11 @@ Rectangle {
                     Rectangle {
                         id: lyricsSourceDropdownMenu
                         visible: lyricsSourceRowItem.menuOpen
-                        anchors.top: lyricsSourceDropdownBtn.bottom
-                        anchors.topMargin: 6
+                        anchors.bottom: lyricsSourceDropdownBtn.top
+                        anchors.bottomMargin: 6
                         anchors.right: lyricsSourceDropdownBtn.right
-                        width: 330
-                        height: Math.min(380, lyricsSourceCol.implicitHeight + 12)
+                        width: Math.min(330, parent.width)
+                        height: Math.min(380, settingsFlickable.height - 60, lyricsSourceCol.implicitHeight + 12)
                         radius: 10
                         color: Qt.rgba(0.06 + root.accentColor.r * 0.08, 0.06 + root.accentColor.g * 0.08, 0.08 + root.accentColor.b * 0.12, 0.96)
                         border.color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.35)
@@ -6058,8 +6193,8 @@ Rectangle {
                                 readonly property var sourceOptions: [
                                     {
                                         key: "auto",
-                                        name: I18n.tr("Tự động (Đa nguồn song song)", "Auto (Multi-Source Parallel)"),
-                                        desc: I18n.tr("Gọi song song YouLyPlus, SimpMusic, LRCLIB, KuGou... với pickBest", "Parallel queries YouLyPlus, SimpMusic, LRCLIB, KuGou... with pickBest")
+                                        name: I18n.tr("Tự động", "Automatic"),
+                                        desc: I18n.tr("Tìm trên nhiều nguồn và chọn lời khớp nhất.", "Search multiple sources for the closest match.")
                                     },
                                     {
                                         key: "youlyplus",
@@ -6188,131 +6323,6 @@ Rectangle {
                     }
                 }
 
-                // Section Title
-                Text {
-                    text: I18n.tr("CHỌN MẪU GIAO DIỆN (PRESETS)", "CHOOSE DISPLAY PRESETS")
-                    font.family: Theme.fontFamily
-                    font.pixelSize: 11
-                    font.bold: true
-                    color: Theme.textMuted
-                    Layout.topMargin: 2
-                }
-
-                // Live previews: the song playing now, or the built-in demo song
-                Repeater {
-                    model: LyricsPresets.list
-
-                    delegate: LyricsPresetCard {
-                        id: presetCard
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: implicitHeight
-
-                        // Only cards inside the scrolled viewport load their preview
-                        readonly property bool inView: {
-                            settingsFlickable.contentY; settingsFlickable.height; presetCard.y; presetCard.height;
-                            if (!root.lyricsPreviewsLive) return false;
-                            var p = presetCard.mapToItem(settingsFlickable, 0, 0);
-                            return p.y + presetCard.height > 0 && p.y < settingsFlickable.height;
-                        }
-
-                        meta: modelData
-                        selected: root.lyricsPreset === modelData.id
-                        running: inView && !root.kineticPanelOpen
-                        isDemo: !root.lyricsPreviewUsesSong
-                        customizable: modelData.id === 8
-                        accentColor: root.accentColor
-                        wallpaperSource: wallStill.still
-                        magicFontFamily: root.magicFontFamily
-                        activeLyrics: root.lyricsPreviewUsesSong ? root.previewLyrics : root.demoLyrics
-                        currentTime: root.lyricsPreviewUsesSong ? root.previewTime : root.demoTime
-                        isPlaying: true
-                        currentTrack: root.lyricsPreviewUsesSong ? root.previewTrack : null
-                        lyricsRomanizationEnabled: root.lyricsRomanizationEnabled
-                        kineticOptions: root.kineticOptions
-                        colHighlight: root.lyricsHost ? root.lyricsHost.colHighlight : "#deb06c"
-                        colActiveText: root.lyricsHost ? root.lyricsHost.colActiveText : "#f8fafc"
-                        colDeadText: root.lyricsHost ? root.lyricsHost.colDeadText : "#f1f5f9"
-                        colShadowDir: root.lyricsHost ? root.lyricsHost.colShadowDir : "#a6020305"
-                        colShadowAmb: root.lyricsHost ? root.lyricsHost.colShadowAmb : "#66000000"
-                        isLightArea: root.lyricsHost ? root.lyricsHost.isLightArea : false
-                        onPicked: root.selectLyricsPresetRequested(modelData.id)
-                        onCustomize: root.kineticPanelOpen = true
-                    }
-                }
-
-                // Bottom Frameless Row: Positioning & Reset (Button Pinned to Right)
-                Item {
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 38
-
-                    Column {
-                        anchors.left: parent.left
-                        anchors.right: resetBtn.left
-                        anchors.rightMargin: 16
-                        anchors.verticalCenter: parent.verticalCenter
-                        spacing: 2
-
-                        Text {
-                            text: I18n.tr("Vị trí hiển thị trên màn hình", "Screen Display Position")
-                            font.family: Theme.fontFamily
-                            font.pixelSize: 13
-                            font.bold: true
-                            color: Theme.textPrimary
-                        }
-
-                        Text {
-                            text: (root.customX >= 0 && root.customY >= 0) ? I18n.tr("Kéo thả trực tiếp trên Desktop để dời vị trí.", "Drag directly on Desktop to reposition.") : I18n.tr("Tự động căn theo tỷ lệ màn hình • Kéo thả trực tiếp trên Desktop.", "Auto-aligned to screen ratio • Drag directly on Desktop.")
-                            font.family: Theme.fontFamily
-                            font.pixelSize: 11
-                            color: Theme.textSecondary
-                        }
-                    }
-
-                    Rectangle {
-                        id: resetBtn
-                        anchors.right: parent.right
-                        anchors.verticalCenter: parent.verticalCenter
-                        height: 28
-                        width: resetRow.implicitWidth + 16
-                        radius: 6
-                        color: resetMouse.containsMouse
-                               ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.16)
-                               : "transparent"
-                        border.width: 0
-                        Behavior on color { ColorAnimation { duration: 120 } }
-
-                        Row {
-                            id: resetRow
-                            anchors.centerIn: parent
-                            spacing: 6
-
-                            AppIcon {
-                                anchors.verticalCenter: parent.verticalCenter
-                                source: "../assets/icons/media-playlist-repeat-symbolic.svg"
-                                iconSize: 12
-                                color: root.accentColor
-                            }
-
-                            Text {
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: I18n.tr("Đặt lại mặc định", "Reset Defaults")
-                                font.family: Theme.fontFamily
-                                font.pixelSize: 11
-                                font.bold: true
-                                color: resetMouse.containsMouse ? "#ffffff" : Qt.rgba(255, 255, 255, 0.85)
-                                Behavior on color { ColorAnimation { duration: 120 } }
-                            }
-                        }
-
-                        MouseArea {
-                            id: resetMouse
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: root.resetLyricsPositionRequested()
-                        }
-                    }
-                }
             } // Close tab1Content
         } // Close inner Item
     } // Close settingsScroll

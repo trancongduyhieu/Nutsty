@@ -45,11 +45,6 @@ Rectangle {
     clip: true
     color: Qt.rgba(0.04, 0.05, 0.08, 1.0)
 
-    // Behind the wallpaper until it loads: the accent sinking into ink
-    gradient: Gradient {
-        GradientStop { position: 0.0; color: Qt.darker(root.accentColor, 3.2) }
-        GradientStop { position: 1.0; color: Qt.rgba(0.04, 0.05, 0.08, 1.0) }
-    }
 
     Image {
         id: wall
@@ -66,16 +61,13 @@ Rectangle {
     Rectangle {
         anchors.fill: parent
         visible: wall.visible
-        gradient: Gradient {
-            GradientStop { position: 0.0; color: Qt.rgba(0, 0, 0, 0.30) }
-            GradientStop { position: 1.0; color: Qt.rgba(0, 0, 0, 0.50) }
-        }
+        color: Qt.rgba(0, 0, 0, 0.38)
     }
 
     // The preset at its desktop size, scaled to fit, left-aligned like on the desktop
     Item {
         id: stage
-        readonly property real nativeW: root.meta.width
+        readonly property real nativeW: root.meta.id === 2 ? Math.min(root.meta.width, Math.max(620, root.width * 1.7)) : root.meta.width
         readonly property real nativeH: Math.max(1, view.implicitHeight)
         readonly property real fit: Math.min((root.width - 28) / nativeW, (root.height - 16) / nativeH)
         x: 14
@@ -89,7 +81,7 @@ Rectangle {
             id: view
             anchors.fill: parent
             preset: root.meta.id
-            compact: true
+            compact: false
             active: root.loaded
             activeLyrics: root.activeLyrics
             currentTime: root.live ? root.currentTime : root.heldTime
