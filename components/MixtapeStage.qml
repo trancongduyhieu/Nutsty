@@ -1192,6 +1192,7 @@ Item {
     property bool deckStarted: false       // that clip is audible (false while it loads)
     property real deckAskedAt: 0
     property real deckSeenAt: 0
+    property real deckCuePos: 0
     function deckCue() {
         if (!realTape || mode !== "listen" || reading || finished) return;
         var t = tracks[trackIdx];
@@ -1201,10 +1202,11 @@ Item {
         deckToken = (curTape ? curTape.mixId : "tape") + ":" + trackIdx + ":" + Date.now();
         deckStarted = false;
         deckAskedAt = Date.now();
+        deckCuePos = t.clipStart + pos;
         // the tape's other songs ride along, next one first, so the backend looks them up while this
         // one plays and a click on any of them starts at once
         var rest = tracks.slice(trackIdx + 1).concat(tracks.slice(0, trackIdx));
-        playRealAudio(t, t.clipStart + pos, t.clipEnd, pos > 0.5 ? 0.3 : 1.2, deckToken, rest);
+        playRealAudio(t, deckCuePos, t.clipEnd, pos > 0.5 ? 0.3 : 1.2, deckToken, rest);
     }
     function stopDeck() {
         if (deckToken === "" && !realTape) return;
@@ -1256,11 +1258,13 @@ Item {
                     if (win.deckStarted ? Date.now() - win.deckSeenAt > 4000 : waited > 20000) win.trackFailed();
                     return;
                 }
-                if (!d.idle) {
+                // mpv can leave idle while it is still opening the stream. Wait until its
+                // playback position advances before switching off the loading state.
+                if (!d.idle && (win.deckStarted || d.pos > win.deckCuePos + 0.01)) {
                     win.deckStarted = true;
                     win.deckSeenAt = Date.now();
                     win.pos = Math.max(0, Math.min(t.dur - 0.05, d.pos - t.clipStart));
-                } else if (win.deckStarted) {
+                } else if (d.idle && win.deckStarted) {
                     win.deckStarted = false; win.deckToken = "";
                     win.pos = t.dur;
                     win.endOfTrack();
