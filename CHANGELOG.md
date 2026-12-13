@@ -9,7 +9,11 @@ Số phiên bản có dạng `A.B.C`, ví dụ `1.2.0`:
 
 ## [Unreleased]
 
+### Added
+- **Chọn nhanh vị trí lời bài hát**. Bạn có thể đặt lời bên trái, ở giữa hoặc bên phải màn hình. Bạn vẫn có thể kéo lời đến vị trí tùy ý hoặc chọn “Mặc định” để đặt lại.
+
 ### Changed
+- **Xem thử 8 kiểu Lời nổi ngay trong Cài đặt**. Rê chuột qua tên từng kiểu để xem lời bài đang phát trên hình nền của bạn. Nếu chưa có lời để hiển thị, Nutsty dùng một đoạn lời mẫu. Chỉ khi bạn bấm chọn, kiểu mới được áp dụng.
 - **Đổi bài nhanh hơn khi Nghe Cùng**. Khi biết bài tiếp theo trong hàng đợi của chủ phòng, Nutsty tải trước khoảng 12 giây đầu để bạn ít phải chờ hơn khi mạng yếu.
 - **Vào lại phòng nhanh hơn**. Khi bạn quay lại, Nutsty cập nhật ngay bài và vị trí chủ phòng đang nghe để bạn bắt nhịp sớm hơn.
 - **Nghe cùng nhau ít bị lệch nhịp hơn**. Khi hai bên chỉ lệch nhau một chút, Nutsty tăng hoặc giảm nhẹ tốc độ phát trong chốc lát để nhạc khớp lại mà không phải tua đột ngột.
