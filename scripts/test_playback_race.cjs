@@ -292,4 +292,16 @@ console.log("guest resumes a newly opened file stuck paused at zero, never the p
     PE.handlePlayerStatus(w, status(PATH_B, 0, false, 200), null, null);
     assert.ok(execLog.some(c => c.endsWith("resume")));
 }
+console.log("loading time advances only a live host position, never a paused seek...");
+for (const moving of [true, false]) {
+    const w = makeWin(9);
+    skipTo(w, B);
+    w.listeningAlongFriend = { user_id: "host" };
+    w.pendingListenAlongSeekPosition = 12;
+    w.pendingListenAlongSeekAt = moving ? NOW : 0;
+    NOW += 1350;
+    PE.handlePlayerStatus(w, status(PATH_B, 0.2, true, 200), null, null);
+    assert.strictEqual(w.currentTime, moving ? 13.35 : 12);
+    assert.strictEqual(w.pendingListenAlongSeekAt, 0);
+}
 console.log("ALL PLAYBACK RACE TESTS PASSED");

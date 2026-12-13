@@ -1405,6 +1405,16 @@ function loadFailed(win, s, elapsed) {
     return elapsed > 10000 && !s.is_loading && !s.is_playing && !s.is_paused && !s.path && !s.filename;
 }
 
+// A pending position is a sample taken before resolution, not the position at first audio.
+function takePendingListenPosition(win) {
+    var position = win.pendingListenAlongSeekPosition;
+    if (win.listeningAlongFriend && win.pendingListenAlongSeekAt > 0)
+        position += Math.max(0, Date.now() - win.pendingListenAlongSeekAt) / 1000;
+    win.pendingListenAlongSeekAt = 0;
+    win.pendingListenAlongSeekPosition = 0;
+    return position;
+}
+
 function handlePlayerStatus(win, data, listenAlongSeekSafetyTimer, sessionFileView) {
     try {
         var s = JSON.parse(data);
@@ -1478,8 +1488,7 @@ function handlePlayerStatus(win, data, listenAlongSeekSafetyTimer, sessionFileVi
                 win.totalDuration = trackDur;
             }
             if (win.pendingListenAlongSeekPosition > 0) {
-                var p = win.pendingListenAlongSeekPosition;
-                win.pendingListenAlongSeekPosition = 0;
+                var p = takePendingListenPosition(win);
                 win.seekLocalOnly(p);
                 if (listenAlongSeekSafetyTimer) {
                     listenAlongSeekSafetyTimer.targetPos = p;
@@ -1543,8 +1552,7 @@ function handlePlayerStatus(win, data, listenAlongSeekSafetyTimer, sessionFileVi
                 win.totalDuration = trackDur;
             }
             if (win.pendingListenAlongSeekPosition > 0 && (s.is_playing || s.is_paused)) {
-                var p2 = win.pendingListenAlongSeekPosition;
-                win.pendingListenAlongSeekPosition = 0;
+                var p2 = takePendingListenPosition(win);
                 win.seekLocalOnly(p2);
                 if (listenAlongSeekSafetyTimer) {
                     listenAlongSeekSafetyTimer.targetPos = p2;

@@ -595,6 +595,8 @@ Scope {
     property var myLatestNote: null
     property var listeningAlongFriend: null
     property real pendingListenAlongSeekPosition: 0.0
+    property double pendingListenAlongSeekAt: 0
+    property double lastHostSwitchTimestamp: 0
     property real lastTrackSwitchTimestamp: 0.0
     property double playEpoch: 0  // millisecond timestamps exceed the QML int range
     property string reconciledTrackId: ""
@@ -1707,12 +1709,16 @@ Scope {
     // send an invite or a chat. Friend requests also arrive as events, so the friends list polls rarely.
     readonly property bool anyFriendOnline: (win.friendsNotes || []).some(function(n) { return n && n.is_online === true; })
     readonly property bool socialInBackground: !win.visible || (typeof win.minimized !== "undefined" && win.minimized === true)
+    // Keep polling briefly after leave, and get a fresh position while the next song opens.
+    Timer { id: switchSyncTimer; interval: 3200 }
+    Timer { id: socialRejoinGraceTimer; interval: 15000 }
 
     // One social poll (SocialEngine.socialTick): events every tick, presence on change or every
     // 18 s (the relay shows "online" for 25 s), the notes feed every socialNotesEveryMs.
-    // Listen Along polls every 1.5 s; a guest moves the host's position on by the time since the
+    // Listen Along polls every 1–1.5 s; a guest moves the host's position on by the time since the
     // host stamped it, so it stays in step between polls.
-    readonly property int socialTickMs: win.isCoListeningActive ? 1500
+    readonly property int socialTickMs: win.isCoListeningActive ? (switchSyncTimer.running ? 600 : win.listeningAlongFriend ? 1000 : 1500)
+                  : socialRejoinGraceTimer.running ? 1000
                   : (win.isUserActiveBoost && !win.socialInBackground) ? 3000
                   : (win.socialInBackground || !win.anyFriendOnline) ? 18000 : 10000
     readonly property int socialNotesEveryMs: win.socialInBackground ? 60000 : 20000
@@ -2065,6 +2071,16 @@ Scope {
 
     // Listen Along plays the YouTube version on both sides; lossless returns from the next song.
     onIsCoListeningActiveChanged: {
+        if (win.isCoListeningActive) {
+            socialRejoinGraceTimer.stop();
+            if (win.listeningAlongFriend) switchSyncTimer.restart();
+        }
+        else if (win.coListeningWasActive) {
+            socialRejoinGraceTimer.restart();
+            switchSyncTimer.stop();
+            win.pendingListenAlongSeekAt = 0;
+            win.lastHostSwitchTimestamp = 0;
+        }
         var t = LosslessLogic.suspendTransition(win.coListeningWasActive, win.isCoListeningActive, win.losslessEnabled);
         win.coListeningWasActive = win.isCoListeningActive;
         if (t.command === "suspend") {
@@ -2547,8 +2563,13 @@ Scope {
             win.fetchSongPalette(win.currentResolvedCover);
         }
     }
+    onIsLoadingAudioChanged: {
+        if (!win.isLoadingAudio && win.listeningAlongFriend && win.currentTrack)
+            Qt.callLater(win.socialTick);
+    }
     onCurrentTrackChanged: {
         listenAlongSeekSafetyTimer.stop();
+        if (win.listeningAlongFriend) switchSyncTimer.restart();
         win.lastManualSeekTimestamp = 0;
         bassPulseWake();
         win.currentResolvedCover = "";

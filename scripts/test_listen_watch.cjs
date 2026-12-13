@@ -134,3 +134,40 @@ test('first frame of a host track change accounts for time queued at the relay',
     assert.equal(win.currentTrack.videoId, 'next');
     assert.ok(Math.abs(win.pendingListenAlongSeekPosition - 1.25) < 0.05);
 });
+
+test('matching host snapshot anchors a remote switch immediately without undoing a manual seek', () => {
+    const { win, reply, engine } = setup({ user_id: 'A' });
+    Object.assign(win, { currentTrack: {videoId: 'old'}, guestCanControlHost: true,
+        playOnlineTrack(track) { this.currentTrack = track; this.isLoadingAudio = true; this.isPlaying = true; } });
+    const watch = { user_id: 'A', now_playing: { videoId: 'next', is_playing: true,
+        is_loading: false, position: 0.85, timestamp: Date.now()/1000 } };
+    reply({ events: [{ event: 'track_change', from_id: 'A', timestamp: (now - 1300)/1000,
+        data: { track: { videoId: 'next' } } }], watch });
+    assert.ok(Math.abs(win.pendingListenAlongSeekPosition - 0.85) < 0.1);
+    assert.ok(win.pendingListenAlongSeekAt > 0);
+    win.lastLocalActionTimestamp = Date.now() + 1;
+    win.pendingListenAlongSeekPosition = 65;
+    engine.syncWithHostPeer(win, watch);
+    assert.equal(win.pendingListenAlongSeekPosition, 65);
+});
+
+test('relay midpoint keeps a slow tick from biasing playback age across different clocks', () => {
+    const engine = vm.createContext({});
+    vm.runInContext(source, engine);
+    engine.recordRelayTime(now - 5000, now - 100, now + 100);
+    engine.recordRelayTime(now - 4900, now - 500, now + 500);
+    assert.equal(engine.relayTime(now + 600), now - 4400);
+    assert.equal(engine.relayTime(now + 70000), 0);
+});
+
+test('host snapshots and follow-up play events use the same relay timeline', () => {
+    const engine = vm.createContext({ Date: { now: () => now } });
+    vm.runInContext(source, engine);
+    engine.recordRelayTime(now + 4900, now - 200, now);
+    const stamp = now + 4700;
+    assert.equal(engine.hostStampAgeSec('host', now - 90000, 600, stamp), 0.3);
+    const ev = { data: { playing: true, at: now - 90000, relay_ms: stamp }, relayAgeSec: 0.1 };
+    assert.equal(engine._eventTransitSec({}, ev), 0.3);
+    ev.data.playing = false;
+    assert.equal(engine._eventTransitSec({}, ev), 0);
+});

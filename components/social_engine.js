@@ -132,8 +132,10 @@ function _presenceNowPlaying(win) {
         image: cov,
         accent_color: win.songAccentColor ? win.songAccentColor.toString() : "",
         position: reportPos,
+        relay_ms: relayTime(Date.now()),
         duration: win.totalDuration || cur.duration || 0,
         is_playing: win.isPlaying,
+        is_loading: Boolean(win.isLoadingAudio),
         allow_control: Boolean(win.allowCoListenerControl),
         timestamp: Date.now() / 1000.0
     };
@@ -142,7 +144,7 @@ function _presenceNowPlaying(win) {
 // Fields whose change makes the next tick report presence at once (position alone does not:
 // listeners extrapolate it from the timestamp, and play/pause/seek also go out as events)
 function _presenceKey(np) {
-    return np ? [np.videoId, np.is_playing, np.allow_control].join("|") : "none";
+    return np ? [np.videoId, np.is_playing, np.is_loading, np.allow_control].join("|") : "none";
 }
 
 // Immediate presence report (song change, play/pause, a listener joined). The periodic heartbeat
@@ -273,6 +275,7 @@ function socialTick(win, notesEveryMs) {
             // Event creation and tick time use the same relay clock, even across time zones.
             // Include half a short round trip, never the full time of a stalled request.
             var received = Date.now();
+            recordRelayTime(serverMs, now, received);
             var returnMs = Math.min(250, Math.max(0, received - now) / 2);
             events.forEach(function(ev) {
                 if (!ev || !ev.timestamp || !ev.data) return;
@@ -708,8 +711,12 @@ function syncWithHostPeer(win, updated) {
     if (np.allow_control !== undefined) {
         win.guestCanControlHost = Boolean(np.allow_control);
     }
-    // Allow one guest poll for a local action to reach the host without undoing it.
-    if (win.guestCanControlHost && Date.now() - Math.max(win.lastTrackSwitchTimestamp || 0, win.lastLocalActionTimestamp || 0) < 1800) {
+    // A confirmed host switch is not a local action. Use its first ready snapshot
+    // immediately, but never undo a later guest seek or switch to an older song.
+    var lastAction = Math.max(win.lastTrackSwitchTimestamp || 0, win.lastLocalActionTimestamp || 0);
+    var hostSwitch = lastAction && lastAction === win.lastHostSwitchTimestamp &&
+        _vidOf(np) && _vidOf(np) === _vidOf(win.currentTrack);
+    if (!hostSwitch && win.guestCanControlHost && Date.now() - lastAction < 1800) {
         return;
     }
     win.listeningAlongFriend = updated;
@@ -723,6 +730,7 @@ function syncWithHostPeer(win, updated) {
         win.startListeningAlong(updated);
         win.isSyncingFromFriend = false;
     } else if (npVid && curVid && npVid === curVid) {
+        if (np.is_loading) return;
         win.isSyncingFromFriend = true;
 
         if (np.is_playing === false && win.isPlaying === true) {
@@ -735,10 +743,11 @@ function syncWithHostPeer(win, updated) {
         }
 
         var expectedPos = Number(np.position || 0);
-        var npAge = np.timestamp ? hostStampAgeSec(targetUserId || targetEmail || targetName || "", np.timestamp, win.totalDuration || 600) : 0;
+        var npAge = np.timestamp ? hostStampAgeSec(targetUserId || targetEmail || targetName || "", np.timestamp, win.totalDuration || 600, np.relay_ms) : 0;
         if (np.is_playing === true) expectedPos += npAge;
         if (win.isLoadingAudio) {
             win.pendingListenAlongSeekPosition = expectedPos;
+            win.pendingListenAlongSeekAt = np.is_playing ? Date.now() : 0;
         } else {
             var drift = Math.abs(win.currentTime - expectedPos);
             if (drift > DRIFT_TOLERANCE_SEC && expectedPos >= 0 && Date.now() - (win.lastSeekTimestamp || 0) >= 900) {
@@ -751,7 +760,7 @@ function syncWithHostPeer(win, updated) {
 }
 
 // Drift beyond this between host and guest is corrected with a seek
-var DRIFT_TOLERANCE_SEC = 0.25;
+var DRIFT_TOLERANCE_SEC = 0.16;
 
 function _vidOf(trk) {
     if (!trk) return "";
@@ -764,6 +773,8 @@ function _vidOf(trk) {
 function listenSyncData(win, position, sync) {
     var d = { videoId: _vidOf(win.currentTrack), position: Number(position !== undefined ? position : win.currentTime) || 0,
               playing: Boolean(win.isPlaying), at: Date.now() };
+    var relayStamp = relayTime(d.at);
+    if (relayStamp) d.relay_ms = relayStamp;
     if (sync) d.sync = true;
     return d;
 }
@@ -787,6 +798,9 @@ function _isFromFollowedHost(win, ev) {
 // Seconds the host's song moved on while the event was on its way (0 when paused or unknown)
 function _eventTransitSec(win, ev) {
     if (!ev || !ev.data || !ev.data.playing || !ev.data.at) return 0;
+    var relayNow = relayTime(Date.now());
+    var elapsed = relayNow - Number(ev.data.relay_ms);
+    if (relayNow && elapsed >= 0 && elapsed < 30000) return elapsed / 1000;
     if (ev.relayAgeSec !== undefined) return ev.relayAgeSec;
     if (!_isFromFollowedHost(win, ev)) return 0;
     return hostStampAgeSec(_followedHostKey(win), ev.data.at, 30);
@@ -813,7 +827,24 @@ function _eventPositionForMe(win, ev) {
 var _relayClock = null;
 var _hostClock = { key: "", lastStamp: 0, samples: [] };
 
-function hostStampAgeSec(hostKey, stamp, maxSec) {
+// Prefer the shortest recent round trip. A slow D1 response can skew its midpoint.
+var _relaySample = null;
+function recordRelayTime(server, sent, received) {
+    var rtt = received - sent;
+    if (!(server > 1e12 && rtt >= 0 && rtt < 2000)) return;
+    if (!_relaySample || received - _relaySample.at > 30000 || rtt <= _relaySample.rtt)
+        _relaySample = { at: received, rtt: rtt, offset: server - sent - rtt / 2 };
+}
+
+function relayTime(now) {
+    return _relaySample && now >= _relaySample.at && now - _relaySample.at < 60000
+        ? now + _relaySample.offset : 0;
+}
+
+function hostStampAgeSec(hostKey, stamp, maxSec, relayStamp) {
+    var relayNow = relayTime(Date.now());
+    if (relayNow && relayStamp > 0 && relayNow >= relayStamp && relayNow - relayStamp < maxSec * 1000)
+        return (relayNow - relayStamp) / 1000;
     var stampMs = Number(stamp) > 1000000000000 ? Number(stamp) : Number(stamp) * 1000.0;
     if (!(stampMs > 0)) return 0;
     var raw = Date.now() - stampMs;
@@ -1022,6 +1053,7 @@ function handleSocialEvents(win, events) {
                 win.isSyncingFromFriend = true;
                 if (win.isLoadingAudio) {
                     win.pendingListenAlongSeekPosition = sPos;
+                    win.pendingListenAlongSeekAt = ev.data && ev.data.playing ? Date.now() : 0;
                 } else {
                     win.seekLocalOnly(sPos);
                     listenAlongSeekSafetyTimer.targetPos = sPos;
@@ -1053,8 +1085,10 @@ function handleSocialEvents(win, events) {
                     // A backed-up queue is unreliable: let the live host snapshot recover it.
                     win.pendingListenAlongSeekPosition = tcRole === "host" && ev.relayAgeSec > DRIFT_TOLERANCE_SEC &&
                         ev.relayAgeSec < 3 ? ev.relayAgeSec : 0;
+                    win.pendingListenAlongSeekAt = 0;
                     win.lastTrackSwitchTimestamp = Date.now();
-                    win.lastLocalActionTimestamp = Date.now();
+                    win.lastLocalActionTimestamp = win.lastTrackSwitchTimestamp;
+                    win.lastHostSwitchTimestamp = tcRole === "host" ? win.lastTrackSwitchTimestamp : 0;
                     if ((newTrk.path && newTrk.path.startsWith("ytdl://")) || newTrk.videoId) {
                         win.playOnlineTrack(newTrk, false);
                     } else {
@@ -1385,6 +1419,7 @@ function startListeningAlong(win, friend) {
     win.activeCoListeners = [];
     win.activeCoListenersDetails = [];
     win.lastLocalActionTimestamp = Date.now();
+    win.lastHostSwitchTimestamp = win.lastLocalActionTimestamp;
     var activeTrackObj = null;
     if (friend.now_playing && (friend.now_playing.title || friend.now_playing.name) && friend.now_playing.is_playing !== false) {
         activeTrackObj = friend.now_playing;
@@ -1415,21 +1450,24 @@ function startListeningAlong(win, friend) {
             targetPos = Number(friend.progress_seconds);
         }
         var ts = activeTrackObj.timestamp || friend.updated_at_ts || friend.last_updated || 0;
-        if (ts > 0 && activeTrackObj.is_playing !== false) {
+        if (ts > 0 && activeTrackObj.is_playing !== false && !activeTrackObj.is_loading) {
             var hostKey = friend.user_id || friend.id || (friend.user_email || friend.tag || "").toLowerCase() || friend.user_name || "";
-            targetPos += hostStampAgeSec(hostKey, ts, trk.duration || 600);
+            targetPos += hostStampAgeSec(hostKey, ts, trk.duration || 600, activeTrackObj.relay_ms);
         }
 
+        var pendingAt = activeTrackObj.is_playing && !activeTrackObj.is_loading ? Date.now() : 0;
         if (win.currentTrack && win.isSameTrack(win.currentTrack, trk)) {
             if (targetPos > 0 && Math.abs(win.currentTime - targetPos) > DRIFT_TOLERANCE_SEC) {
                 if (!win.isLoadingAudio) {
                     win.seekLocalOnly(targetPos);
                 } else {
+                    win.pendingListenAlongSeekAt = pendingAt;
                     win.pendingListenAlongSeekPosition = targetPos;
                 }
             }
             if (!win.isPlaying) win.togglePlay();
         } else {
+            win.pendingListenAlongSeekAt = pendingAt;
             win.pendingListenAlongSeekPosition = targetPos;
             win.isSyncingFromFriend = true;
             win.playOnlineTrack(trk, false);
