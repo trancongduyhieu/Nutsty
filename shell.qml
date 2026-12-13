@@ -601,7 +601,16 @@ Scope {
     property double playEpoch: 0  // millisecond timestamps exceed the QML int range
     property string reconciledTrackId: ""
     property real lastSeekTimestamp: 0.0
+    property var roomSeekTimer: roomSeekCommit
+    property var receivedSeekStamps: ({})
+    Timer {
+        id: roomSeekCommit
+        interval: 300
+        property real targetSec
+        onTriggered: PlaybackEngine.seekAudio(win, targetSec, true)
+    }
     property double lastManualSeekTimestamp: 0
+    property real lastManualSeekPosition: 0
     property bool isPendingTrackSwitch: false
     property var seekDebounceTimer: seekDebounceTimer
     property var rapidNavDebounceTimer: rapidNavDebounceTimer
@@ -1456,7 +1465,7 @@ Scope {
         interval: 650
         repeat: false
         onTriggered: {
-            if (targetPos > 0 && !win.isLoadingAudio && Math.abs(win.currentTime - targetPos) > 3.5) {
+            if (Date.now() - win.lastManualSeekTimestamp > 900 && targetPos > 0 && !win.isLoadingAudio && Math.abs(win.currentTime - targetPos) > 3.5) {
                 win.seekLocalOnly(targetPos);
             }
         }
@@ -2071,6 +2080,9 @@ Scope {
 
     // Listen Along plays the YouTube version on both sides; lossless returns from the next song.
     onIsCoListeningActiveChanged: {
+        roomSeekCommit.stop();
+        win.lastManualSeekTimestamp = 0;
+        win.receivedSeekStamps = ({});
         if (win.isCoListeningActive) {
             socialRejoinGraceTimer.stop();
             if (win.listeningAlongFriend) switchSyncTimer.restart();
@@ -2568,6 +2580,9 @@ Scope {
             Qt.callLater(win.socialTick);
     }
     onCurrentTrackChanged: {
+        roomSeekCommit.stop();
+        seekDebounceTimer.stop();
+        win.receivedSeekStamps = ({});
         listenAlongSeekSafetyTimer.stop();
         if (win.listeningAlongFriend) switchSyncTimer.restart();
         win.lastManualSeekTimestamp = 0;

@@ -82,3 +82,23 @@ ctx.handleSocialEvents(handover, [ev('pause', 'host-id', 23), {
 }]);
 check(handover.currentTrack.videoId === 'song-b' && !detached.length && !seeks.length,
   'pause before a track change cannot race the new file load');
+
+const reordered = instance();
+function stamped(position, at) {
+  const item = ev('seek', 'host-id', position);
+  item.data.at = at;
+  return item;
+}
+ctx.handleSocialEvents(reordered, [stamped(91, 300), stamped(45, 200)]);
+ctx.handleSocialEvents(reordered, [stamped(85, 250), stamped(91, 300)]);
+check(seeks.join() === '91', 'older and duplicate seeks cannot override the latest target across polls');
+ctx.handleSocialEvents(reordered, [stamped(4, 400)]);
+check(seeks.join() === '91,4', 'a newer backwards seek remains valid');
+
+const participant = instance();
+participant.roomSeekTimer = { running: true, stop() { this.running = false; } };
+ctx.handleSocialEvents(participant, [stamped(83, 100)]);
+check(!participant.roomSeekTimer.running && seeks.join() === '83',
+      'an explicit host seek cancels a queued guest target');
+ctx.handleSocialEvents(participant, [ev('seek', 'host-id', 17)]);
+check(seeks.join() === '83,17', 'legacy unstamped seeks still work');

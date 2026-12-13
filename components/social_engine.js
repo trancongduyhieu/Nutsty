@@ -750,7 +750,13 @@ function syncWithHostPeer(win, updated) {
             win.pendingListenAlongSeekAt = np.is_playing ? Date.now() : 0;
         } else {
             var drift = Math.abs(win.currentTime - expectedPos);
-            if (drift > DRIFT_TOLERANCE_SEC && expectedPos >= 0 && Date.now() - (win.lastSeekTimestamp || 0) >= 900) {
+            // Even a fresh snapshot may have been taken before the host received
+            // our seek. Accept nearby corrections immediately, bound a lost command.
+            var elapsed = Date.now() - (win.lastManualSeekTimestamp || 0);
+            var projected = win.lastManualSeekPosition + (win.isPlaying ? elapsed / 1000 : 0);
+            var waitingForSeek = win.guestCanControlHost && win.lastManualSeekTimestamp &&
+                elapsed >= 0 && elapsed < 5200 && Math.abs(projected - expectedPos) > 3;
+            if (!waitingForSeek && drift > DRIFT_TOLERANCE_SEC && expectedPos >= 0 && Date.now() - (win.lastSeekTimestamp || 0) >= 900) {
                 win.seekLocalOnly(expectedPos);
             }
         }
@@ -896,6 +902,22 @@ function handleSocialEvents(win, events) {
         if (ev.event === "track_change" && ev.data && ev.data.track) return "track";
         return (ev.event === "play" || ev.event === "resume" || ev.event === "pause") ? "playback" : "";
     }
+    // Relay arrival order can differ from the order of commands on one device.
+    // Compare only that sender's timestamps, never clocks from different people.
+    function seekKey(ev) {
+        if (!ev || ev.event !== "seek" || !ev.data || !ev.data.videoId ||
+                !Number.isFinite(ev.data.at) || ev.data.at <= 0) return "";
+        return JSON.stringify([ev.from_id || ev.from_email || ev.from_tag, _vidOf(ev.data)]);
+    }
+    var latest = {};
+    events.forEach(function(ev) {
+        var key = seekKey(ev);
+        if (key && (!latest[key] || latest[key].data.at < ev.data.at)) latest[key] = ev;
+    });
+    events = events.filter(function(ev) {
+        var key = seekKey(ev);
+        return !key || latest[key] === ev;
+    });
     events = events.filter(function(ev, index) {
         var next = events[index + 1];
         var kind = transportKind(ev);
@@ -1033,6 +1055,15 @@ function handleSocialEvents(win, events) {
             }
             // A seek made on the previous song, arriving after the switch
             if (_eventIsForOtherTrack(win, ev)) continue;
+            var key = seekKey(ev);
+            if (key) {
+                var stamps = win.receivedSeekStamps || {};
+                if (ev.data.at <= (stamps[key] || 0)) continue;
+                stamps[key] = ev.data.at;
+                win.receivedSeekStamps = stamps;
+            }
+            if (role === "host" && win.roomSeekTimer && win.roomSeekTimer.running)
+                win.roomSeekTimer.stop();
             // The host's manual seek is authoritative over a simultaneous guest seek. Echo the
             // current transport state immediately so the guest does not remain at its stale spot.
             if (role === "listener" && manualSeekAge >= 0 && manualSeekAge < 1600) {

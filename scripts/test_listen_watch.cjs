@@ -171,3 +171,32 @@ test('host snapshots and follow-up play events use the same relay timeline', () 
     ev.data.playing = false;
     assert.equal(engine._eventTransitSec({}, ev), 0);
 });
+
+test('delayed snapshots cannot rewind a guest seek but the guard expires', () => {
+    const { win, engine } = setup({ user_id: 'A' });
+    const seeks = [];
+    Object.assign(win, { currentTrack: { videoId: 'song' }, guestCanControlHost: true,
+        isPlaying: true, currentTime: 91, lastManualSeekPosition: 91, lastManualSeekTimestamp: Date.now() - 2400,
+        seekLocalOnly: p => seeks.push(p) });
+    const watch = { user_id: 'A', now_playing: { videoId: 'song', position: 45, is_playing: true } };
+    engine.syncWithHostPeer(win, watch);
+    assert.deepEqual(seeks, []);
+    win.lastManualSeekTimestamp -= 3000;
+    engine.syncWithHostPeer(win, watch);
+    assert.deepEqual(seeks, [45]);
+});
+
+test('a fresh host timestamp may still describe playback before the guest command arrived', () => {
+    const { win, engine } = setup({ user_id: 'A' });
+    const seeks = [], clock = Date.now();
+    engine.recordRelayTime(clock - 4000, clock - 4100, clock - 3900);
+    Object.assign(win, { currentTrack: { videoId: 'song' }, guestCanControlHost: true,
+        isPlaying: true, currentTime: 91, lastManualSeekTimestamp: clock - 2400,
+        lastManualSeekPosition: 91, seekLocalOnly: p => seeks.push(p) });
+    const np = {videoId: 'song', position: 17, is_playing: true, relay_ms: clock - 400};
+    engine.syncWithHostPeer(win, { user_id: 'A', now_playing: np });
+    assert.deepEqual(seeks, []);
+    np.position = 93;
+    engine.syncWithHostPeer(win, { user_id: 'A', now_playing: np });
+    assert.deepEqual(seeks, [93]);
+});

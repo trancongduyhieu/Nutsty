@@ -304,4 +304,20 @@ for (const moving of [true, false]) {
     assert.strictEqual(w.currentTime, moving ? 13.35 : 12);
     assert.strictEqual(w.pendingListenAlongSeekAt, 0);
 }
+
+{
+    const w = makeWin(10), sent = [];
+    w.activeCoListeners = ["guest@x"];
+    w.isCoListeningActive = true;
+    w.roomSeekTimer = { restart() { this.running = true; } };
+    w.sendSocialEventFast = (t, to, d) => sent.push(d.position);
+    for (const sec of [31, 100, 45, 122, 16, 84, 37, 91]) {
+        NOW += 210;
+        PE.seekAudio(w, sec);
+    }
+    assert.deepStrictEqual(sent, []);
+    assert.strictEqual(w.currentTime, 91);
+    PE.seekAudio(w, w.roomSeekTimer.targetSec, true);
+    assert.deepStrictEqual(sent, [91]);
+}
 console.log("ALL PLAYBACK RACE TESTS PASSED");

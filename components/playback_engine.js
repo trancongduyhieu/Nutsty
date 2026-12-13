@@ -817,17 +817,26 @@ function seekLocalOnly(win, sec) {
     }
 }
 
-function seekAudio(win, sec) {
+function seekAudio(win, sec, flushRoomSeek) {
     if (win.listeningAlongFriend && !win.isSyncingFromFriend && !win.guestCanControlHost) {
         win.showToast(I18n.tr("Host đã khóa quyền tua bài hát", "Host disabled seeking"));
         return;
     }
     win.lastLocalActionTimestamp = Date.now();
-    if (!win.isSyncingFromFriend) win.lastManualSeekTimestamp = win.lastLocalActionTimestamp;
+    if (!win.isSyncingFromFriend) {
+        win.lastManualSeekTimestamp = win.lastLocalActionTimestamp;
+        win.lastManualSeekPosition = sec;
+    }
     win.lastSeekTimestamp = win.lastLocalActionTimestamp;
     win.currentTime = sec;
     win.lastSyncTime = sec;
     win.lastSyncTimestamp = Date.now();
+    // Preview immediately, but commit only the final target to mpv and the relay.
+    if (!flushRoomSeek && win.isCoListeningActive && !win.isSyncingFromFriend && win.roomSeekTimer) {
+        win.roomSeekTimer.targetSec = sec;
+        win.roomSeekTimer.restart();
+        return;
+    }
     if (win.seekDebounceTimer) {
         win.seekDebounceTimer.targetSec = sec;
         win.seekDebounceTimer.restart();
