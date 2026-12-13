@@ -320,4 +320,27 @@ for (const moving of [true, false]) {
     PE.seekAudio(w, w.roomSeekTimer.targetSec, true);
     assert.deepStrictEqual(sent, [91]);
 }
+
+for (const [buffer, pos] of [[6, 0.45], [0.3, 1.1]]) {
+    const w = makeWin(9);
+    skipTo(w, B);
+    w.listeningAlongFriend = { user_id: "host" };
+    w.pendingListenAlongSeekPosition = 3;
+    w.pendingListenAlongSeekAt = NOW;
+    const frame = (time_pos, buffered) => JSON.stringify({
+        ...JSON.parse(status(PATH_B, time_pos, true, 200)), buffered
+    });
+    NOW += 1200;
+    PE.handlePlayerStatus(w, frame(0.1, 1), null, null);
+    assert.equal(w.isLoadingAudio, true, "do not seek outside the initial buffer");
+    NOW += 400;
+    PE.handlePlayerStatus(w, frame(pos, buffer), null, null);
+    assert.equal(w.currentTime, 4.6, "recalculate at buffer readiness or bounded fallback");
+}
+
+assert.strictEqual(PE.openingSeekLead(5, 0.8, 5), 0);
+assert.strictEqual(PE.openingSeekLead(5, 0.8, 3.2), 0.25);
+assert.strictEqual(PE.openingSeekLead(5, 0.8, 0.2), 0);
+assert.strictEqual(PE.openingSeekLead(60, 0.8, 4), 0);
+assert.strictEqual(PE.openingSeekLead(5, 0.8, null), 0);
 console.log("ALL PLAYBACK RACE TESTS PASSED");

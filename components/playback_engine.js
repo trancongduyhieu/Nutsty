@@ -1415,13 +1415,26 @@ function loadFailed(win, s, elapsed) {
 }
 
 // A pending position is a sample taken before resolution, not the position at first audio.
-function takePendingListenPosition(win) {
+function pendingListenPosition(win) {
     var position = win.pendingListenAlongSeekPosition;
     if (win.listeningAlongFriend && win.pendingListenAlongSeekAt > 0)
         position += Math.max(0, Date.now() - win.pendingListenAlongSeekAt) / 1000;
+    return position;
+}
+
+function takePendingListenPosition(win) {
+    var position = pendingListenPosition(win);
     win.pendingListenAlongSeekAt = 0;
     win.pendingListenAlongSeekPosition = 0;
     return position;
+}
+
+// During uninterrupted startup, buffered / played approximates the net number
+// of seconds gained per second. Never project a long seek or a starving stream.
+function openingSeekLead(target, played, buffered) {
+    if (!(target > 0 && target < 10 && played >= 0.4 && played <= 1.2 && buffered >= 2 * played)) return 0;
+    var deficit = target - (played + buffered);
+    return Math.min(0.4, Math.max(0, deficit * played / buffered));
 }
 
 function handlePlayerStatus(win, data, listenAlongSeekSafetyTimer, sessionFileView) {
@@ -1484,6 +1497,16 @@ function handlePlayerStatus(win, data, listenAlongSeekSafetyTimer, sessionFileVi
                 if (!win.mixActive) win.currentTime = 0.0;
                 return;
             }
+            // An early seek outside the demuxer buffer stalls playback and leaves
+            // the guest behind again. Wait briefly for nearby audio, never a long seek.
+            if (isListenAlongGuest(win) && typeof s.buffered === "number" && s.time_pos < 1 && elapsed < 7000) {
+                var target = pendingListenPosition(win);
+                var awaitingHost = win.listeningAlongFriend.now_playing &&
+                    win.listeningAlongFriend.now_playing.is_loading && !target;
+                var outsideBuffer = target > s.time_pos + s.buffered;
+                if (awaitingHost || (win.pendingListenAlongSeekAt > 0 && target < 10 && outsideBuffer &&
+                        (s.time_pos < 0.6 || target - s.time_pos - s.buffered > 1.4))) return;
+            }
             win.isLoadingAudio = false;
             win.loadFailStreak = 0;
             win.postLoadGraceTimestamp = Date.now();
@@ -1497,7 +1520,9 @@ function handlePlayerStatus(win, data, listenAlongSeekSafetyTimer, sessionFileVi
                 win.totalDuration = trackDur;
             }
             if (win.pendingListenAlongSeekPosition > 0) {
+                var movingHost = isListenAlongGuest(win) && win.pendingListenAlongSeekAt > 0;
                 var p = takePendingListenPosition(win);
+                if (movingHost) p += openingSeekLead(p, s.time_pos, s.buffered);
                 win.seekLocalOnly(p);
                 if (listenAlongSeekSafetyTimer) {
                     listenAlongSeekSafetyTimer.targetPos = p;

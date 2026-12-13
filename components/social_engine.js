@@ -306,6 +306,9 @@ function socialTick(win, notesEveryMs) {
                 return;
             }
             try { syncWithHostPeer(win, res.watch); } catch (e3) {}
+            // The timer skipped ticks while the request was stalled. Its response may
+            // still describe the old song. Recheck now, with the same in-flight guard.
+            if (Date.now() - now > 1500 && win.socialTick) win.socialTick();
         }
     };
     xhr.send(JSON.stringify(body));
@@ -756,7 +759,12 @@ function syncWithHostPeer(win, updated) {
             var projected = win.lastManualSeekPosition + (win.isPlaying ? elapsed / 1000 : 0);
             var waitingForSeek = win.guestCanControlHost && win.lastManualSeekTimestamp &&
                 elapsed >= 0 && elapsed < 5200 && Math.abs(projected - expectedPos) > 3;
-            if (!waitingForSeek && drift > DRIFT_TOLERANCE_SEC && expectedPos >= 0 && Date.now() - (win.lastSeekTimestamp || 0) >= 900) {
+            // Only the initial load seek may be corrected early. Network buffering can
+            // hold mpv at the requested position even while the host keeps advancing.
+            var openingSeek = hostSwitch && win.postLoadGraceTimestamp > 0 &&
+                Math.abs(win.lastSeekTimestamp - win.postLoadGraceTimestamp) < 30;
+            var cooldown = openingSeek ? 350 : 900;
+            if (!waitingForSeek && drift > DRIFT_TOLERANCE_SEC && expectedPos >= 0 && Date.now() - (win.lastSeekTimestamp || 0) >= cooldown) {
                 win.seekLocalOnly(expectedPos);
             }
         }
@@ -1030,6 +1038,10 @@ function handleSocialEvents(win, events) {
                 continue;
             }
             if (_eventIsForOtherTrack(win, ev)) continue;
+            // A redundant host play while opening the new song must not block
+            // the matching watch response behind the local-action guard.
+            if (role === "host" && win.isPlaying && win.isLoadingAudio &&
+                    win.lastHostSwitchTimestamp && win.lastHostSwitchTimestamp === win.lastLocalActionTimestamp) continue;
             win.lastLocalActionTimestamp = Date.now();
             var plPos = _eventPositionForMe(win, ev);
             if (plPos >= 0 && Math.abs(win.currentTime - plPos) > DRIFT_TOLERANCE_SEC) {
@@ -1116,7 +1128,8 @@ function handleSocialEvents(win, events) {
                     // A backed-up queue is unreliable: let the live host snapshot recover it.
                     win.pendingListenAlongSeekPosition = tcRole === "host" && ev.relayAgeSec > DRIFT_TOLERANCE_SEC &&
                         ev.relayAgeSec < 3 ? ev.relayAgeSec : 0;
-                    win.pendingListenAlongSeekAt = 0;
+                    // A matching watch replaces this estimate once the host reports first audio.
+                    win.pendingListenAlongSeekAt = win.pendingListenAlongSeekPosition > 0 ? Date.now() : 0;
                     win.lastTrackSwitchTimestamp = Date.now();
                     win.lastLocalActionTimestamp = win.lastTrackSwitchTimestamp;
                     win.lastHostSwitchTimestamp = tcRole === "host" ? win.lastTrackSwitchTimestamp : 0;

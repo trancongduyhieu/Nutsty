@@ -1240,7 +1240,7 @@ def get_status_dict():
         except Exception:
             pass
 
-    props = ["pause", "time-pos", "duration", "filename", "path", "volume", "idle-active"]
+    props = ["pause", "time-pos", "duration", "filename", "path", "volume", "idle-active", "demuxer-cache-duration"]
     batch = get_mpv_properties_batch(props)
 
     pause = batch.get("pause")
@@ -1315,6 +1315,7 @@ def get_status_dict():
     st = {
         "is_playing": (pause is False) and has_file,
         "is_paused": (pause is True) and bool((path or filename) and not idle and is_target_active),
+        "buffered": batch.get("demuxer-cache-duration") if has_file else None,
         "time_pos": round(time_pos, 1) if (has_file and is_target_active) else 0.0,
         "duration": round(duration, 1) if (has_file and is_target_active) else 0.0,
         "filename": (filename or path) if (has_file and is_target_active) else "",

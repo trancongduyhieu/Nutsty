@@ -6946,7 +6946,8 @@ Scope {
     Timer {
         id: pollTimer
         property var statusXhr: null
-        interval: (!win.visible && !win.desktopLyricsEnabled) ? 2000 : (win.isPlaying ? 250 : (win.isLoadingAudio ? 180 : 800))
+        interval: win.listeningAlongFriend && win.isLoadingAudio ? 100
+                : (!win.visible && !win.desktopLyricsEnabled) ? 2000 : (win.isPlaying ? 250 : (win.isLoadingAudio ? 180 : 800))
         running: true
         repeat: true
         onTriggered: {

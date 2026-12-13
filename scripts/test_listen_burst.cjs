@@ -102,3 +102,8 @@ check(!participant.roomSeekTimer.running && seeks.join() === '83',
       'an explicit host seek cancels a queued guest target');
 ctx.handleSocialEvents(participant, [ev('seek', 'host-id', 17)]);
 check(seeks.join() === '83,17', 'legacy unstamped seeks still work');
+
+const starting = instance();
+Object.assign(starting, {isLoadingAudio: true, lastHostSwitchTimestamp: 1234, lastLocalActionTimestamp: 1234});
+ctx.handleSocialEvents(starting, [ev('play', 'host-id', 0)]);
+check(starting.lastLocalActionTimestamp === 1234, 'redundant play during host switch keeps the watch eligible');

@@ -133,6 +133,7 @@ test('first frame of a host track change accounts for time queued at the relay',
         data: { track: { videoId: 'next' } } }] });
     assert.equal(win.currentTrack.videoId, 'next');
     assert.ok(Math.abs(win.pendingListenAlongSeekPosition - 1.25) < 0.05);
+    assert.ok(win.pendingListenAlongSeekAt > 0, "advance the queued position during stream startup");
 });
 
 test('matching host snapshot anchors a remote switch immediately without undoing a manual seek', () => {
@@ -199,4 +200,30 @@ test('a fresh host timestamp may still describe playback before the guest comman
     np.position = 93;
     engine.syncWithHostPeer(win, { user_id: 'A', now_playing: np });
     assert.deepEqual(seeks, [93]);
+});
+
+test('first ready watch can correct a stalled opening seek without relaxing ordinary seek cooldown', () => {
+    const { win, engine } = setup({ user_id: 'A' });
+    const seeks = [], nowMs = Date.now();
+    Object.assign(win, { currentTrack: { videoId: 'song' }, isPlaying: true, currentTime: 4,
+        lastTrackSwitchTimestamp: nowMs - 2200, lastHostSwitchTimestamp: nowMs - 2200,
+        postLoadGraceTimestamp: nowMs - 510, lastSeekTimestamp: nowMs - 510,
+        seekLocalOnly: pos => seeks.push(pos) });
+    const watch = { user_id: 'A', now_playing: {videoId: 'song', is_playing: true, position: 4.6} };
+    engine.syncWithHostPeer(win, watch);
+    assert.deepEqual(seeks, [4.6]);
+    win.lastSeekTimestamp += 100;
+    engine.syncWithHostPeer(win, watch);
+    assert.deepEqual(seeks, [4.6]);
+});
+
+test('a stalled guest poll refreshes once on recovery, fast polls wait for the timer', () => {
+    for (const delay of [300, 2300]) {
+        const { win, reply, engine } = setup({ user_id: 'A' });
+        let calls = 0;
+        win.socialTick = () => calls++;
+        engine.Date = { now: () => engine._tick.startedAt + delay };
+        reply({ watch: { user_id: 'A' } });
+        assert.equal(calls, delay > 1500 ? 1 : 0);
+    }
 });
