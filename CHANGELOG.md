@@ -9,6 +9,19 @@ Số phiên bản có dạng `A.B.C`, ví dụ `1.2.0`:
 
 ## [Unreleased]
 
+## [3.4.3] - 2026-12-13
+
+### Added
+- **Gửi lời nhắn sau khi nghe hết băng**. Lần đầu nghe hết một cuộn Mixtape, bạn có thể viết một câu trên mẩu giấy và bấm Enter để gửi lại cho người tặng.
+
+### Changed
+- **Bóc màng sau bài đầu tiên**. Nghe hết một bài là bạn có thể tua và chọn bài. Người tặng chỉ nhận tin khi bạn nghe đến hết cuộn.
+- **Bìa băng dễ đọc hơn**. Tên bài rõ hơn, bài đang nghe được tô nhẹ và cuộn băng vẫn nhích khi đang tải ở chế độ nhẹ.
+
+### Fixed
+- **Phòng Mixtape nhớ chỗ bạn dừng**. Cất băng hoặc mở lại Nutsty vẫn nghe tiếp đúng bài, đúng đoạn. Những cuộn đã cất vẫn nằm trong hộp giày, và bạn có thể mở hộp bằng bàn phím.
+- **Thao tác trong phòng Mixtape không mở nhầm ghi chú**. Nếu cuộn đang nghe rời khỏi kệ, phòng đưa bạn về kệ và báo lý do.
+
 ## [3.4.2] - 2026-12-12
 
 ### Fixed

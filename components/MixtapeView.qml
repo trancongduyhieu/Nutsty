@@ -27,6 +27,8 @@ Item {
     property bool liteMode: false
     property string apiUrl: "http://127.0.0.1:17890"
     property string userName: ""
+    property string userEmail: ""
+    property string profileName: ""
     property var friendsList: []
     property var localTracks: []
 
@@ -82,7 +84,7 @@ Item {
         var xhr = new XMLHttpRequest();
         xhr.open("POST", root.apiUrl + "/api/mixtapes/shelf", true);
         xhr.setRequestHeader("Content-Type", "application/json");
-        xhr.send(JSON.stringify({ first_run_seen: true }));
+        xhr.send(JSON.stringify({ first_run_seen: true, user_email: root.userEmail, profile: root.profileName }));
     }
 
     function checkAssetsAndInit() {
@@ -277,7 +279,7 @@ Item {
             // how sharp the room's pictures decode: the stage's on-screen scale on this screen, in quarter
             // steps, never below 0.75 or above the 2x the packs are drawn at. It only grows while the room
             // lives (a window made smaller keeps the sharper pictures instead of reloading them all)
-            property real texScale: 0
+            property real texScale: 0.75
             onTexScaleChanged: root.perf("tex scale " + texScale)
             readonly property real texWanted: Math.min(2, Math.max(0.75, Math.ceil(fitScale * Screen.devicePixelRatio * 4) / 4))
             onTexWantedChanged: if (width > 0 && texWanted > texScale) texScale = texWanted
@@ -357,12 +359,13 @@ Item {
                 // stays built while the view lives (the shell drops the whole view 30 s after it closes),
                 // so opening it again within that time costs nothing
                 // waits for the screen scale too, so its pictures are not decoded at 2x and then again
-                active: root.assetsReady && stageHost.texScale > 0
+                active: root.assetsReady && stageHost.fitScale > 0
                 // where the pictures live is handed over while the room is built in the background:
                 // set after it is built, every image of the room reloaded at once (a ~150 ms freeze)
                 function load() {
                     setSource("MixtapeStage.qml", {
                         assetBase: root.assetBase, assetExt: root.assetExt, apiUrl: root.apiUrl,
+                        userEmail: root.userEmail, profileName: root.profileName,
                         accentColor: root.accentColor, lite: root.liteMode, ownEdges: false,
                         texScale: stageHost.texScale > 0 ? stageHost.texScale : 2
                     });
@@ -385,6 +388,8 @@ Item {
                     item.texScale = Qt.binding(function() { return stageHost.texScale > 0 ? stageHost.texScale : 2; });
                     item.spillX = Qt.binding(function() { return wideRoom.plateReady; });
                     item.userName = Qt.binding(function() { return root.userName; });
+                    item.userEmail = Qt.binding(function() { return root.userEmail; });
+                    item.profileName = Qt.binding(function() { return root.profileName; });
                     item.realFriends = Qt.binding(function() { return root.friendsList; });
                     item.realLocalTracks = Qt.binding(function() { return root.localTracks; });
                     item.active = Qt.binding(function() { return root.isOpen; });

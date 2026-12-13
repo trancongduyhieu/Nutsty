@@ -437,8 +437,11 @@ Scope {
     property bool mixtapeSeekLocked: false
 
     function refreshMixtapeInbox() {
+        var email = win.getCurrentUserEmail();
+        var profile = (Quickshell.env("NUTSTY_PROFILE") || "").toLowerCase();
+        var qs = "?user_email=" + encodeURIComponent(email) + (profile ? ("&profile=" + encodeURIComponent(profile)) : "");
         var xhr = new XMLHttpRequest();
-        xhr.open("GET", win.localApiUrl + "/api/mixtapes/inbox", true);
+        xhr.open("GET", win.localApiUrl + "/api/mixtapes/inbox" + qs, true);
         xhr.onreadystatechange = function() {
             if (xhr.readyState !== XMLHttpRequest.DONE || xhr.status !== 200) return;
             try {
@@ -470,7 +473,11 @@ Scope {
         var xhr = new XMLHttpRequest();
         xhr.open("POST", win.localApiUrl + "/api/mixtapes/shelf", true);
         xhr.setRequestHeader("Content-Type", "application/json");
-        xhr.send(JSON.stringify({ first_run_seen: true }));
+        xhr.send(JSON.stringify({
+            first_run_seen: true,
+            user_email: win.getCurrentUserEmail(),
+            profile: (Quickshell.env("NUTSTY_PROFILE") || "").toLowerCase()
+        }));
     }
     function openMixtapeShelf() {
         win.mixtapeFirstRunSeen = true;
@@ -5110,6 +5117,8 @@ Scope {
                 liteMode: win.liteMode
                 apiUrl: win.localApiUrl
                 userName: win.currentUserName
+                userEmail: win.getCurrentUserEmail()
+                profileName: (Quickshell.env("NUTSTY_PROFILE") || "").toLowerCase()
                 friendsList: win.mergedFriendsList
                 localTracks: win.allTracks
                 // back from the room: the pack may have just arrived and tapes may have been opened

@@ -14,6 +14,8 @@ Item {
     // Asset pack base URL & image extension (.webp from cache or .png from dev local)
     property string assetBase: ""
     property string assetExt: ".webp"
+    property string userEmail: ""
+    property string profileName: ""
     // the host (MixtapeView) can draw film grain and the vignette over the whole window itself,
     // so they do not stop at the stage's 1000 px edge when the room is shown wider than the stage
     property bool ownEdges: true
@@ -196,6 +198,7 @@ Item {
     readonly property int newCount: {
         var n = shelfRev * 0;
         for (var i = 0; i < shelf.count; i++) if (shelf.get(i).isNew && !shelf.get(i).returned) n++;
+        for (var j = 0; j < boxTapes.length; j++) if (boxTapes[j].isNew) n++;
         return n;
     }
     // cuộn còn màng sắp hết hạn gần nhất (-1 nếu không có)
@@ -404,10 +407,11 @@ Item {
     }
     // rút một cuộn trong hộp giày ra nghe: bay thẳng từ hộp xuống bàn, kệ giữ nguyên; nghe xong về lại hộp
     function takeFromBox(j) {
+        tapeUnavailable.stop();
         boxOpen = false;
         boxPick = j;
         trackIdx = 0; pos = 0; finished = false; reading = false; noteKey = "";
-        failedTracks = ({}); failNote = false; failSkip.stop(); replyOpen = false; replyState = "";
+        failedTracks = ({}); failNote = false; failSkip.stop(); replyClose.stop(); replyOpen = false; replyState = "";
         resumeFromProgress();
         flyIdx = shelfMax + j; hoverIdx = -1;     // không trùng ô nào trên kệ
         mode = "listen";
@@ -479,13 +483,18 @@ Item {
     property string mode: "shelf"          // shelf | listen
     property int flyIdx: -1                 // cuộn đang rời kệ (-1: tất cả nằm trên kệ)
     property int hoverIdx: -1
-    // keyboard: which shelf slot the arrows/Tab are on (shelf.count = the blank tape kit, -1 = none);
-    // a slot on it is drawn exactly like one under the pointer
+    // Keyboard selection shares the mouse hover treatment on the shelf and in the shoe box.
     property int kbdIdx: -1
+    property int boxKbdIdx: -1
+    onBoxOpenChanged: boxKbdIdx = -1
     // keys the room answers before the view (Esc closes the room only from the shelf)
     function handleKey(key) {
         var go = key === Qt.Key_Return || key === Qt.Key_Enter || key === Qt.Key_Space;
         if (mode === "listen") {
+            if (replyOpen) {
+                if (key === Qt.Key_Escape) { replyOpen = false; return true; }
+                return go;
+            }
             if (fly < 1) return key === Qt.Key_Escape || go;
             if (key === Qt.Key_Escape || key === Qt.Key_Backspace) { backToShelf(); return true; }
             if (go) {
@@ -509,18 +518,33 @@ Item {
             if (recPanel !== "") recPanel = ""; else leaveRecord();
             return true;
         }
-        if (mode !== "shelf" || boxOpen || dragKind !== "" || flyIdx !== -1) return false;
+        if (mode !== "shelf" || dragKind !== "" || flyIdx !== -1) return false;
         var n = shelf.count;
         var fwd = key === Qt.Key_Right || key === Qt.Key_Down || key === Qt.Key_Tab;
         var back = key === Qt.Key_Left || key === Qt.Key_Up || key === Qt.Key_Backtab;
+        if (boxOpen) {
+            if (key === Qt.Key_Escape) { boxOpen = false; return true; }
+            var rows = boxTapes.length;
+            if ((fwd || back) && rows > 0) {
+                boxKbdIdx = boxKbdIdx < 0 ? (fwd ? 0 : rows - 1) : (boxKbdIdx + (fwd ? 1 : rows - 1)) % rows;
+                var rowTop = boxKbdIdx * 32;
+                if (rowTop < boxList.contentY) boxList.contentY = rowTop;
+                else if (rowTop + 32 > boxList.contentY + boxList.height) boxList.contentY = rowTop + 32 - boxList.height;
+                return true;
+            }
+            if (go && boxKbdIdx >= 0 && boxKbdIdx < rows) { takeFromBox(boxKbdIdx); return true; }
+            return false;
+        }
+        var choices = n + 1 + (boxTapes.length > 0 ? 1 : 0);
         if (fwd || back) {
-            kbdIdx = kbdIdx < 0 ? (fwd ? 0 : n) : (kbdIdx + (fwd ? 1 : n) ) % (n + 1);
+            kbdIdx = kbdIdx < 0 ? (fwd ? 0 : choices - 1) : (kbdIdx + (fwd ? 1 : choices - 1)) % choices;
             hoverIdx = kbdIdx < n ? kbdIdx : -1;
             return true;
         }
         if (go && kbdIdx >= 0) {
             if (kbdIdx === n) startRecord();
-            else if (!shelf.get(kbdIdx).returned) openTape(kbdIdx);
+            else if (kbdIdx === n + 1 && boxTapes.length > 0) { cardAway = false; boxOpen = true; }
+            else if (kbdIdx < n && !shelf.get(kbdIdx).returned) openTape(kbdIdx);
             return true;
         }
         return false;
@@ -619,8 +643,8 @@ Item {
         var pr = t && t.mixId ? tapeProgress[t.mixId] : null;
         if (!pr || !realTape) return;
         var k = Math.max(0, Math.min(tracks.length - 1, Number(pr.track || 0)));
-        var p = Math.max(0, Math.min(tracks[k].dur - 2, Number(pr.pos || 0) - 2));   // a breath of overlap
-        if (k === 0 && p < 3) return;
+        var p = Math.max(0, Math.min(tracks[k].dur - 0.5, Number(pr.pos || 0)));
+        if (k === 0 && p === 0) return;
         trackIdx = k; pos = p; resumed = true;
     }
     // where the shelf's tapes stand and which went into the shoe box, kept by the receiver: the inbox
@@ -655,10 +679,11 @@ Item {
     function saveProgress() {
         if (!realTape || !curTape || !curTape.mixId) return;
         var id = curTape.mixId, m = Object.assign({}, tapeProgress);
-        if (finished) { m[id] = null; apiPost("/api/mixtapes/progress", { mixtape_id: id, clear: true }); }
+        if (finished && !failedTracks[trackIdx]) { m[id] = null; apiPost("/api/mixtapes/progress", { mixtape_id: id, clear: true }); }
         else {
-            m[id] = { track: trackIdx, pos: pos };
-            apiPost("/api/mixtapes/progress", { mixtape_id: id, track: trackIdx, pos: pos });
+            var savedPos = failedTracks[trackIdx] ? 0 : pos;
+            m[id] = { track: trackIdx, pos: savedPos };
+            apiPost("/api/mixtapes/progress", { mixtape_id: id, track: trackIdx, pos: savedPos });
         }
         tapeProgress = m;
     }
@@ -677,29 +702,59 @@ Item {
     Timer {
         id: failSkip
         interval: 2600
-        onTriggered: { win.failNote = false; if (win.mode === "listen" && !win.finished) win.endOfTrack(); }
+        onTriggered: { win.failNote = false; if (win.mode === "listen" && !win.finished) win.advance(); }
     }
     // the cellophane comes off once one song has been heard: the tape is no longer new, never goes
     // back to the sender, and can be skipped through. The sender hears about it only at the end.
     function markOpened() {
         if (!curTape || !curTape.isNew || !curTape.mixId) return;
-        if (boxPick < 0) shelf.setProperty(tapeIdx, "isNew", false);
-        apiPost("/api/mixtapes/opened", { mixtape_id: curTape.mixId, stage: "opened" });
+        var id = curTape.mixId;
+        setTapeOpened(false);
+        apiPost("/api/mixtapes/opened", { mixtape_id: id, stage: "opened" });
+    }
+    function setTapeOpened(heard) {
+        var wasNew = curTape.isNew;
+        if (boxPick < 0) {
+            shelf.setProperty(tapeIdx, "isNew", false);
+            if (heard) shelf.setProperty(tapeIdx, "heard", true);
+        } else {
+            var updatedBox = boxTapes.slice();
+            updatedBox[boxPick] = Object.assign({}, curTape, { isNew: false, heard: heard || curTape.heard });
+            boxTapes = updatedBox;
+        }
+        if (wasNew) publishNewCount();
+    }
+    function publishNewCount() {
+        var leadColor = "";
+        for (var i = 0; i < shelf.count; i++) {
+            var t = shelf.get(i);
+            if (t.isNew && !t.returned) { leadColor = t.band; break; }
+        }
+        inboxChanged(newCount, leadColor);
     }
     function sendReply(text) {
         text = String(text || "").replace(/[\r\n]+/g, " ").trim();
         if (text === "" || !curTape || !curTape.mixId || replyState === "sending") return;
+        var id = curTape.mixId;
         replyState = "sending";
-        apiPost("/api/mixtapes/opened", { mixtape_id: curTape.mixId, stage: "reply", text: text }, function(st, res) {
+        apiPost("/api/mixtapes/opened", { mixtape_id: id, stage: "reply", text: text }, function(st, res) {
+            if (!win.replyOpen || !win.curTape || win.curTape.mixId !== id) return;
             win.replyState = st === 200 && res && res.success ? "sent" : "failed";
             if (win.replyState === "sent") replyClose.restart();
         });
     }
     Timer { id: replyClose; interval: 2400; onTriggered: win.replyOpen = false }
+    Timer { id: tapeUnavailable; interval: 4500 }
+    Timer {
+        interval: 30000; repeat: true
+        running: win.active && win.mode === "listen" && win.realTape
+        onTriggered: win.refreshInboxFromBackend()
+    }
     function openTape(i) {
+        tapeUnavailable.stop();
         tapeIdx = i; boxPick = -1;
         trackIdx = 0; pos = 0; finished = false; reading = false; noteKey = "";
-        failedTracks = ({}); failNote = false; failSkip.stop(); replyOpen = false; replyState = "";
+        failedTracks = ({}); failNote = false; failSkip.stop(); replyClose.stop(); replyOpen = false; replyState = "";
         resumeFromProgress();
         flyIdx = i; hoverIdx = -1;
         mode = "listen";
@@ -744,6 +799,7 @@ Item {
     }
     function endOfTrack() {
         if (realTape) {
+            if (trackIdx + 1 < tracks.length) markOpened();
             if (tracks[trackIdx] && tracks[trackIdx].letter !== "") { noteKey = "letter"; reading = true; return; }
             advance();
             return;
@@ -756,17 +812,17 @@ Item {
         if (trackIdx + 1 >= tracks.length) {
             pos = tracks[trackIdx].dur; playing = false; finished = true;
             var tCur = curTape;
-            if (boxPick < 0) shelf.setProperty(tapeIdx, "isNew", false);
-            if (tCur && tCur.mixId) {
-                if (boxPick < 0) shelf.setProperty(tapeIdx, "heard", true);
-                win.apiPost("/api/mixtapes/opened", { mixtape_id: tCur.mixId, stage: "finished" });
+            if (tCur && tCur.mixId && !failedTracks[trackIdx]) {
+                var firstListen = !tCur.heard;
+                var id = tCur.mixId;
+                setTapeOpened(true);
+                win.apiPost("/api/mixtapes/opened", { mixtape_id: id, stage: "finished" });
                 saveProgress();
                 // a tape heard through for the first time ends with a slip to write back on
-                if (!tCur.heard) { replyState = ""; replyOpen = true; }
+                if (firstListen) { replyState = ""; replyOpen = true; }
             }
             return;
         }
-        markOpened();
         trackIdx += 1; pos = 0;
         if (realTape) saveProgress();
         if (playing) deckCue();
@@ -1135,6 +1191,7 @@ Item {
     property string deckToken: ""          // the clip asked for last; the deck echoes it back
     property bool deckStarted: false       // that clip is audible (false while it loads)
     property real deckAskedAt: 0
+    property real deckSeenAt: 0
     function deckCue() {
         if (!realTape || mode !== "listen" || reading || finished) return;
         var t = tracks[trackIdx];
@@ -1196,11 +1253,12 @@ Item {
                 // backend is down or the song never opened): strike it out and go on
                 if (res && res.failed === asked && !win.deckStarted) { win.trackFailed(); return; }
                 if (!d || d.token !== asked) {
-                    if (!win.deckStarted && waited > 20000) win.trackFailed();
+                    if (win.deckStarted ? Date.now() - win.deckSeenAt > 4000 : waited > 20000) win.trackFailed();
                     return;
                 }
                 if (!d.idle) {
                     win.deckStarted = true;
+                    win.deckSeenAt = Date.now();
                     win.pos = Math.max(0, Math.min(t.dur - 0.05, d.pos - t.clipStart));
                 } else if (win.deckStarted) {
                     win.deckStarted = false; win.deckToken = "";
@@ -1903,7 +1961,7 @@ Item {
             Item {
                 id: shoeBox
                 readonly property var sh: win.lay.wall.shoe
-                readonly property bool hot: shoeArea.containsMouse && win.mode === "shelf"
+                readonly property bool hot: (shoeArea.containsMouse || win.kbdIdx === shelf.count + 1 && win.boxTapes.length > 0) && win.mode === "shelf"
                 // 0 = đóng; 1 = nắp đã dựng, thẻ đã bay ra giữa màn
                 // cuộn trong hộp đang ra/vào: nắp mở sẵn, thẻ nằm trong hộp
                 // nắp chờ linh vật nhảy khỏi nắp rồi mới nhấc, không nâng bé lên giữa lúc đang khom lấy đà
@@ -2371,9 +2429,11 @@ Item {
             // case, already addressed to the friend who made it. One line, or put it aside.
             PaperSlip {
                 id: replySlip
+                parent: world
+                z: 1
                 shown: win.replyOpen && win.mode === "listen"
                 width: 420; height: 206
-                x: 300; y: 520 + (shown ? 0 : 36)
+                x: 300; y: deskBase.y + 520 + (shown ? 0 : 36)
                 rotation: 1.6
                 Behavior on y { NumberAnimation { duration: win.lite ? 0 : 420; easing.type: Easing.OutCubic } }
                 onShownChanged: {
@@ -2398,6 +2458,14 @@ Item {
                     color: win.ink
                     selectByMouse: true
                     onAccepted: win.sendReply(text)
+                    Keys.onReturnPressed: (event) => {
+                        event.accepted = !inputMethodComposing;
+                        if (event.accepted) win.sendReply(text);
+                    }
+                    Keys.onEnterPressed: (event) => {
+                        event.accepted = !inputMethodComposing;
+                        if (event.accepted) win.sendReply(text);
+                    }
                     Keys.onEscapePressed: win.replyOpen = false
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
@@ -4573,8 +4641,8 @@ Item {
                                     elide: Text.ElideRight
                                     text: (win.locale === "vi" ? modelData.titleVi : modelData.titleEn) + "  ·  " + modelData.sender
                                     font.family: win.handFont; font.pixelSize: 16
-                                    font.underline: rowArea.containsMouse
-                                    color: rowArea.containsMouse ? win.ink : win.inkSoft
+                                    font.underline: rowArea.containsMouse || win.boxKbdIdx === index
+                                    color: font.underline ? win.ink : win.inkSoft
                                 }
                                 MouseArea {
                                     id: rowArea
@@ -4616,6 +4684,21 @@ Item {
                     color: Qt.rgba(0.2, 0.15, 0.11, 0.6)
                 }
             }
+        }
+    }
+
+    PaperSlip {
+        shown: tapeUnavailable.running && win.mode === "shelf"
+        width: 390; height: 56
+        anchors.top: parent.top; anchors.topMargin: 26
+        anchors.horizontalCenter: parent.horizontalCenter
+        Text {
+            anchors.fill: parent; anchors.margins: 12
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+            text: win.tr("Cuộn bạn đang nghe không còn trên kệ.", "The tape you were playing is no longer on the shelf.")
+            font.family: win.handFont; font.pixelSize: 19
+            color: win.ink
         }
     }
 
@@ -4986,7 +5069,7 @@ Item {
         readonly property var c: win.lay.wall.cases[Math.max(0, Math.min(6, idx))]
         Image { sourceSize.width: Math.ceil(width * win.texScale);
             anchors.fill: parent
-            source: win.asset("render/cut" + cc.idx + (cc.kind !== "" ? cc.kind : (cc.art !== cc.idx ? "_a" + cc.art : "")) + ".png")
+            source: cc.idx >= 0 ? win.asset("render/cut" + cc.idx + (cc.kind !== "" ? cc.kind : (cc.art !== cc.idx ? "_a" + cc.art : "")) + ".png") : ""
             smooth: true; mipmap: true
         }
         // chữ gáy đi theo hộp, kể cả khi hộp được phóng to lúc bay
@@ -5086,8 +5169,16 @@ property bool sendingBusy: false
 property bool hasLoadedReal: false
 
 function apiGet(path, cb) {
+    var fullPath = path;
+    if (path.indexOf("/api/mixtapes/") === 0 && (win.userEmail !== "" || win.profileName !== "")) {
+        var sep = path.indexOf("?") >= 0 ? "&" : "?";
+        var parts = [];
+        if (win.userEmail !== "") parts.push("user_email=" + encodeURIComponent(win.userEmail));
+        if (win.profileName !== "") parts.push("profile=" + encodeURIComponent(win.profileName));
+        fullPath = path + sep + parts.join("&");
+    }
     var xhr = new XMLHttpRequest();
-    xhr.open("GET", win.apiUrl + path, true);
+    xhr.open("GET", win.apiUrl + fullPath, true);
     xhr.onreadystatechange = function() {
         if (xhr.readyState !== XMLHttpRequest.DONE) return;
         var obj = null;
@@ -5097,6 +5188,11 @@ function apiGet(path, cb) {
     xhr.send();
 }
 function apiPost(path, payload, cb) {
+    var body = Object.assign({}, payload || {});
+    if (path.indexOf("/api/mixtapes/") === 0) {
+        if (win.userEmail !== "" && !body.user_email) body.user_email = win.userEmail;
+        if (win.profileName !== "" && !body.profile) body.profile = win.profileName;
+    }
     var xhr = new XMLHttpRequest();
     xhr.open("POST", win.apiUrl + path, true);
     xhr.setRequestHeader("Content-Type", "application/json");
@@ -5106,7 +5202,7 @@ function apiPost(path, payload, cb) {
         try { obj = JSON.parse(xhr.responseText); } catch (e) {}
         if (cb) cb(xhr.status, obj);
     };
-    xhr.send(JSON.stringify(payload || {}));
+    xhr.send(JSON.stringify(body));
 }
 
 function playRealAudio(trk, startSec, endSec, fadeSec, token, upcoming) {
@@ -5180,13 +5276,12 @@ function loadRecentFinds() {
 
 function refreshInboxFromBackend() {
     apiGet("/api/mixtapes/inbox", function(st, res) {
-        if (st !== 200 || !res || !res.success) return;
+        if (st !== 200 || !res || !res.success || res.relay_ok === false) return;
         var rawTapes = res.tapes || [];
         // the tape on the desk is known by its id, not its slot: a tape that arrived meanwhile goes up
         // front and moves every slot, and the desk would show the new tape with the old one's song
         // and time
         var openId = win.mode === "listen" && win.curTape ? String(win.curTape.mixId || "") : "";
-        shelf.clear();
         var all = [];
         var map = {};
         for (var i = 0; i < rawTapes.length; i++) {
@@ -5199,7 +5294,7 @@ function refreshInboxFromBackend() {
                 band: t.band || "#deb06c",
                 isNew: !!t.isNew,
                 daysLeft: Number(t.daysLeft || 0),
-                art: Number(t.art || (i % 12)) % 12,
+                art: Number(t.art ?? (i % 12)) % 12,
                 returned: !!t.returned,
                 heard: !!t.heard,
                 created: Number(t.created_at || 0)
@@ -5209,20 +5304,24 @@ function refreshInboxFromBackend() {
         }
         // this session's own layout wins over the file (a write can fail, and lands after the read)
         var laid = win.arrange(all, win.arrangement || { order: res.shelf_order || [], box: res.shelf_box || [] });
-        for (var a = 0; a < laid.shelf.length; a++) shelf.append(laid.shelf[a]);
         var bx = laid.box;
+        var at = -1, inBox = -1;
+        if (openId !== "") {
+            at = laid.shelf.findIndex(tape => tape.mixId === openId && !tape.returned);
+            inBox = bx.findIndex(tape => tape.mixId === openId);
+            if (at < 0 && inBox < 0) {
+                win.backToShelf();
+                tapeUnavailable.restart();
+            }
+        }
+        shelf.clear();
+        for (var a = 0; a < laid.shelf.length; a++) shelf.append(laid.shelf[a]);
         win.realTracksByTape = map;
         win.boxTapes = bx;
         // the same for where each tape was left: this session's saves are the newest
         win.tapeProgress = Object.assign({}, res.progress || {}, win.tapeProgress);
-        if (openId !== "") {
-            var at = -1, inBox = -1;
-            for (var s = 0; s < shelf.count; s++) if (shelf.get(s).mixId === openId) { at = s; break; }
-            for (var b = 0; at < 0 && b < bx.length; b++) if (bx[b].mixId === openId) { inBox = b; break; }
-            if (at >= 0) { win.boxPick = -1; win.tapeIdx = at; win.flyIdx = at; }
-            else if (inBox >= 0) { win.boxPick = inBox; win.flyIdx = win.shelfMax + inBox; }
-            else win.backToShelf();     // that tape is gone (expired or sent back)
-        }
+        if (at >= 0) { win.boxPick = -1; win.tapeIdx = at; win.flyIdx = at; }
+        else if (inBox >= 0) { win.boxPick = inBox; win.flyIdx = win.shelfMax + inBox; }
         win.shelfRev++;
         if (res.draft && res.draft.tracks && res.draft.tracks.length > 0 && recList.count === 0) {
             win.recName = res.draft.name || "";
