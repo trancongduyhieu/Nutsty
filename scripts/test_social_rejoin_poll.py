@@ -18,6 +18,7 @@ QtObject {
     id: win
     property bool isCoListeningActive: false
     property bool coListeningWasActive: false
+    property bool roomSocketReady: false
     property Timer pendingSeek: Timer { id: roomSeekCommit; interval: 300 }
     property var receivedSeekStamps: ({})
     property bool seekRunning: roomSeekCommit.running
@@ -31,6 +32,7 @@ QtObject {
     property double lastManualSeekTimestamp: 0
     property int graceMs: socialRejoinGraceTimer.interval
     function expire() { socialRejoinGraceTimer.stop() }
+    function updateListenAlongPrebuffer(vid) { }
 
 ''' + timers + transition + '''
         coListeningWasActive = isCoListeningActive
@@ -41,6 +43,10 @@ room = component.create()
 assert room is not None
 assert room.property("socialTickMs") == 10000
 room.setProperty("isCoListeningActive", True)
+assert room.property("socialTickMs") == 1500
+room.setProperty("roomSocketReady", True)
+assert room.property("socialTickMs") == 2400
+room.setProperty("roomSocketReady", False)
 assert room.property("socialTickMs") == 1500
 room.queueSeek()
 assert room.property("seekRunning")

@@ -98,18 +98,24 @@ test('failed polls cannot keep a silent guest or avatar alive', () => {
     assert.equal(win.activeCoListenersDetails.length, 0);
 });
 
-test('a guest corrects sustained sub-second drift but ignores timing noise', () => {
+test('a guest uses soft speed correction for small drift and hard seeks for large drift', () => {
     const { win, engine } = setup({ user_id: 'A' });
-    const seeks = [];
+    const seeks = [], rates = [];
     Object.assign(win, { currentTrack: { videoId: 'song' }, isPlaying: true, currentTime: 10,
         guestCanControlHost: true, lastLocalActionTimestamp: Date.now() - 2100,
-        seekLocalOnly: pos => seeks.push(pos) });
+        seekLocalOnly: pos => seeks.push(pos), setListenSyncRate: rate => rates.push(rate) });
     const follow = position => engine.syncWithHostPeer(win, { user_id: 'A',
         now_playing: { videoId: 'song', is_playing: true, position } });
     follow(10.08);
     assert.deepEqual(seeks, []);
-    follow(10.75);
-    assert.deepEqual(seeks, [10.75]);
+    follow(10.28);
+    assert.deepEqual(seeks, []);
+    assert.deepEqual(rates, [1, 1.02]);
+    win.currentTime = 10.75;
+    follow(13.1);
+    assert.deepEqual(seeks, [13.1]);
+    assert.equal(rates.at(-1), 1);
+    win.currentTime = 10.85;
     win.lastSeekTimestamp = Date.now();
     follow(10.85);
     assert.equal(seeks.length, 1);
@@ -226,4 +232,46 @@ test('a stalled guest poll refreshes once on recovery, fast polls wait for the t
         reply({ watch: { user_id: 'A' } });
         assert.equal(calls, delay > 1500 ? 1 : 0);
     }
+});
+
+test('socket hints arriving during a tick coalesce into one follow-up', () => {
+    const { win, engine, reply } = setup({user_id:'A'});
+    let refreshes = 0;
+    win.socialTick = () => refreshes++;
+    engine.socketWake(win);
+    engine.socketWake(win);
+    assert.equal(refreshes, 0);
+    reply({events: []});
+    assert.equal(refreshes, 1);
+    engine.socketWake(win);
+    assert.equal(refreshes, 2);
+});
+
+test('next-song hints change presence only in a room and accept only video IDs', () => {
+    const {win, engine} = setup(null);
+    Object.assign(win, {currentTrack: {videoId: 'current'}, getTrackCoverUrl: () => '',
+        predictableNextVideoId: () => 'abcdefghijk'});
+    const presence = () => engine._presenceNowPlaying(win);
+    assert.equal(presence().next_video_id, '');
+    win.activeCoListeners = ['guest'];
+    const queued = presence();
+    assert.equal(queued.next_video_id, 'abcdefghijk');
+    win.predictableNextVideoId = () => 'file:///private';
+    assert.equal(presence().next_video_id, '');
+    assert.notEqual(engine._presenceKey(queued), engine._presenceKey(presence()));
+});
+
+test('soft sync slows an advanced guest then clears correction at pause', () => {
+    const {win, engine} = setup({user_id:'A'});
+    const rates = [];
+    Object.assign(win, {currentTrack: {videoId:'song'}, isPlaying:true, currentTime: 10.3,
+        setListenSyncRate: rate => rates.push(rate), seekLocalOnly: () => assert.fail('unexpected seek')});
+    const np = {videoId:'song', is_playing:true, position: 10};
+    engine.syncWithHostPeer(win, {user_id:'A', now_playing:np});
+    assert.equal(rates.at(-1), 0.98);
+    win.isPlaying = false;
+    np.is_playing = false;
+    np.position = 10.3;
+    engine.syncWithHostPeer(win, {user_id:'A', now_playing:np});
+    assert.equal(rates.at(-1), 1);
 });

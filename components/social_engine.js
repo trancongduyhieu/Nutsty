@@ -122,6 +122,12 @@ function _presenceNowPlaying(win) {
     if (vid && vid.startsWith("yt_")) vid = vid.replace(/^yt_/, "");
     var cov = win.getTrackCoverUrl(cur);
     var reportPos = (win.pendingListenAlongSeekPosition > 0) ? win.pendingListenAlongSeekPosition : (win.currentTime || 0);
+    var nextVid = "";
+    // Send only a predictable YouTube ID. Do not let shuffle select a new song per heartbeat.
+    if (win.activeCoListeners && win.activeCoListeners.length && typeof win.predictableNextVideoId === "function") {
+        nextVid = win.predictableNextVideoId();
+        if (!/^[A-Za-z0-9_-]{11}$/.test(nextVid)) nextVid = "";
+    }
     return {
         id: vid,
         videoId: vid,
@@ -136,6 +142,7 @@ function _presenceNowPlaying(win) {
         duration: win.totalDuration || cur.duration || 0,
         is_playing: win.isPlaying,
         is_loading: Boolean(win.isLoadingAudio),
+        next_video_id: nextVid,
         allow_control: Boolean(win.allowCoListenerControl),
         timestamp: Date.now() / 1000.0
     };
@@ -144,7 +151,7 @@ function _presenceNowPlaying(win) {
 // Fields whose change makes the next tick report presence at once (position alone does not:
 // listeners extrapolate it from the timestamp, and play/pause/seek also go out as events)
 function _presenceKey(np) {
-    return np ? [np.videoId, np.is_playing, np.is_loading, np.allow_control].join("|") : "none";
+    return np ? [np.videoId, np.next_video_id || "", np.is_playing, np.is_loading, np.allow_control].join("|") : "none";
 }
 
 // Immediate presence report (song change, play/pause, a listener joined). The periodic heartbeat
@@ -200,6 +207,11 @@ function _isGuest(win) {
     return Boolean(win.listeningAlongFriend) && (!win.activeCoListeners || win.activeCoListeners.length === 0);
 }
 
+function socketWake(win) {
+    if (_tick.inFlight) _tick.wakePending = true;
+    else win.socialTick();
+}
+
 function socialTick(win, notesEveryMs) {
     var now = Date.now();
     // A stalled or failed request must not keep an offline listener visible forever.
@@ -244,6 +256,12 @@ function socialTick(win, notesEveryMs) {
     xhr.onreadystatechange = function() {
         if (xhr.readyState !== XMLHttpRequest.DONE) return;
         _tick.inFlight = false;
+        if (_tick.wakePending) {
+            _tick.wakePending = false;
+            // Finish applying this response before another tick samples local state.
+            if (typeof Qt !== "undefined") Qt.callLater(win.socialTick);
+            else win.socialTick();
+        }
         if (xhr.status === 404) {
             // A backend started before this build has no /api/social/tick yet: poll the old way
             pollSocialEventsFast(win);
@@ -711,6 +729,7 @@ function syncWithHostPeer(win, updated) {
     var targetUserId = (win.listeningAlongFriend.user_id || win.listeningAlongFriend.id || "");
     var targetName = win.listeningAlongFriend.user_name;
     var np = updated.now_playing;
+    if (typeof win.updateListenAlongPrebuffer === "function") win.updateListenAlongPrebuffer(np.next_video_id || "");
     if (np.allow_control !== undefined) {
         win.guestCanControlHost = Boolean(np.allow_control);
     }
@@ -735,6 +754,10 @@ function syncWithHostPeer(win, updated) {
     } else if (npVid && curVid && npVid === curVid) {
         if (np.is_loading) return;
         win.isSyncingFromFriend = true;
+
+        if (np.is_playing === false) {
+            _setListenSyncRate(win, 1);
+        }
 
         if (np.is_playing === false && win.isPlaying === true) {
             win.isPlaying = false;
@@ -762,10 +785,23 @@ function syncWithHostPeer(win, updated) {
             // Only the initial load seek may be corrected early. Network buffering can
             // hold mpv at the requested position even while the host keeps advancing.
             var openingSeek = hostSwitch && win.postLoadGraceTimestamp > 0 &&
+                Date.now() - win.postLoadGraceTimestamp < 3000 &&
                 Math.abs(win.lastSeekTimestamp - win.postLoadGraceTimestamp) < 30;
             var cooldown = openingSeek ? 350 : 900;
-            if (!waitingForSeek && drift > DRIFT_TOLERANCE_SEC && expectedPos >= 0 && Date.now() - (win.lastSeekTimestamp || 0) >= cooldown) {
-                win.seekLocalOnly(expectedPos);
+            if (!waitingForSeek && expectedPos >= 0) {
+                var canEase = np.is_playing === true && !openingSeek &&
+                    typeof win.setListenSyncRate === "function" && drift < SOFT_SYNC_LIMIT_SEC;
+                if (canEase && drift > DRIFT_TOLERANCE_SEC) {
+                    // Positive error means the guest is behind. Keep the correction
+                    // bounded and let the normal player-rate setting remain the base.
+                    _setListenSyncRate(win, win.currentTime < expectedPos ? 1.02 : 0.98);
+                } else {
+                    _setListenSyncRate(win, 1);
+                    if (drift > DRIFT_TOLERANCE_SEC &&
+                        Date.now() - (win.lastSeekTimestamp || 0) >= cooldown) {
+                        win.seekLocalOnly(expectedPos);
+                    }
+                }
             }
         }
 
@@ -773,8 +809,13 @@ function syncWithHostPeer(win, updated) {
     }
 }
 
-// Drift beyond this between host and guest is corrected with a seek
+// Ignore jitter below this threshold. Larger gaps need a seek instead of a long speed change.
 var DRIFT_TOLERANCE_SEC = 0.16;
+var SOFT_SYNC_LIMIT_SEC = 0.45;
+
+function _setListenSyncRate(win, rate) {
+    if (win && typeof win.setListenSyncRate === "function") win.setListenSyncRate(rate);
+}
 
 function _vidOf(trk) {
     if (!trk) return "";
@@ -1459,6 +1500,7 @@ function startListeningAlong(win, friend) {
         ((win.listeningAlongFriend.user_email && friend.user_email && win.listeningAlongFriend.user_email.toLowerCase() === friend.user_email.toLowerCase()) ||
          (win.listeningAlongFriend.user_name && friend.user_name && win.listeningAlongFriend.user_name === friend.user_name)));
 
+    if (!wasAlreadyListening) _setListenSyncRate(win, 1);
     win.listeningAlongFriend = friend;
     win.activeCoListeners = [];
     win.activeCoListenersDetails = [];
@@ -1638,6 +1680,7 @@ function exitListeningAlong(win) {
     var friend = win.listeningAlongFriend;
     var friendEmail = friend.tag || friend.user_id || friend.user_email || "";
     var friendName = friend.user_name || I18n.tr("Bạn bè", "Friend");
+    _setListenSyncRate(win, 1);
     win.listeningAlongFriend = null;
     win.showToast(I18n.tr("Đã rời chế độ nghe cùng với " + friendName, "Left listen along with " + friendName));
     if (friendEmail) {

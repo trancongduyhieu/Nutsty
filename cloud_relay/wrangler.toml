@@ -6,3 +6,11 @@ compatibility_date = "2024-09-20"
 binding = "DB"
 database_name = "nutsty-d1"
 database_id = "c293673d-6dc2-4158-be5e-debaf6477976"
+
+[[durable_objects.bindings]]
+name = "SOCIAL_SOCKETS"
+class_name = "SocialSocketHub"
+
+[[migrations]]
+tag = "v1-social-socket-hub"
+new_sqlite_classes = ["SocialSocketHub"]

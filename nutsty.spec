@@ -93,6 +93,8 @@ hidden_imports = [
     'auth_server',
     'cloud_relay_client',
     'social_routes',
+    'social_socket',
+    'websockets.sync.client',
     'listening_routes',
     'database',
     'music_routes',

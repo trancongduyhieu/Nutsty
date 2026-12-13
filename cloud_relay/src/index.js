@@ -10,7 +10,7 @@ function jsonResponse(data, status = 200) {
       "Content-Type": "application/json; charset=utf-8",
       "Access-Control-Allow-Origin": "*",
       "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
-      "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Requested-With",
+      "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Requested-With, X-User-Id",
     },
   });
 }
@@ -30,6 +30,25 @@ async function authenticateUser(db, userId, secretKey) {
     .bind(userId, secretKey)
     .first();
   return user || null;
+}
+
+// A socket is only a hint to poll /api/social/tick. It never carries event data.
+async function wakeUserSocket(env, userId) {
+  if (!env.SOCIAL_SOCKETS || !userId) return;
+  try {
+    const id = env.SOCIAL_SOCKETS.idFromName(String(userId));
+    await env.SOCIAL_SOCKETS.get(id).fetch("https://socket-hub/wake", { method: "POST" });
+  } catch (err) {
+    // The durable queue is authoritative; a disconnected/failed hint must not fail event delivery.
+    console.warn("social socket wake failed", err);
+  }
+}
+
+function socketCredentials(request) {
+  const userId = request.headers.get("X-User-Id") || "";
+  const authorization = request.headers.get("Authorization") || "";
+  const match = authorization.match(/^Bearer\s+(.+)$/i);
+  return { userId, secretKey: match ? match[1] : "" };
 }
 
 // Friends' notes and presence plus the caller's own note (GET /api/notes and /api/social/tick).
@@ -301,7 +320,7 @@ export default {
         headers: {
           "Access-Control-Allow-Origin": "*",
           "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, OPTIONS",
-          "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Requested-With",
+          "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Requested-With, X-User-Id",
         },
       });
     }
@@ -313,6 +332,19 @@ export default {
 
     const url = new URL(request.url);
     const path = url.pathname;
+
+    if (path === "/api/social/socket" && request.method === "GET") {
+      if (!env.SOCIAL_SOCKETS) return errorResponse("Socket notifications unavailable", 404);
+      if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
+        return errorResponse("WebSocket upgrade required", 426);
+      }
+      const { userId, secretKey } = socketCredentials(request);
+      if (!(await authenticateUser(db, userId, secretKey))) return errorResponse("Unauthorized", 401);
+      const id = env.SOCIAL_SOCKETS.idFromName(String(userId));
+      return env.SOCIAL_SOCKETS.get(id).fetch(new Request("https://socket-hub/connect", {
+        method: "GET", headers: { Upgrade: "websocket" },
+      }));
+    }
 
     try {
       if (path === "/" || path === "/health") {
@@ -1063,6 +1095,9 @@ export default {
           .bind(eventId, targetId, user_id, event || "chat_bubble", payloadStr, now)
           .run();
 
+        if (ctx?.waitUntil) ctx.waitUntil(wakeUserSocket(env, targetId));
+        else await wakeUserSocket(env, targetId);
+
         return jsonResponse({ success: true, event_id: eventId });
       }
 
@@ -1553,3 +1588,33 @@ export default {
     }
   },
 };
+
+// SQLite-backed Durable Object. Hibernating sockets stay connected without a running Worker.
+export class SocialSocketHub {
+  constructor(ctx, env) {
+    this.ctx = ctx;
+    this.env = env;
+  }
+
+  async fetch(request) {
+    const url = new URL(request.url);
+    if (url.pathname === "/wake" && request.method === "POST") {
+      for (const socket of this.ctx.getWebSockets()) {
+        try { socket.send("wake"); } catch (_) {}
+      }
+      return new Response(null, { status: 204 });
+    }
+    if (url.pathname !== "/connect" || request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
+      return new Response("Not found", { status: 404 });
+    }
+    const pair = new WebSocketPair();
+    const [client, server] = Object.values(pair);
+    this.ctx.acceptWebSocket(server);
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  // Client messages carry no commands or data; the socket is receive-only.
+  webSocketMessage() {}
+  webSocketClose() {}
+  webSocketError() {}
+}

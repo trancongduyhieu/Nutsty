@@ -596,6 +596,7 @@ Scope {
     property var listeningAlongFriend: null
     property real pendingListenAlongSeekPosition: 0.0
     property double pendingListenAlongSeekAt: 0
+    property string listenAlongPrebufferVid: ""
     property double lastHostSwitchTimestamp: 0
     property real lastTrackSwitchTimestamp: 0.0
     property double playEpoch: 0  // millisecond timestamps exceed the QML int range
@@ -1711,6 +1712,23 @@ Scope {
     function setAllowCoListenerControl(allowed) { SocialEngine.setAllowCoListenerControl(win, allowed); }
     function ensureCoListenerRegistered(ev, showJoinToast) { return SocialEngine.ensureCoListenerRegistered(win, ev, showJoinToast); }
     function pollSocialEventsFast() { SocialEngine.pollSocialEventsFast(win); }
+    function predictableNextVideoId() {
+        if (win.isShuffle || !win.currentTracks || win.currentTracks.length < 2) return "";
+        var next = PlaybackEngine.peekNextTrack(win);
+        return next ? PlaybackEngine.extractTrackVideoId(next) : "";
+    }
+    function updateListenAlongPrebuffer(videoId) {
+        var vid = String(videoId || "").replace(/^yt_/, "");
+        if (!win.listeningAlongFriend || !/^[A-Za-z0-9_-]{11}$/.test(vid) || vid === String(win.currentTrack && (win.currentTrack.videoId || win.currentTrack.id) || "").replace(/^yt_/, "")) vid = "";
+        if (vid === win.listenAlongPrebufferVid) return;
+        listenAlongPrebufferProc.running = false;
+        win.listenAlongPrebufferVid = vid;
+        if (vid) {
+            listenAlongPrebufferProc.command = (Qt.platform.os === "windows" ? [] : ["python3"]).concat(
+                        [win.appDir + "/backend/player_daemon.py", "prebuffer", vid]);
+            listenAlongPrebufferProc.running = true;
+        }
+    }
 
     // Relay request budget (Cloudflare Workers free plan: 100k requests a day for every user
     // together). Listen Along keeps the fast cadence; otherwise the polls slow down while the window
@@ -1718,15 +1736,34 @@ Scope {
     // send an invite or a chat. Friend requests also arrive as events, so the friends list polls rarely.
     readonly property bool anyFriendOnline: (win.friendsNotes || []).some(function(n) { return n && n.is_online === true; })
     readonly property bool socialInBackground: !win.visible || (typeof win.minimized !== "undefined" && win.minimized === true)
+    // Keep credentials in the profile helper. Only wake hints cross stdout.
+    property bool roomSocketReady: false
+    Process {
+        id: roomSocket
+        command: (Qt.platform.os === "windows" ? [] : ["python3"]).concat(
+                     [win.appDir + "/backend/social_socket.py", win.getCurrentUserEmail()])
+        stdinEnabled: true
+        running: win.isCoListeningActive || socialRejoinGraceTimer.running
+        onRunningChanged: if (!running) win.roomSocketReady = false
+        stdout: SplitParser {
+            splitMarker: "\n"
+            onRead: data => {
+                if (!roomSocket.running) return;
+                var hint = data.trim();
+                if (hint === "ready" || hint === "offline") win.roomSocketReady = hint === "ready";
+                if (hint === "wake" || hint === "ready") SocialEngine.socketWake(win);
+            }
+        }
+    }
     // Keep polling briefly after leave, and get a fresh position while the next song opens.
     Timer { id: switchSyncTimer; interval: 3200 }
     Timer { id: socialRejoinGraceTimer; interval: 15000 }
 
     // One social poll (SocialEngine.socialTick): events every tick, presence on change or every
     // 18 s (the relay shows "online" for 25 s), the notes feed every socialNotesEveryMs.
-    // Listen Along polls every 1–1.5 s; a guest moves the host's position on by the time since the
-    // host stamped it, so it stays in step between polls.
-    readonly property int socialTickMs: win.isCoListeningActive ? (switchSyncTimer.running ? 600 : win.listeningAlongFriend ? 1000 : 1500)
+    // Socket hints trigger immediate ticks with a 2.4 s safety poll. Extrapolate since the
+    // host timestamp to stay in step between polls.
+    readonly property int socialTickMs: win.isCoListeningActive ? (switchSyncTimer.running ? 600 : win.roomSocketReady ? 2400 : win.listeningAlongFriend ? 1000 : 1500)
                   : socialRejoinGraceTimer.running ? 1000
                   : (win.isUserActiveBoost && !win.socialInBackground) ? 3000
                   : (win.socialInBackground || !win.anyFriendOnline) ? 18000 : 10000
@@ -2088,6 +2125,7 @@ Scope {
             if (win.listeningAlongFriend) switchSyncTimer.restart();
         }
         else if (win.coListeningWasActive) {
+            win.updateListenAlongPrebuffer("");
             socialRejoinGraceTimer.restart();
             switchSyncTimer.stop();
             win.pendingListenAlongSeekAt = 0;
@@ -2755,6 +2793,7 @@ Scope {
         }
     }
     onIsPlayingChanged: {
+        if (!win.isPlaying) win.setListenSyncRate(1);
         if (!win.isPlaying) win.gachaQuietSince = Date.now();
         bassPulseWake();
         win.triggerUserActiveBoost();
@@ -2857,6 +2896,7 @@ Scope {
     // Speed, pitch and reverb (Liner keys, see speed_pitch_engine.js / backend/audio_fx.py)
     property var fxState: SpeedPitch.normalize(null)
     property string fxTrackKey: ""
+    property real listenSyncRate: 1.0
     Timer {
         id: fxApplyTimer
         interval: 16
@@ -2870,10 +2910,27 @@ Scope {
         onTriggered: win.saveSettings()
     }
     function pushFxToDaemon() {
+        var payload = SpeedPitch.toPayload(win.fxState);
+        payload.playbackRate = Math.max(0.5, Math.min(2.0, Number(payload.playbackRate || 1) * win.listenSyncRate));
         Quickshell.execDetached([
             win.appDir + "/bin/nutsty-bridge",
-            "set_fx", JSON.stringify(SpeedPitch.toPayload(win.fxState))
+            "set_fx", JSON.stringify(payload)
         ]);
+    }
+    Timer {
+        id: listenRateTimeout
+        interval: 5500
+        onTriggered: win.setListenSyncRate(1)
+    }
+    function setListenSyncRate(rate) {
+        var next = Number(rate || 1);
+        if (next !== 1 && next !== 1.02 && next !== 0.98) next = 1;
+        // Stop correcting if the host goes silent before the next snapshot.
+        if (next === 1) listenRateTimeout.stop();
+        else listenRateTimeout.restart();
+        if (win.listenSyncRate === next) return;
+        win.listenSyncRate = next;
+        fxApplyTimer.restart();
     }
     function setFxState(next) {
         win.fxState = SpeedPitch.normalize(next);
@@ -2885,6 +2942,7 @@ Scope {
         var t = win.currentTrack;
         var key = t ? String(t.videoId || t.path || "") : "";
         if (key === win.fxTrackKey) return;
+        win.setListenSyncRate(1);
         var hadTrack = win.fxTrackKey !== "";
         win.fxTrackKey = key;
         if (!hadTrack || !key || win.fxState.keepSpeedAcrossTracks) return;
@@ -6941,6 +6999,12 @@ Scope {
                 Quickshell.execDetached(["python3", win.appDir + "/backend/player_daemon.py", "prewarm", targetVid]);
             }
         }
+    }
+
+    Process {
+        id: listenAlongPrebufferProc
+        stdinEnabled: true
+        running: false
     }
 
     Timer {

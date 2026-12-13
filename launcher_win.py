@@ -192,6 +192,7 @@ sys_argv_lock = threading.Lock()
 
 BACKEND_MAP = {
     "player_daemon.py": "player_daemon",
+    "social_socket.py": "social_socket",
     "auth_server.py": "auth_server",
     "download_manager.py": "download_manager",
     "library.py": "library",

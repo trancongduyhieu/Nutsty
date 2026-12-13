@@ -1750,6 +1750,13 @@ def execute_command(args):
         except Exception:
             pass
 
+    elif action == "prebuffer" and len(args) > 1:
+        try:
+            from .stream_resolver import prebuffer_audio
+        except (ImportError, ValueError):
+            from stream_resolver import prebuffer_audio
+        prebuffer_audio(args[1])
+
     elif action == "prewarm" and len(args) > 1:
         vid = args[1]
         if vid and ytmusic_helper and hasattr(ytmusic_helper, "resolve_stream_url"):
