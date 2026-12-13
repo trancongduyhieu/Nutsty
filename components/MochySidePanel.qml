@@ -1613,15 +1613,15 @@ Item {
                                     && root.titleClock >= (expressiveTitleBox.words.length - 1) * root.kEnterStagger + root.kEnterDur * 0.85
                                 onShoutDueChanged: {
                                     if (shoutDue) {
-                                        if (shoutProgress < 0.99) shoutAnim.restart();
+                                        if (shoutProgress < 0.99) titleShoutAnim.restart();
                                     } else {
-                                        shoutAnim.stop();
+                                        titleShoutAnim.stop();
                                         shoutProgress = 0.0;
                                     }
                                 }
                                 Component.onCompleted: if (shoutDue) shoutProgress = 1.0
                                 NumberAnimation {
-                                    id: shoutAnim
+                                    id: titleShoutAnim
                                     target: titleWord; property: "shoutProgress"; to: 1.0; duration: 650
                                     easing.type: Easing.BezierSpline
                                     easing.bezierCurve: [0.12, 0.88, 0.24, 1.0, 1.0, 1.0]
