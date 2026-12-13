@@ -9,6 +9,15 @@ Số phiên bản có dạng `A.B.C`, ví dụ `1.2.0`:
 
 ## [Unreleased]
 
+### Changed
+- **Đổi bài nhanh hơn khi Nghe Cùng**. Khi biết bài tiếp theo trong hàng đợi của chủ phòng, Nutsty tải trước khoảng 12 giây đầu để bạn ít phải chờ hơn khi mạng yếu.
+- **Vào lại phòng nhanh hơn**. Khi bạn quay lại, Nutsty cập nhật ngay bài và vị trí chủ phòng đang nghe để bạn bắt nhịp sớm hơn.
+- **Nghe cùng nhau ít bị lệch nhịp hơn**. Khi hai bên chỉ lệch nhau một chút, Nutsty tăng hoặc giảm nhẹ tốc độ phát trong chốc lát để nhạc khớp lại mà không phải tua đột ngột.
+
+### Fixed
+- **Ảnh đại diện không còn hiện mãi sau khi bạn bè mất kết nối**. Nếu một người đóng ứng dụng đột ngột hoặc mất mạng, Nutsty sẽ tự gỡ ảnh của họ khỏi danh sách người đang Nghe Cùng sau một lúc.
+- **Tua liên tục không còn bị kéo về vị trí cũ**. Khi bạn tua nhiều lần liên tiếp, Nutsty ưu tiên vị trí cuối cùng bạn chọn và bỏ qua các lệnh tua cũ đến muộn.
+
 ## [3.4.3] - 2026-12-13
 
 ### Added
