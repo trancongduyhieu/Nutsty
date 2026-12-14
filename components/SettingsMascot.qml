@@ -7,7 +7,13 @@ Item {
     required property color accentColor
     required property bool animate
     readonly property bool running: visible && animate
-    property int phase: 0 // seated, drowsy, yawn, lean, asleep, waking
+    property int phase: 0
+    readonly property int asleep: 8
+    readonly property int rising: 9
+    readonly property int rubbingEyes: 10
+    // Sit and sway, nod, raise hand, yawn, tuck knees, recline, lower head.
+    // Total time to sleep stays at 45 seconds. Sleep waits for input.
+    readonly property var holds: [15000, 21800, 1800, 260, 3180, 400, 2120, 440, 0, 420, 1080]
     readonly property real seat: height * 0.66
     readonly property real unit: height / 206
     implicitWidth: 190 * unit
@@ -20,8 +26,8 @@ Item {
     }
 
     function activity() {
-        if (!running || phase === 5) return
-        phase = phase >= 3 ? 5 : 0
+        if (!running || phase >= rising) return
+        phase = phase >= 7 ? rising : phase >= 5 ? rubbingEyes : 0
         clock.restart()
     }
     Component.onCompleted: if (running) clock.restart()
@@ -32,10 +38,10 @@ Item {
     }
     Timer {
         id: clock
-        interval: [15000, 24000, 3600, 2400, 5100, 1500][stage.phase]
+        interval: stage.holds[stage.phase]
         onTriggered: {
-            stage.phase = stage.phase === 5 ? 0 : stage.phase + 1
-            if (stage.phase !== 4) restart()
+            stage.phase = stage.phase === stage.rubbingEyes ? 0 : stage.phase + 1
+            if (stage.phase !== stage.asleep) restart()
         }
     }
 
@@ -51,7 +57,7 @@ Item {
     Image {
         anchors.horizontalCenter: parent.horizontalCenter
         y: stage.seat - height * 0.5
-        width: stage.width * (stage.phase === 4 ? 0.89 : 0.45)
+        width: stage.width * (stage.phase >= 7 && stage.phase <= stage.rising ? 0.82 : 0.45)
         height: 8 * stage.unit
         source: "../assets/mascot/mascot_seat_shadow.png"
         opacity: 0.6
@@ -75,11 +81,18 @@ Item {
     Repeater {
         // Source bounds, contact line and scale at 190 px. Match head size
         // across poses, not their full bounding boxes (knees and arms move).
+        readonly property string original: "../assets/mascot/rest-poses.png"
+        readonly property string bridge: "../assets/mascot/rest-transitions.png"
         model: [
-            { crop: Qt.rect(180, 0, 332, 668), seatY: 414, scale: 0.249 },
-            { crop: Qt.rect(664, 66, 550, 480), seatY: 400, scale: 0.244 },
-            { crop: Qt.rect(20, 780, 600, 320), seatY: 294, scale: 0.253 },
-            { crop: Qt.rect(727, 610, 378, 644), seatY: 406, scale: 0.264 }
+            { sheet: bridge, crop: Qt.rect(38, 10, 360, 730), seatY: 466, scale: 0.235, dx: 2 },
+            { sheet: bridge, crop: Qt.rect(450, 10, 338, 730), seatY: 466, scale: 0.235, dx: 5 },
+            { sheet: original, crop: Qt.rect(180, 0, 332, 668), seatY: 414, scale: 0.249, dx: 5 },
+            { sheet: bridge, crop: Qt.rect(790, 65, 464, 550), seatY: 490, scale: 0.225, dx: 6 },
+            { sheet: original, crop: Qt.rect(664, 66, 550, 480), seatY: 400, scale: 0.244, dx: 0 },
+            { sheet: bridge, crop: Qt.rect(10, 805, 625, 350), seatY: 329, scale: 0.24, dx: 0 },
+            { sheet: original, crop: Qt.rect(20, 780, 600, 320), seatY: 294, scale: 0.253, dx: 0 },
+            { sheet: bridge, crop: Qt.rect(640, 733, 599, 483), seatY: 464, scale: 0.219, dx: 0 },
+            { sheet: original, crop: Qt.rect(727, 610, 378, 644), seatY: 406, scale: 0.264, dx: 0 }
         ]
         delegate: Image {
             id: pose
@@ -87,10 +100,11 @@ Item {
             required property int index
             readonly property real ratio: stage.unit * modelData.scale
             anchors.horizontalCenter: parent.horizontalCenter
+            anchors.horizontalCenterOffset: modelData.dx * stage.unit
             width: modelData.crop.width * ratio
             height: modelData.crop.height * ratio
             y: stage.seat - modelData.seatY * ratio
-            source: stage.running ? "../assets/mascot/rest-poses.png" : ""
+            source: stage.running ? modelData.sheet : ""
             sourceClipRect: modelData.crop
             asynchronous: true
             mipmap: true
@@ -116,7 +130,7 @@ Item {
     Item {
         id: snore
         anchors.fill: parent
-        visible: stage.phase === 4
+        visible: stage.phase === stage.asleep
         property real elapsed: 0
         NumberAnimation on elapsed {
             running: snore.visible && stage.running
