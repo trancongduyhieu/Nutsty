@@ -50,8 +50,9 @@ ColumnLayout {
 
     // Custom colour: a draft the preview follows until "Use this colour" saves it
     property bool editing: false
-    property string draft: "c98f5a"
-    readonly property var draftLch: CoverArt.hexToOklch("#" + draft)
+    // Keep the exact slider coordinates even when multiple colours clip to the same HEX.
+    property var draftLch: CoverArt.hexToOklch("#c98f5a")
+    readonly property string draft: CoverArt.oklchToHex(draftLch.l, draftLch.c, draftLch.h).slice(1).toLowerCase()
     readonly property string shownTint: editing ? draft : chosenTint
     onSelectionChanged: if (!mascotSelected) editing = false
 
@@ -60,11 +61,11 @@ ColumnLayout {
     }
     function portrait(choice) { return Qt.resolvedUrl("../assets/app-icons/portraits/" + choice + ".png"); }
     function openEditor() {
-        if (/^[0-9a-f]{6}$/.test(chosenTint)) draft = chosenTint;
+        draftLch = CoverArt.hexToOklch("#" + (/^[0-9a-f]{6}$/.test(chosenTint) ? chosenTint : "c98f5a"));
         editing = true;
     }
     function setDraft(l, c, h) {
-        draft = CoverArt.oklchToHex(l, c, h).replace("#", "").toLowerCase();
+        draftLch = { l: l, c: c, h: h };
     }
     function tintLabel(tint) {
         const known = colors.find(option => option.hex === tint);
@@ -318,7 +319,7 @@ ColumnLayout {
                             value: root.draftLch.h
                             stops: [0, 1, 2, 3, 4, 5, 6].map(i => CoverArt.oklchToHex(Math.max(root.draftLch.l, 0.6),
                                                                                       Math.max(root.draftLch.c, 0.12), i * 60))
-                            onMoved: root.setDraft(root.draftLch.l, Math.max(root.draftLch.c, 0.02), value)
+                            onMoved: root.setDraft(root.draftLch.l, root.draftLch.c, value)
                         }
                         SliderValue { text: Math.round(root.draftLch.h) + "°" }
 
@@ -382,7 +383,8 @@ ColumnLayout {
                                 text: root.draft
                                 onEditingFinished: {
                                     const v = text.trim().replace("#", "").toLowerCase();
-                                    if (/^[0-9a-f]{6}$/.test(v)) root.draft = v;
+                                    if (v !== root.draft && /^[0-9a-f]{6}$/.test(v))
+                                        root.draftLch = CoverArt.hexToOklch("#" + v);
                                     text = Qt.binding(() => root.draft);
                                 }
                             }
