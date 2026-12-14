@@ -750,7 +750,25 @@ Rectangle {
     component NavGlyph: Item {
         id: glyph
         required property string kind
-        required property bool hovered
+        required property MouseArea button
+        readonly property bool hovered: button.containsMouse
+        // A press can recur while hover stays true, including during the return stroke.
+        property real phase: 1
+        NumberAnimation {
+            id: gesture
+            target: glyph
+            property: "phase"
+            from: 0; to: 1
+            duration: glyph.kind === "search" ? 220 : 400
+        }
+        Connections {
+            target: glyph.button
+            function onPressedChanged() {
+                if (glyph.button.pressed && glyph.visible && headerRoot.navMotion)
+                    gesture.restart()
+            }
+        }
+        onPhaseChanged: art.requestPaint()
         property bool selected: false
         property bool checked: false
         property real amount: -1
@@ -784,28 +802,38 @@ Rectangle {
                 }
                 const s = glyph.slide
                 const pi = Math.PI
+                const t = glyph.phase
+                const beat = Math.sin(pi * t)
                 switch (glyph.kind) {
                 case "search":
-                    arc(10,10,7+s,0,2*pi)
+                    arc(10,10,7+s-beat,0,2*pi)
+                    if (beat > 0.01) arc(10,10,4,pi*(1+t),pi*(1+t+0.5*beat))
                     line(15,15,21,21)
                     break
                 case "record":
-                    c.translate(-s,0)
+                    c.translate(-s + beat,0)
                     c.roundedRect(2,3,13,18,2,2)
                     c.stroke()
                     arc(8.5,12,2.6,0,2*pi)
-                    const angle = Math.acos((1-3*s) / 7)
-                    arc(14+3*s,12,7,-angle,angle)
+                    const center = 14 + 3*s - 3*beat
+                    const angle = Math.acos((15-center) / 7)
+                    arc(center,12,7,-angle,angle)
+                    if (beat > 0.01) arc(8.5,12,4.7,2*pi*t,2*pi*t+beat*1.6)
                     break
                 case "settings":
                     for (let i=0; i<3; ++i) {
-                        const x = i === 1 ? 16-8*s : 8+8*s
+                        const wave = Math.sin(pi * Math.max(0, Math.min(1, (t-i*0.12)/0.76)))
+                        const pos = s + (0.5-s)*2*wave
+                        const x = i === 1 ? 16-8*pos : 8+8*pos
                         const y = 5+i*7
                         line(2,y,x-2.5,y); line(x+2.5,y,22,y)
                         arc(x,y,2.5,0,2*pi)
                     }
                     break
                 case "bell":
+                    c.translate(12,3)
+                    c.rotate(0.34 * Math.sin(4*pi*t) * (1-t))
+                    c.translate(-12,-3)
                     c.beginPath()
                     c.moveTo(4,17); c.quadraticCurveTo(6,14,6,10)
                     c.bezierCurveTo(6,1,18,1,18,10)
@@ -815,14 +843,18 @@ Rectangle {
                     break
                 case "download":
                     if (glyph.checked) {
-                        line(4,12,10,18); line(10,18,21,6)
+                        line(4,12,10,18-3*beat); line(10,18-3*beat,21,6)
                     } else {
-                        line(12,3+s,12,15+s)
-                        line(6,9+s,12,15+s); line(12,15+s,18,9+s)
+                        // The tray is also the only progress bar. Flex it on impact.
+                        const drop = Math.sin(2*pi*t) * (1-t)
+                        const tip = 15 + s + 5*drop
+                        line(12,3+s+7*drop,12,tip)
+                        line(6,tip-6,12,tip); line(12,tip,18,tip-6)
+                        const tray = 20 + 2*Math.max(0,drop)
                         if (glyph.amount >= 0) c.globalAlpha = 0.3
-                        line(3,20,21,20)
+                        line(3,tray,21,tray)
                         c.globalAlpha = 1
-                        if (glyph.amount > 0) line(3,20,3+18*glyph.amount,20)
+                        if (glyph.amount > 0) line(3,tray,3+18*glyph.amount,tray)
                     }
                 }
             }
@@ -2109,7 +2141,7 @@ Rectangle {
                 NavGlyph {
                     visible: headerRoot.notchMode
                     kind: "search"
-                    hovered: searchNavM.containsMouse
+                    button: searchNavM
                     selected: headerRoot.currentView === "search"
                 }
                 AppIcon {
@@ -2152,7 +2184,7 @@ Rectangle {
                 NavGlyph {
                     visible: headerRoot.notchMode
                     kind: "record"
-                    hovered: libMouse.containsMouse
+                    button: libMouse
                     selected: libBtn.isLibActive
                 }
                 AppIcon {
@@ -2262,22 +2294,13 @@ Rectangle {
                 NavGlyph {
                     visible: headerRoot.notchMode
                     kind: "download"
-                    hovered: dlMouse.containsMouse
+                    button: dlMouse
                     id: arrow
                     amount: headerRoot.downloadProgress
                     selected: downloadQueueBtn.hasActive
                     checked: done.running && !downloadQueueBtn.hasActive
                     property real fall: 0
                     anchors.verticalCenterOffset: fall
-                    Rectangle {
-                        visible: arrow.amount > 0 && headerRoot.islandMorph < 0.01 && headerRoot.lyrMorph < 0.01
-                        x: (arrow.width - 28) / 2
-                        y: arrow.height / 2 + Frame.H / 2 + notchBass.depth - 1
-                        width: 28 * Math.max(0, arrow.amount)
-                        height: 1.5
-                        radius: 0.75
-                        color: headerRoot.accentColor
-                    }
                     Timer { id: done; interval: 850 }
                     Connections {
                         target: typeof downloadManager !== "undefined" ? downloadManager : null
@@ -2488,7 +2511,7 @@ Rectangle {
                 NavGlyph {
                     visible: headerRoot.notchMode
                     kind: "settings"
-                    hovered: setMouse.containsMouse
+                    button: setMouse
                 }
                 AppIcon {
                     visible: !headerRoot.notchMode
@@ -2528,7 +2551,7 @@ Rectangle {
                 NavGlyph {
                     visible: headerRoot.notchMode
                     kind: "bell"
-                    hovered: notifMouse.containsMouse
+                    button: notifMouse
                     id: bellMotion
                     selected: headerRoot.unreadNotificationsCount > 0
                     transformOrigin: Item.Top
