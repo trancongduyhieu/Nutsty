@@ -149,22 +149,20 @@ PanelWindow {
     readonly property int defaultY: Math.round(root.height * root.presetMeta.yRatio)
     readonly property int currentPresetMaxWidth: Math.min(root.presetMeta.width, Math.round(root.width * root.presetMeta.widthRatio))
 
-    onCustomXChanged: {
-        containerBox.x = (customX >= 0) ? customX : defaultX;
+    readonly property bool perspective: lyricsPreset === 10
+    function restorePosition() {
+        if (universalDragArea.drag.active) return
+        const x = customX >= 0 ? customX : defaultX
+        const y = customY >= 0 ? customY : defaultY
+        containerBox.x = perspective ? Math.min(x, universalDragArea.drag.maximumX) : x
+        containerBox.y = perspective ? Math.min(y, universalDragArea.drag.maximumY) : y
     }
-    onCustomYChanged: {
-        containerBox.y = (customY >= 0) ? customY : defaultY;
-    }
-    onWidthChanged: {
-        if (customX < 0) containerBox.x = defaultX;
-    }
-    onHeightChanged: {
-        if (customY < 0) containerBox.y = defaultY;
-    }
-    Component.onCompleted: {
-        containerBox.x = (customX >= 0) ? customX : defaultX;
-        containerBox.y = (customY >= 0) ? customY : defaultY;
-    }
+    onCustomXChanged: restorePosition()
+    onCustomYChanged: restorePosition()
+    onWidthChanged: Qt.callLater(restorePosition)
+    onHeightChanged: Qt.callLater(restorePosition)
+    onPerspectiveChanged: Qt.callLater(restorePosition)
+    Component.onCompleted: restorePosition()
 
     // =========================================================================
     // Universal Draggable Container Box (Zero-clutter, full-screen freedom)
@@ -173,7 +171,7 @@ PanelWindow {
         id: containerBox
         x: (root.customX >= 0) ? root.customX : root.defaultX
         y: (root.customY >= 0) ? root.customY : root.defaultY
-        width: Math.min(root.currentPresetMaxWidth, Math.max(120, root.width - containerBox.x))
+        width: root.perspective ? root.currentPresetMaxWidth : Math.min(root.currentPresetMaxWidth, Math.max(120, root.width - containerBox.x))
         onHeightChanged: if (!root.occluded) root.lastViewHeight = height
         height: root.occluded ? root.lastViewHeight : presetView.implicitHeight
         readonly property bool hasSyncedLyrics: root.activeLyrics && root.activeLyrics.length > 0
@@ -199,7 +197,7 @@ PanelWindow {
             drag.threshold: 8
             drag.axis: Drag.XAndYAxis
             drag.minimumX: 0
-            drag.maximumX: Math.max(0, root.width - 120)
+            drag.maximumX: Math.max(0, root.width - (root.perspective ? root.currentPresetMaxWidth : 120))
             drag.minimumY: 0
             drag.maximumY: Math.max(0, root.height - containerBox.height)
 
@@ -264,6 +262,7 @@ PanelWindow {
             id: presetView
             anchors.fill: parent
             preset: root.lyricsPreset
+            horizontalPosition: containerBox.x / Math.max(1, root.width - containerBox.width)
             active: !root.occluded
             visible: containerBox.hasSyncedLyrics || !presetView.meta.hideWithoutLyrics
             activeLyrics: root.activeLyrics

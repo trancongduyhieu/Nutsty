@@ -42,6 +42,7 @@ KineticOptionsPanel 1.0 KineticOptionsPanel.qml
 WallpaperStill 1.0 WallpaperStill.qml
 singleton LyricsPresets 1.0 LyricsPresets.qml
 LyricsPresetView 1.0 LyricsPresetView.qml
+PerspectiveLyricsView 1.0 PerspectiveLyricsView.qml
 StackedLyricsView 1.0 StackedLyricsView.qml
 LyricsOffsetPanel 1.0 LyricsOffsetPanel.qml
 LyricsProviderIsland 1.0 LyricsProviderIsland.qml

@@ -12,6 +12,7 @@ Item {
     property bool active: true
     // Previews pass true: fewer lines, so the view still reads when scaled down
     property bool compact: false
+    property real horizontalPosition: 0
 
     property var activeLyrics: []
     property real currentTime: 0.0
@@ -45,6 +46,7 @@ Item {
         case 7: return kineticStage;
         case 8: return kineticStage;
         case 9: return stacked;
+        case 10: return perspective;
         }
         return appleMusic;
     }
@@ -168,6 +170,17 @@ Item {
             isLightArea: root.isLightArea
             maximal: root.meta.id === 8
             options: root.kineticOptions
+        }
+    }
+
+    Component {
+        id: perspective
+        PerspectiveLyricsView {
+            activeLyrics: root.activeLyrics
+            currentTime: root.currentTime
+            isPlaying: root.isPlaying
+            horizontalPosition: root.horizontalPosition
+            ink: root.isLightArea ? "#171717" : "#f5f5f5"
         }
     }
 

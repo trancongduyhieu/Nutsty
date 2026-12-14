@@ -35,7 +35,10 @@ QtObject {
           width: 880, widthRatio: 0.55, yRatio: 0.60, height: 300, hideWithoutLyrics: true },
         { id: 9, titleVi: "Mẫu 9: Xếp tầng", titleEn: "Preset 9: Stacked",
           subtitleVi: "Chữ uốn cong • Từ trên xuống", subtitleEn: "Curved type • Top to bottom",
-          width: 440, widthRatio: 0.5, yRatio: 0.56, height: 300, hideWithoutLyrics: true }
+          width: 440, widthRatio: 0.5, yRatio: 0.56, height: 300, hideWithoutLyrics: true },
+        { id: 10, titleVi: "Mẫu 10: Phối cảnh", titleEn: "Preset 10: Perspective",
+          subtitleVi: "Chữ nổi nghiêng theo vị trí", subtitleEn: "Floating type tilts as you drag",
+          width: 560, widthRatio: 0.48, yRatio: 0.36, height: 340, hideWithoutLyrics: true }
     ]
 
     readonly property int fallbackId: 2
