@@ -7,6 +7,7 @@ Item {
     id: mascot
     property bool animate: true
     property real lift: 0
+    property real lowerLegScale: 1
     property real texScale: 2
     readonly property bool moving: visible && animate
     readonly property real k: height / 915
@@ -74,7 +75,7 @@ Item {
                 transform: [
                     Scale {
                         origin.x: leg.modelData.pivot[0] * mascot.k; origin.y: leg.modelData.pivot[1] * mascot.k
-                        yScale: 1 - 0.13 * mascot.amp * leg.kick
+                        yScale: mascot.lowerLegScale * (1 - 0.13 * mascot.amp * leg.kick)
                         xScale: 1 + 0.04 * mascot.amp * leg.kick
                     },
                     Rotation {

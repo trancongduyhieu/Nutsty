@@ -66,6 +66,8 @@ Item {
         id: seated
         anchors.horizontalCenter: parent.horizontalCenter
         height: 183 * stage.unit
+        // Align the longest swing with the shoe line of the seated drawings.
+        lowerLegScale: 0.79
         y: stage.seat - 519 * k
         animate: stage.running
         opacity: stage.phase < 2 ? 1 : 0
