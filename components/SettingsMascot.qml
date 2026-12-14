@@ -41,8 +41,8 @@ Item {
             stage.previousDrive = stage.drive
         }
     }
-    readonly property real cone: drive * Math.cos(55 * age) * Math.exp(-2 * age)
-    readonly property real shake: unit * drive * drive * Math.sin(74 * age + 0.8) * Math.exp(-5 * age)
+    readonly property real cone: 0.55 * drive * Math.cos(55 * age) * Math.exp(-2 * age)
+    readonly property real shake: 0.35 * unit * drive * drive * Math.sin(74 * age + 0.8) * Math.exp(-5 * age)
 
     Image {
         id: box
