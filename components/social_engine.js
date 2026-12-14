@@ -1042,6 +1042,13 @@ function handleSocialEvents(win, events) {
             var mfWho = (ev.data && ev.data.recipient_name) || ev.from_name || I18n.tr("Bạn ấy", "Your friend");
             var mfTitle = (ev.data && ev.data.title) || "";
             win.notify("mixtape", I18n.tr(mfWho + " đã nghe hết cuộn băng " + mfTitle, mfWho + " finished listening to " + mfTitle));
+        } else if (ev.event === "mixtape_reply") {
+            var myWho = (ev.data && ev.data.recipient_name) || ev.from_name || I18n.tr("Bạn ấy", "Your friend");
+            var myText = (ev.data && ev.data.text) || "";
+            if (myText !== "") {
+                win.notify("mixtape", I18n.tr(myWho + " nhắn về cuộn băng của bạn: \"" + myText + "\"", myWho + " wrote back about your mixtape: \"" + myText + "\""));
+                win.osNotify("mixtape", myWho, myText, ev.from_avatar || "");
+            }
         } else if (ev.event === "mixtape_returned") {
             if (typeof win.refreshMixtapeInbox === "function") win.refreshMixtapeInbox();
             var mrWho = (ev.data && ev.data.recipient_name) || ev.from_name || I18n.tr("Bạn ấy", "Your friend");

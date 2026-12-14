@@ -51,6 +51,7 @@ Item {
     signal closeRequested()
     signal inboxChanged(int newCount, string leadColor)
     signal seekLockChanged(bool locked)
+    signal focusBack()
 
     function asset(rel) {
         if (!rel) return "";
@@ -242,6 +243,7 @@ Item {
             shelf.append(t);
             boxTapes = b;
         }
+        saveArrangement();
     }
     // ---- kéo thả: sắp xếp kệ, lôi cuộn trong hộp giày lên kệ (đổi chỗ), cất cuộn trên kệ vào hộp ----
     property string dragKind: ""        // "" | "shelf" | "box"
@@ -263,7 +265,8 @@ Item {
     function tapeAt(j) {
         var t = shelf.get(j);
         return { titleVi: t.titleVi, titleEn: t.titleEn, sender: t.sender, band: t.band, isNew: t.isNew,
-                 daysLeft: t.daysLeft, art: t.art, returned: t.returned };
+                 daysLeft: t.daysLeft, art: t.art, returned: t.returned, mixId: t.mixId || "",
+                 heard: !!t.heard, created: Number(t.created || 0) };
     }
     function slotAt(x, y) {
         var cs = lay.wall.cases, best = -1, bd = 1e9;
@@ -331,8 +334,10 @@ Item {
             }
             boxOpen = false;
         }
+        var moved = dragKind !== "";
         dragKind = ""; dragIdx = -1; dropSlot = -1; dropBox = false; hoverIdx = -1;
         dragEnded = true;
+        if (moved) saveArrangement();
     }
     // ---- chuyển động kéo thả: hộp là vật thật trên kệ, không nhảy ô ----
     // hộp bị dạt: trượt ngang dọc mặt kệ từ chỗ cũ tới ô mới (ảnh cắt rời, xong thì về ảnh render của ô)
@@ -402,6 +407,8 @@ Item {
         boxOpen = false;
         boxPick = j;
         trackIdx = 0; pos = 0; finished = false; reading = false; noteKey = "";
+        failedTracks = ({}); failNote = false; failSkip.stop(); replyOpen = false; replyState = "";
+        resumeFromProgress();
         flyIdx = shelfMax + j; hoverIdx = -1;     // không trùng ô nào trên kệ
         mode = "listen";
         playing = false;
@@ -482,6 +489,7 @@ Item {
             if (fly < 1) return key === Qt.Key_Escape || go;
             if (key === Qt.Key_Escape || key === Qt.Key_Backspace) { backToShelf(); return true; }
             if (go) {
+                toggleLearnt = true;
                 if (reading) continueAfterNote();
                 else if (finished) restart();
                 else playing = !playing;
@@ -596,15 +604,111 @@ Item {
         var m = Math.floor(s / 60), r = s % 60;
         return m + ":" + (r < 10 ? "0" : "") + r;
     }
+    // ---- where each received tape was left (backend/mixtape_store.py save_progress) ----
+    property var tapeProgress: ({})
+    property bool resumed: false            // this tape picked up where it was left, not at song 1
+    property var failedTracks: ({})         // songs of the open tape the deck could not find
+    property bool failNote: false           // "couldn't find this one" shows while the tape moves on
+    property bool toggleLearnt: false       // the cassette was tapped once: its hint can go
+    property bool replyOpen: false          // the reply slip after the last song
+    property string replyState: ""          // "" | "sending" | "sent" | "failed"
+    // picks the open tape up where it was left; a tape heard to the end starts over
+    function resumeFromProgress() {
+        resumed = false;
+        var t = curTape;
+        var pr = t && t.mixId ? tapeProgress[t.mixId] : null;
+        if (!pr || !realTape) return;
+        var k = Math.max(0, Math.min(tracks.length - 1, Number(pr.track || 0)));
+        var p = Math.max(0, Math.min(tracks[k].dur - 2, Number(pr.pos || 0) - 2));   // a breath of overlap
+        if (k === 0 && p < 3) return;
+        trackIdx = k; pos = p; resumed = true;
+    }
+    // where the shelf's tapes stand and which went into the shoe box, kept by the receiver: the inbox
+    // only knows the relay's order, so without this every refresh put the box back on the shelf
+    property var arrangement: null          // { order: [ids on the shelf], box: [ids in the box] }
+    function saveArrangement() {
+        var s = [], b = [];
+        for (var i = 0; i < shelf.count; i++) { var id = shelf.get(i).mixId; if (id) s.push(id); }
+        for (var k = 0; k < boxTapes.length; k++) if (boxTapes[k].mixId) b.push(boxTapes[k].mixId);
+        if (s.length + b.length === 0) return;      // the demo shelf
+        arrangement = { order: s, box: b };
+        apiPost("/api/mixtapes/shelf", { order: s, box: b });
+    }
+    // lays the inbox out the way the receiver left it: new tapes and sent-back slips stay up front on
+    // the shelf, the rest keep their saved slot or their place in the box; tapes never arranged
+    // before follow, and what does not fit on the shelf goes to the top of the box
+    function arrange(items, saved) {
+        var order = saved && saved.order ? saved.order : [], box = saved && saved.box ? saved.box : [];
+        var front = [], kept = [], fresh = [], boxed = [];
+        for (var i = 0; i < items.length; i++) {
+            var t = items[i];
+            if (t.isNew || t.returned) front.push(t);
+            else if (box.indexOf(t.mixId) >= 0) boxed.push(t);
+            else if (order.indexOf(t.mixId) >= 0) kept.push(t);
+            else fresh.push(t);
+        }
+        kept.sort(function(a, b) { return order.indexOf(a.mixId) - order.indexOf(b.mixId); });
+        boxed.sort(function(a, b) { return box.indexOf(a.mixId) - box.indexOf(b.mixId); });
+        var onShelf = front.concat(kept, fresh);
+        return { shelf: onShelf.slice(0, shelfMax), box: onShelf.slice(shelfMax).concat(boxed) };
+    }
+    function saveProgress() {
+        if (!realTape || !curTape || !curTape.mixId) return;
+        var id = curTape.mixId, m = Object.assign({}, tapeProgress);
+        if (finished) { m[id] = null; apiPost("/api/mixtapes/progress", { mixtape_id: id, clear: true }); }
+        else {
+            m[id] = { track: trackIdx, pos: pos };
+            apiPost("/api/mixtapes/progress", { mixtape_id: id, track: trackIdx, pos: pos });
+        }
+        tapeProgress = m;
+    }
+    Timer {
+        interval: 5000; repeat: true
+        running: win.realTape && win.mode === "listen" && win.playing && win.deckStarted
+        onTriggered: win.saveProgress()
+    }
+    // the deck could not find or open this song: strike it out on the card, say so, move on
+    function trackFailed() {
+        var m = Object.assign({}, failedTracks); m[trackIdx] = true; failedTracks = m;
+        deckToken = ""; deckStarted = false;
+        failNote = true;
+        failSkip.restart();
+    }
+    Timer {
+        id: failSkip
+        interval: 2600
+        onTriggered: { win.failNote = false; if (win.mode === "listen" && !win.finished) win.endOfTrack(); }
+    }
+    // the cellophane comes off once one song has been heard: the tape is no longer new, never goes
+    // back to the sender, and can be skipped through. The sender hears about it only at the end.
+    function markOpened() {
+        if (!curTape || !curTape.isNew || !curTape.mixId) return;
+        if (boxPick < 0) shelf.setProperty(tapeIdx, "isNew", false);
+        apiPost("/api/mixtapes/opened", { mixtape_id: curTape.mixId, stage: "opened" });
+    }
+    function sendReply(text) {
+        text = String(text || "").replace(/[\r\n]+/g, " ").trim();
+        if (text === "" || !curTape || !curTape.mixId || replyState === "sending") return;
+        replyState = "sending";
+        apiPost("/api/mixtapes/opened", { mixtape_id: curTape.mixId, stage: "reply", text: text }, function(st, res) {
+            win.replyState = st === 200 && res && res.success ? "sent" : "failed";
+            if (win.replyState === "sent") replyClose.restart();
+        });
+    }
+    Timer { id: replyClose; interval: 2400; onTriggered: win.replyOpen = false }
     function openTape(i) {
         tapeIdx = i; boxPick = -1;
         trackIdx = 0; pos = 0; finished = false; reading = false; noteKey = "";
+        failedTracks = ({}); failNote = false; failSkip.stop(); replyOpen = false; replyState = "";
+        resumeFromProgress();
         flyIdx = i; hoverIdx = -1;
         mode = "listen";
         playing = false;
         flyAnim.stop(); flyAnim.from = fly; flyAnim.to = 1; flyAnim.duration = lite ? 0 : 1150; flyAnim.start();
     }
     function backToShelf() {
+        if (mode === "listen") saveProgress();
+        failSkip.stop(); failNote = false; replyOpen = false;
         playing = false; reading = false; mode = "shelf";
         stopDeck();
         flyAnim.stop(); flyAnim.from = fly; flyAnim.to = 0; flyAnim.duration = lite ? 0 : 1000; flyAnim.start();
@@ -619,13 +723,24 @@ Item {
             else if (!win.finished && !win.reading) { if (win.playing) win.deckCue(); else win.playing = true; }
         }
     }
+    // the reels turn while the tape plays; while the song is still being threaded they creep (so a
+    // silent second reads as "loading", not "broken"). Lite mode steps them four times a second
+    // instead of every frame, so loading, playing and paused still look different there.
+    readonly property bool reelsTurn: playing && !reading && !failNote && mode === "listen"
+    readonly property real reelSpeed: !realTape || deckStarted ? 1 : 0.16
+    function turnReels(dt) {
+        hubAngle = (hubAngle + dt * 140 * reelSpeed) % 360;
+        hubAngleL = (hubAngleL - dt * demoSpeed * reelSpeed * 238 / packL) % 360;
+        hubAngleR = (hubAngleR - dt * demoSpeed * reelSpeed * 238 / packR) % 360;
+    }
     FrameAnimation {
-        running: win.playing && !win.reading && !win.lite && win.mode === "listen" && (!win.realTape || win.deckStarted)
-        onTriggered: {
-            win.hubAngle = (win.hubAngle + frameTime * 140) % 360;
-            win.hubAngleL = (win.hubAngleL - frameTime * win.demoSpeed * 238 / win.packL) % 360;
-            win.hubAngleR = (win.hubAngleR - frameTime * win.demoSpeed * 238 / win.packR) % 360;
-        }
+        running: win.reelsTurn && !win.lite
+        onTriggered: win.turnReels(frameTime)
+    }
+    Timer {
+        interval: 250; repeat: true
+        running: win.reelsTurn && win.lite
+        onTriggered: win.turnReels(0.25)
     }
     function endOfTrack() {
         if (realTape) {
@@ -640,10 +755,20 @@ Item {
     function advance() {
         if (trackIdx + 1 >= tracks.length) {
             pos = tracks[trackIdx].dur; playing = false; finished = true;
-            if (boxPick < 0) { var tCur = shelf.get(tapeIdx); shelf.setProperty(tapeIdx, "isNew", false); if (tCur && tCur.mixId) win.apiPost("/api/mixtapes/opened", { mixtape_id: tCur.mixId }); }
+            var tCur = curTape;
+            if (boxPick < 0) shelf.setProperty(tapeIdx, "isNew", false);
+            if (tCur && tCur.mixId) {
+                if (boxPick < 0) shelf.setProperty(tapeIdx, "heard", true);
+                win.apiPost("/api/mixtapes/opened", { mixtape_id: tCur.mixId, stage: "finished" });
+                saveProgress();
+                // a tape heard through for the first time ends with a slip to write back on
+                if (!tCur.heard) { replyState = ""; replyOpen = true; }
+            }
             return;
         }
+        markOpened();
         trackIdx += 1; pos = 0;
+        if (realTape) saveProgress();
         if (playing) deckCue();
     }
     function continueAfterNote() { reading = false; advance(); }
@@ -1014,6 +1139,8 @@ Item {
         if (!realTape || mode !== "listen" || reading || finished) return;
         var t = tracks[trackIdx];
         if (!t) return;
+        if (!t.path && !t.videoId) { trackFailed(); return; }   // nothing to look the song up by
+        failSkip.stop(); failNote = false;
         deckToken = (curTape ? curTape.mixId : "tape") + ":" + trackIdx + ":" + Date.now();
         deckStarted = false;
         deckAskedAt = Date.now();
@@ -1029,7 +1156,7 @@ Item {
     }
     // leaving the room stops the deck; the tape on the desk waits paused where it was
     function leaveRoom() {
-        if (mode === "listen") playing = false;
+        if (mode === "listen") { saveProgress(); playing = false; }
         stopDeck();
     }
     // back in the room: a tape left on the desk mid-listen plays on from where it stopped
@@ -1065,8 +1192,11 @@ Item {
                 var t = win.tracks[win.trackIdx];
                 if (!t) return;
                 var waited = Date.now() - win.deckAskedAt;
+                // the backend gave up on it (not found anywhere), or nothing came in 20 s (the
+                // backend is down or the song never opened): strike it out and go on
+                if (res && res.failed === asked && !win.deckStarted) { win.trackFailed(); return; }
                 if (!d || d.token !== asked) {
-                    if (!win.deckStarted && waited > 30000) win.endOfTrack();   // never came: go on
+                    if (!win.deckStarted && waited > 20000) win.trackFailed();
                     return;
                 }
                 if (!d.idle) {
@@ -1076,8 +1206,8 @@ Item {
                     win.deckStarted = false; win.deckToken = "";
                     win.pos = t.dur;
                     win.endOfTrack();
-                } else if (waited > 30000) {
-                    win.endOfTrack();
+                } else if (waited > 20000) {
+                    win.trackFailed();
                 }
             });
         }
@@ -1407,7 +1537,8 @@ Item {
             Repeater {
                 model: win.newFinds.length
                 WallText {
-                    k: "sticker" + index; size: 15; color: "#fbf3ea"; family: win.serifFont; pad: -14
+                    // Instrument Serif has no ớ: the Vietnamese sticker is written by hand instead
+                    k: "sticker" + index; size: 15; color: "#fbf3ea"; family: win.locale === "vi" ? win.handFont : win.serifFont; pad: -14
                     text: win.tr("mới", "new")
                 }
             }
@@ -1444,7 +1575,11 @@ Item {
                     spacing: -2
                     visible: win.monthTotal !== null
                     Text {
-                        text: win.tr("tháng 12", "December")
+                        text: {
+                            var m = new Date().getMonth();
+                            return win.tr("tháng " + (m + 1), ["January", "February", "March", "April", "May", "June", "July",
+                                          "August", "September", "October", "November", "December"][m]);
+                        }
                         font.family: win.handFont; font.pixelSize: 14; color: win.inkSoft
                     }
                     Text {
@@ -1518,7 +1653,7 @@ Item {
                                 var more = win.expiringCount - 1;
                                 return scrawl.expDays <= 1
                                     ? win.tr("của " + scrawl.expSender + " còn 1 ngày (+" + more + " cuộn nữa)", scrawl.expSender + "'s goes back tomorrow (+" + more + ")")
-                                    : win.tr("của " + scrawl.expSender + " còn " + scrawl.expDays + " ngày (+" + more + " cuộn nữa)", scrawl.expSender + "'s has " + scrawl.expDays + "d left (+" + more + ")");
+                                    : win.tr("của " + scrawl.expSender + " còn " + scrawl.expDays + " ngày (+" + more + " cuộn nữa)", scrawl.expSender + "'s has " + scrawl.expDays + " days left (+" + more + " more)");
                             }
                             return scrawl.expDays <= 1
                                 ? win.tr("cuộn của " + scrawl.expSender + " còn 1 ngày là gửi trả", scrawl.expSender + "'s goes back tomorrow")
@@ -1592,11 +1727,11 @@ Item {
                             wrapMode: Text.WordWrap
                             lineHeight: 1.18
                             text: win.emptyMsgIdx === 0
-                                ? win.tr("Hả?! Thật hả? Chưa ai tặng bạn tôi cuộn băng nào, thật đáng thương",
-                                         "Wait, really? Nobody gave my friend a mixtape? How tragic")
+                                ? win.tr("Kệ còn trống trơn, cuộn đầu tiên chắc đang trên đường tới đó",
+                                         "The shelf is bare for now, the first tape must be on its way")
                                 : win.emptyMsgIdx === 1
                                     ? win.tr("Ở đây mốc meo rồi, ra chạm cỏ mà có bạn tặng quà đi chứ!",
-                                             "It's getting dusty here—go touch some grass and make friends to gift you tapes!")
+                                             "It's getting dusty here, go touch some grass and make friends who'll send you tapes!")
                                     : win.tr("Mới cài Nutsty hả? Rủ bạn bè cài luôn rồi gửi băng cho nhau nha!",
                                              "New to Nutsty? Bring your friends along and swap tapes!")
                             font.family: win.handFont; font.pixelSize: 18
@@ -2200,15 +2335,18 @@ Item {
                 source: win.asset("render/case_desk_hi.png")
                 smooth: true; mipmap: true
                 opacity: caseArea.containsMouse ? 0.13 : 0
-                visible: opacity > 0
+                visible: opacity > 0 && !win.lite
                 Behavior on opacity { NumberAnimation { duration: win.lite ? 0 : 220; easing.type: Easing.OutQuint } }
-                // chỉ lấy hình bóng của hộp làm mặt nạ, phủ một lớp ánh đèn ấm
+                // chỉ lấy hình bóng của hộp làm mặt nạ, phủ một lớp ánh đèn ấm (Lite: chỉ còn nhãn nhích lên)
                 layer.enabled: visible
                 layer.effect: MultiEffect { colorization: 1.0; colorizationColor: "#fff1d8"; brightness: 0.6 }
             }
             MouseArea {
                 id: caseArea
-                x: 0; y: 0; width: 470; height: 430
+                // just the case itself: a near-miss on the cassette must not shelve the tape
+                readonly property var r: win.lay.desk.caseRect
+                x: r[0]; y: r[1]; width: r[2]; height: r[3]
+                z: -1
                 enabled: win.mode === "listen" && !win.reading && win.fly >= 1
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
@@ -2228,6 +2366,78 @@ Item {
                 visible: opacity > 0
             }
             JCardText { opacity: win.deskIn; visible: opacity > 0 }
+
+            // the end of a tape heard through for the first time: a reply slip slides out of the
+            // case, already addressed to the friend who made it. One line, or put it aside.
+            PaperSlip {
+                id: replySlip
+                shown: win.replyOpen && win.mode === "listen"
+                width: 420; height: 206
+                x: 300; y: 520 + (shown ? 0 : 36)
+                rotation: 1.6
+                Behavior on y { NumberAnimation { duration: win.lite ? 0 : 420; easing.type: Easing.OutCubic } }
+                onShownChanged: {
+                    if (shown) { replyIn.text = ""; replyIn.forceActiveFocus(); }
+                    else win.focusBack();
+                }
+                Rectangle { width: parent.width; height: 6; color: win.tapeBand }
+                Text {
+                    x: 22; y: 20; width: parent.width - 44
+                    elide: Text.ElideRight
+                    text: win.tr("gửi " + win.sender + ",", "to " + win.sender + ",")
+                    font.family: win.handFont; font.pixelSize: 20
+                    color: win.inkSoft
+                }
+                TextInput {
+                    id: replyIn
+                    x: 22; y: 62; width: parent.width - 44; height: 34
+                    maximumLength: 240
+                    clip: true
+                    readOnly: win.replyState === "sending" || win.replyState === "sent"
+                    font.family: win.handFont; font.pixelSize: 21
+                    color: win.ink
+                    selectByMouse: true
+                    onAccepted: win.sendReply(text)
+                    Keys.onEscapePressed: win.replyOpen = false
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: replyIn.text === "" && replyIn.displayText === "" && !replyIn.inputMethodComposing
+                        text: win.tr("bài nào hay nhất, bài nào làm bạn nhớ ra điều gì...", "which song was best, which one brought something back...")
+                        font: replyIn.font
+                        color: Qt.rgba(0.2, 0.15, 0.11, 0.42)
+                        width: parent.width; elide: Text.ElideRight
+                    }
+                    Rectangle { y: parent.height - 2; width: parent.width; height: 1; color: Qt.rgba(0.2, 0.15, 0.11, 0.3) }
+                }
+                Text {
+                    x: 22; anchors.bottom: parent.bottom; anchors.bottomMargin: 18
+                    width: parent.width - 220
+                    elide: Text.ElideRight
+                    text: win.replyState === "sent" ? win.tr("đã gửi, " + win.sender + " sẽ đọc được", "sent, " + win.sender + " will see it")
+                          : win.replyState === "failed" ? win.tr("chưa gửi được, thử lại nha", "didn't go through, try again")
+                          : win.replyState === "sending" ? win.tr("đang gửi…", "sending…")
+                          : win.tr("một câu là đủ", "one line is plenty")
+                    font.family: win.handFont; font.pixelSize: 16
+                    color: win.replyState === "failed" ? Qt.rgba(0.66, 0.22, 0.25, 0.9) : Qt.rgba(0.2, 0.15, 0.11, 0.62)
+                }
+                Row {
+                    anchors.right: parent.right; anchors.rightMargin: 22
+                    anchors.bottom: parent.bottom; anchors.bottomMargin: 14
+                    spacing: 20
+                    SlipAction {
+                        visible: win.replyState !== "sent"
+                        label: win.tr("để sau", "not now")
+                        onClicked: win.replyOpen = false
+                    }
+                    SlipAction {
+                        visible: win.replyState !== "sent"
+                        label: win.tr("gửi đi", "send it")
+                        big: true
+                        enabled: replyIn.text.trim() !== "" && win.replyState !== "sending"
+                        onClicked: win.sendReply(replyIn.text)
+                    }
+                }
+            }
         }
 
         // ======== CUỘN BĂNG ĐANG BAY: hộp trên kệ hoá thành băng nằm trên bàn ========
@@ -2367,7 +2577,11 @@ Item {
                         }
                         Text {
                             x: 82; y: 56; width: 500
-                            text: win.tr("từ ", "from ") + win.sender + "  ·  12/2026"
+                            // the month it was sent, as people date a tape label (a demo tape: this month)
+                            text: {
+                                var c = win.curTape && win.curTape.created > 0 ? new Date(win.curTape.created) : new Date();
+                                return win.tr("từ ", "from ") + win.sender + "  ·  " + (c.getMonth() + 1) + "/" + c.getFullYear();
+                            }
                             elide: Text.ElideRight
                             font.family: win.handFont; font.pixelSize: 19
                             color: win.inkSoft
@@ -2381,9 +2595,15 @@ Item {
                         enabled: win.fly >= 1 && !win.reading
                         cursorShape: Qt.PointingHandCursor
                         onClicked: {
+                            win.toggleLearnt = true;
                             if (win.finished) win.restart();
                             else win.playing = !win.playing;
                         }
+                        Accessible.role: Accessible.Button
+                        Accessible.name: win.finished ? win.tr("Nghe lại cuộn băng", "Play the tape again")
+                                         : win.playing ? win.tr("Dừng băng", "Pause the tape")
+                                                       : win.tr("Chạy băng", "Play the tape")
+                        Accessible.onPressAction: { win.toggleLearnt = true; if (win.finished) win.restart(); else win.playing = !win.playing; }
                     }
                 }
             }
@@ -2591,7 +2811,7 @@ Item {
                     x: r[0]; y: r[1]; width: r[2]; height: r[3]
                     source: win.asset("render/case_desk_hi.png"); smooth: true; mipmap: true
                     opacity: recCaseArea.containsMouse && win.recBlock === "" ? 0.13 : 0
-                    visible: opacity > 0
+                    visible: opacity > 0 && !win.lite
                     Behavior on opacity { NumberAnimation { duration: win.lite ? 0 : 220; easing.type: Easing.OutQuint } }
                     layer.enabled: visible
                     layer.effect: MultiEffect { colorization: 1.0; colorizationColor: "#fff1d8"; brightness: 0.6 }
@@ -4542,7 +4762,12 @@ Item {
         id: jt
         readonly property var q: win.lay.desk.jcard
         readonly property real cm: win.lay.desk.ppc
-        readonly property color lead: Qt.rgba(0.17, 0.13, 0.1, 0.72)
+        // pencil, pressed hard enough to read at the room's real size (the stage shows at ~0.75x)
+        readonly property color lead: Qt.rgba(0.17, 0.13, 0.1, 0.86)
+        // the card's type scale, in stage px: songs and the status line one size, the time and the
+        // pencilled hints one step down; nothing under 15 (it lands near 11 px on screen)
+        readonly property int songPx: 18
+        readonly property int smallPx: 15
         function lineY(r) { return (2.4 + 0.55 * r) * cm; }   // khớp JC_ROW0, JC_PITCH trong make_labels.py
         x: q.cx - q.w / 2; y: q.cy - q.h / 2
         width: q.w; height: q.h
@@ -4572,31 +4797,58 @@ Item {
                 readonly property bool done: win.finished || index < win.trackIdx
                 readonly property bool now: !win.finished && index === win.trackIdx
                 readonly property bool hot: win.canSeek && rowMa.containsMouse
+                readonly property bool lost: !!win.failedTracks[index]
                 x: 0; y: jt.lineY(index) - height + 3
                 width: jt.width; height: 0.55 * jt.cm
+                Accessible.role: Accessible.ListItem
+                Accessible.name: (index + 1) + ". " + modelData.title + ", " + win.fmt(modelData.dur)
+                                 + (row.now ? win.tr(", đang nghe", ", playing") : row.done ? win.tr(", đã nghe", ", heard") : "")
+                // the song on now: a stroke of yellow highlighter behind its title, as you would mark it
+                Rectangle {
+                    visible: row.now
+                    x: ttl.x - 3; y: ttl.y + ttl.height * 0.34
+                    width: ttl.width + 6; height: ttl.height * 0.5
+                    radius: 2
+                    rotation: -0.8
+                    color: Qt.rgba(0.99, 0.86, 0.32, 0.42)
+                }
                 Text {
                     id: num
-                    x: 0.5 * jt.cm; anchors.bottom: parent.bottom; anchors.bottomMargin: 2
+                    x: 0.5 * jt.cm; anchors.bottom: parent.bottom; anchors.bottomMargin: 1
                     text: (index + 1) + "."
-                    font.family: win.handFont; font.pixelSize: 15
+                    font.family: win.handFont; font.pixelSize: jt.songPx
                     color: win.ink
                 }
                 Text {
                     id: ttl
-                    x: 1.05 * jt.cm; anchors.bottom: parent.bottom; anchors.bottomMargin: 2
-                    width: Math.min(implicitWidth, parent.width - x - 1.3 * jt.cm)
+                    x: 1.1 * jt.cm; anchors.bottom: parent.bottom; anchors.bottomMargin: 1
+                    width: Math.min(implicitWidth, parent.width - x - 1.5 * jt.cm)
                     text: modelData.title
                     elide: Text.ElideRight
-                    font.family: win.handFont; font.pixelSize: 15
+                    font.family: win.handFont; font.pixelSize: jt.songPx
                     font.underline: row.hot
                     color: row.hot ? "#0f1c4d" : win.ink
                 }
                 Text {
                     anchors.right: parent.right; anchors.rightMargin: 0.4 * jt.cm
-                    anchors.bottom: parent.bottom; anchors.bottomMargin: 4
-                    text: win.fmt(modelData.dur)
-                    font.family: win.handFont; font.pixelSize: 12
-                    color: win.inkSoft
+                    anchors.bottom: parent.bottom; anchors.bottomMargin: 3
+                    text: row.lost ? win.tr("không có", "missing") : win.fmt(modelData.dur)
+                    font.family: win.handFont; font.pixelSize: jt.smallPx
+                    color: row.lost ? jt.lead : win.inkSoft
+                }
+                // a song the deck could not find: a pencil cross in the margin
+                Shape {
+                    visible: row.lost
+                    x: 0.12 * jt.cm; y: parent.height - 15
+                    width: 11; height: 11
+                    ShapePath {
+                        strokeColor: jt.lead; strokeWidth: 1.8
+                        fillColor: "transparent"; capStyle: ShapePath.RoundCap
+                        startX: 1; startY: 1
+                        PathLine { x: 10; y: 10 }
+                        PathMove { x: 10; y: 1 }
+                        PathLine { x: 1; y: 10 }
+                    }
                 }
                 // bút chì: nghe rồi thì gạch một nét
                 Rectangle {
@@ -4608,8 +4860,8 @@ Item {
                 }
                 // bài đang nghe: dấu móc bút chì ở lề, nét chì chạy dọc dòng kẻ theo tiến độ
                 Shape {
-                    visible: row.now
-                    x: 0.14 * jt.cm; y: parent.height - 13
+                    visible: row.now && !row.lost
+                    x: 0.14 * jt.cm; y: parent.height - 14
                     width: 10; height: 10
                     ShapePath {
                         strokeColor: jt.lead; strokeWidth: 1.8
@@ -4658,52 +4910,67 @@ Item {
             }
         }
 
-        // ghi chú bút chì của mình ở các dòng trống
+        // ghi chú bút chì của mình ở các dòng trống: trạng thái + thời gian, rồi tối đa hai dòng
+        // gợi ý (một dòng cách dùng, một dòng điều cần biết), không bao giờ bốn dòng cùng đậm nhạt
+        readonly property bool loading: win.realTape && win.playing && !win.reading && !win.failNote
+                                        && win.deckToken !== "" && !win.deckStarted
         Text {
             x: 0.5 * jt.cm; y: jt.lineY(10) - height + 1
-            width: parent.width - 3.0 * jt.cm
+            width: parent.width - 3.4 * jt.cm
             elide: Text.ElideRight
             text: win.finished ? win.tr("nghe hết rồi!", "all done!")
-                               : win.playing ? win.tr("đang chạy", "playing")
-                                             : win.tr("đang dừng", "paused")
-            font.family: win.handFont; font.pixelSize: 15
-            color: jt.lead
+                  : win.failNote ? win.tr("bài này không tìm thấy, tua qua bài sau", "couldn't find this one, skipping it")
+                  : jt.loading ? win.tr("đang lên băng…", "threading the tape…")
+                  : win.playing ? win.tr("đang chạy", "playing")
+                  : win.tr("đang dừng", "paused")
+            font.family: win.handFont; font.pixelSize: jt.songPx
+            color: win.ink
         }
         Text {
             anchors.right: parent.right; anchors.rightMargin: 0.4 * jt.cm
             y: jt.lineY(10) - height + 1
             text: win.fmt(win.elapsed) + " / " + win.fmt(win.totalDur)
-            font.family: win.handFont; font.pixelSize: 13
+            font.family: win.handFont; font.pixelSize: jt.smallPx
             color: jt.lead
         }
+        // how to use it: the cassette's own hint goes once it has been tapped, except while paused
         Text {
             x: 0.5 * jt.cm; y: jt.lineY(11) - height + 1
             width: parent.width - 0.9 * jt.cm
             elide: Text.ElideRight
-            text: win.finished ? win.tr("chạm cuộn băng để nghe lại · bấm bài để tua", "tap the tape to replay · click a song to seek")
-                               : win.playing ? win.tr("chạm cuộn băng để dừng", "tap the tape to pause")
-                                             : win.tr("chạm cuộn băng để nghe tiếp", "tap the tape to carry on")
-            font.family: win.handFont; font.pixelSize: 13
+            text: win.finished ? win.tr("chạm cuộn băng để nghe lại, bấm tên bài để tua", "tap the tape to play it again, click a song to jump")
+                  : !win.playing ? win.tr("chạm cuộn băng để nghe tiếp", "tap the tape to carry on")
+                  : !win.toggleLearnt ? win.tr("chạm cuộn băng để dừng", "tap the tape to pause")
+                  : win.canSeek ? win.tr("bấm tên bài hoặc kéo vạch chì để tua", "click a song or drag the pencil line to seek")
+                  : win.tr("nghe hết bài đầu là tua được", "you can skip around after the first song")
+            font.family: win.handFont; font.pixelSize: jt.smallPx
             color: jt.lead
         }
+        // what is at stake: days left on a new tape, that a half-heard tape waits, who hears back
         Text {
             x: 0.5 * jt.cm; y: jt.lineY(12) - height + 1
             width: parent.width - 0.9 * jt.cm
             elide: Text.ElideRight
-            text: win.finished ? win.tr(win.sender + " sẽ biết là mình nghe xong", win.sender + " will know you finished")
-                               : win.canSeek ? win.tr("bấm tên bài hoặc kéo vạch chì để tua", "click a song or drag the line to seek")
-                                             : win.tr("lần đầu nghe thì không tua được", "first listen plays straight through")
-            font.family: win.handFont; font.pixelSize: 13
-            color: win.canSeek && !win.finished ? win.ink : jt.lead
-        }
-        Text {
-            x: 0.5 * jt.cm; y: jt.lineY(13) - height + 1
-            width: parent.width - 0.9 * jt.cm
-            elide: Text.ElideRight
-            text: win.boxPick >= 0 ? win.tr("nghe xong thì gấp hộp lại, cất về hộp giày", "done? close the case to put it back in the box")
-                                     : win.tr("nghe xong thì gấp hộp lại, cất lên kệ", "done? close the case to shelve it")
-            font.family: win.handFont; font.pixelSize: 13
-            color: caseArea.containsMouse ? win.ink : jt.lead
+            visible: text !== ""
+            text: {
+                // pointing at the empty case: what a tap on it does
+                if (caseArea.containsMouse)
+                    return win.boxPick >= 0 ? win.tr("chạm hộp băng để cất về hộp giày", "tap the case to put it back in the box")
+                                            : win.tr("chạm hộp băng để cất lên kệ", "tap the case to put it back on the shelf");
+                if (win.finished)
+                    return win.realTape ? win.tr(win.sender + " đã biết là bạn nghe hết", win.sender + " knows you heard it all") : "";
+                var t = win.curTape;
+                if (t && t.isNew && win.realTape) {
+                    var d = Math.max(1, t.daysLeft);
+                    return win.tr("còn " + d + " ngày để bóc màng, không thì băng về lại với " + win.sender,
+                                  d + (d === 1 ? " day" : " days") + " to unwrap it, or it goes back to " + win.sender);
+                }
+                if (win.resumed && win.realTape) return win.tr("nghe tiếp từ chỗ bạn dừng lần trước", "picked up where you left off");
+                return win.realTape ? win.tr("rời phòng thì băng đợi bạn ở đúng chỗ này", "leave the room and the tape waits right here") : "";
+            }
+            font.family: win.handFont; font.pixelSize: jt.smallPx
+            color: caseArea.containsMouse ? win.ink
+                   : win.curTape && win.curTape.isNew && win.curTape.daysLeft <= 2 ? "#9f1239" : jt.lead
         }
     }
 
@@ -4920,7 +5187,7 @@ function refreshInboxFromBackend() {
         // and time
         var openId = win.mode === "listen" && win.curTape ? String(win.curTape.mixId || "") : "";
         shelf.clear();
-        var bx = [];
+        var all = [];
         var map = {};
         for (var i = 0; i < rawTapes.length; i++) {
             var t = rawTapes[i];
@@ -4933,14 +5200,21 @@ function refreshInboxFromBackend() {
                 isNew: !!t.isNew,
                 daysLeft: Number(t.daysLeft || 0),
                 art: Number(t.art || (i % 12)) % 12,
-                returned: !!t.returned
+                returned: !!t.returned,
+                heard: !!t.heard,
+                created: Number(t.created_at || 0)
             };
             map[item.mixId] = t.tracks || [];
-            if (shelf.count < win.shelfMax) shelf.append(item);
-            else bx.push(item);
+            all.push(item);
         }
+        // this session's own layout wins over the file (a write can fail, and lands after the read)
+        var laid = win.arrange(all, win.arrangement || { order: res.shelf_order || [], box: res.shelf_box || [] });
+        for (var a = 0; a < laid.shelf.length; a++) shelf.append(laid.shelf[a]);
+        var bx = laid.box;
         win.realTracksByTape = map;
         win.boxTapes = bx;
+        // the same for where each tape was left: this session's saves are the newest
+        win.tapeProgress = Object.assign({}, res.progress || {}, win.tapeProgress);
         if (openId !== "") {
             var at = -1, inBox = -1;
             for (var s = 0; s < shelf.count; s++) if (shelf.get(s).mixId === openId) { at = s; break; }

@@ -261,6 +261,7 @@ async function consolidateDuplicateUserAccounts(db, keepUserId, username, avatar
 
 let _mixtapeSchemaReady = false;
 const MIXTAPE_TTL_MS = 7 * 24 * 3600 * 1000;
+const MIXTAPE_SIDE_SEC = 30 * 60;
 const MIXTAPE_BANDS = ["#deb06c", "#86a6c8", "#c98a7f", "#9fb98a", "#b49ac9", "#e0a15a", "#d07b6a"];
 
 async function ensureMixtapeSchema(db) {
@@ -1349,6 +1350,17 @@ export default {
           pinText: String(t.pinText || "").slice(0, 240),
           cover: String(t.cover || t.thumbnail || "").slice(0, 400),
         }));
+        // a C60 tape, as the record desk draws it: each clip inside its song, a song at most one
+        // side (30 min), the whole tape at most 60 min; the desk never sends more, a direct call could
+        let tapeSec = 0;
+        for (const t of cleanTracks) {
+          if (t.clipEnd > t.dur) t.clipEnd = t.dur;
+          if (t.clipStart >= (t.clipEnd || t.dur)) t.clipStart = 0;
+          const len = (t.clipEnd || t.dur) - t.clipStart;
+          if (len > MIXTAPE_SIDE_SEC) return errorResponse("A song on a mixtape can be at most 30 minutes", 400);
+          tapeSec += len;
+        }
+        if (tapeSec > 2 * MIXTAPE_SIDE_SEC) return errorResponse("A mixtape can be at most 60 minutes", 400);
         const tracksJson = JSON.stringify(cleanTracks);
         if (tracksJson.length > 32768) return errorResponse("Mixtape payload too large", 413);
 
@@ -1454,6 +1466,7 @@ export default {
             status: r.status,
             isNew: r.status === "wrapped",
             returned: r.status === "returned",
+            heard: r.status === "heard",
             daysLeft,
             created_at: r.created_at,
             expires_at: r.expires_at,
@@ -1471,7 +1484,10 @@ export default {
         });
       }
 
-      // 20. MIXTAPE: mark a tape as opened/finished (unwraps cellophane & notifies sender)
+      // 20. MIXTAPE: the receiver's milestones on a tape. stage "opened": the first song was heard, the
+      // cellophane comes off (no longer new, no auto-return), the sender is not told anything yet.
+      // stage "finished" (what clients before 3.4.3 send, with no stage): the whole tape was heard,
+      // told to the sender once. stage "reply": one line back to the sender after listening.
       if (path === "/api/mixtapes/opened" && request.method === "POST") {
         const body = await request.json().catch(() => ({}));
         const caller = await authenticateUser(db, body.user_id, body.secret_key);
@@ -1479,25 +1495,41 @@ export default {
         await ensureMixtapeSchema(db);
         const mixId = String(body.mixtape_id || "").trim();
         if (!mixId) return errorResponse("Missing mixtape_id", 400);
+        const stage = ["opened", "finished", "reply"].includes(body.stage) ? body.stage : "finished";
 
         const row = await db
-          .prepare("SELECT id, sender_id, title, status FROM nutsty_mixtapes WHERE id = ? AND recipient_id = ?")
+          .prepare("SELECT id, sender_id, title, status, opened_at FROM nutsty_mixtapes WHERE id = ? AND recipient_id = ?")
           .bind(mixId, caller.id)
           .first();
         if (!row) return errorResponse("Mixtape not found", 404);
 
         const now = Date.now();
-        if (row.status === "wrapped") {
-          const evId = "ev_" + crypto.randomUUID().replace(/-/g, "").slice(0, 16);
-          await db.batch([
-            db.prepare("UPDATE nutsty_mixtapes SET status = 'opened', opened_at = ? WHERE id = ?").bind(now, mixId),
-            db.prepare(
-              `INSERT INTO nutsty_events (id, to_user_id, from_user_id, event_type, payload, consumed, created_at)
-               VALUES (?, ?, ?, 'mixtape_finished', ?, 0, ?)`
-            ).bind(evId, row.sender_id, caller.id, JSON.stringify({ mixtape_id: mixId, title: row.title, recipient_name: caller.username }), now),
-          ]);
+        const tell = (type, extra) => db.prepare(
+          `INSERT INTO nutsty_events (id, to_user_id, from_user_id, event_type, payload, consumed, created_at)
+           VALUES (?, ?, ?, ?, ?, 0, ?)`
+        ).bind("ev_" + crypto.randomUUID().replace(/-/g, "").slice(0, 16), row.sender_id, caller.id, type,
+               JSON.stringify({ mixtape_id: mixId, title: row.title, recipient_name: caller.username, ...extra }), now);
+
+        if (stage === "opened") {
+          if (row.status === "wrapped") {
+            await db.prepare("UPDATE nutsty_mixtapes SET status = 'opened', opened_at = ? WHERE id = ?").bind(now, mixId).run();
+          }
+          return jsonResponse({ success: true, status: row.status === "wrapped" ? "opened" : row.status });
         }
-        return jsonResponse({ success: true, status: "opened" });
+        if (stage === "finished") {
+          if (row.status === "wrapped" || row.status === "opened") {
+            await db.batch([
+              db.prepare("UPDATE nutsty_mixtapes SET status = 'heard', opened_at = ? WHERE id = ?").bind(row.opened_at || now, mixId),
+              tell("mixtape_finished", {}),
+            ]);
+          }
+          return jsonResponse({ success: true, status: "heard" });
+        }
+        const text = String(body.text || "").replace(/[\r\n]+/g, " ").trim().slice(0, 240);
+        if (!text) return errorResponse("Empty reply", 400);
+        if (row.status === "returned" || row.status === "dismissed") return errorResponse("Mixtape is no longer on the shelf", 409);
+        await tell("mixtape_reply", { text }).run();
+        return jsonResponse({ success: true });
       }
 
       // 21. MIXTAPE: dismiss a returned-tape slip from the shelf

@@ -3677,6 +3677,9 @@ Scope {
                             accountThumb: win.currentUserAvatar
                             friendsNotes: win.mergedFriendsList
                             myLatestNote: win.myLatestNote
+                            // the mixtape room covers this page: its TapHandlers (the notes bar) would
+                            // still take a click made inside the room
+                            enabled: !win.mixtapeOpen
 
                             onMoodSelected: (title, params) => win.selectMood(title, params)
                             onTrackPlayRequested: trk => {

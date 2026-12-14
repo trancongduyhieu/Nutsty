@@ -391,6 +391,8 @@ Item {
                     item.inboxChanged.connect(function(n, col) { root.inboxChanged(n, col); });
                     item.seekLockChanged.connect(function(lk) { root.seekLockChanged(lk); });
                     item.closeRequested.connect(function() { root.close(); });
+                    // a slip done with typing hands the keys back to the room (Space, Esc)
+                    item.focusBack.connect(function() { root.forceActiveFocus(); });
                     root.activateStage();
                     root.perf("stage wired");
                 }
@@ -669,6 +671,23 @@ Item {
             }
             HoverHandler { id: exitHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.close() }
+        }
+        // pointing at the way out mid-tape: a pencilled promise that the tape keeps its place
+        Text {
+            readonly property var st: stageLoader.item
+            readonly property bool midTape: st !== null && st.mode === "listen" && st.realTape && !st.finished
+                                            && (st.trackIdx > 0 || st.pos > 3)
+            anchors.horizontalCenter: exitBtn.horizontalCenter
+            y: exitBtn.y + exitBtn.height + 2
+            rotation: -1.5
+            opacity: midTape && exitHover.hovered ? 1 : 0
+            visible: opacity > 0
+            Behavior on opacity { enabled: !root.liteMode; NumberAnimation { duration: 180 } }
+            text: midTape ? I18n.tr("băng sẽ đợi bạn ở bài " + (st.trackIdx + 1), "the tape will wait at song " + (st.trackIdx + 1)) : ""
+            font.family: exitHand.status === FontLoader.Ready ? exitHand.name : "Bad Script"
+            font.pixelSize: 16
+            color: Qt.rgba(0.96, 0.92, 0.85, 0.9)
+            style: Text.Raised; styleColor: Qt.rgba(0, 0, 0, 0.45)
         }
     }
 

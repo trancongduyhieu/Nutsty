@@ -53,18 +53,48 @@ def _caller(profile: str = "", user_email: str = "") -> tuple[str, Dict[str, Any
 def get_local_meta(suffix: str) -> Dict[str, Any]:
     shelf_meta = _read_json(_state_file("shelf", suffix), {"order": [], "first_run_seen": False})
     draft = _read_json(_state_file("draft", suffix), {"name": "", "recipients": [], "tracks": []})
+    progress = _read_json(_state_file("progress", suffix), {})
     return {
         "shelf_order": shelf_meta.get("order") or [],
+        "shelf_box": shelf_meta.get("box") or [],
         "first_run_seen": bool(shelf_meta.get("first_run_seen", False)),
         "draft": draft if isinstance(draft, dict) else {"name": "", "recipients": [], "tracks": []},
+        "progress": progress if isinstance(progress, dict) else {},
     }
 
 
-def save_shelf_meta(suffix: str, order=None, first_run_seen=None) -> Dict[str, Any]:
+def save_progress(suffix: str, mix_id: str, track=None, pos=None, clear: bool = False) -> Dict[str, Any]:
+    """Where the receiver stopped on each tape (song index and second inside it), so leaving the room
+    or the app never sends a half-heard tape back to song 1. Kept for the 40 most recent tapes."""
+    path = _state_file("progress", suffix)
+    cur = _read_json(path, {})
+    if not isinstance(cur, dict):
+        cur = {}
+    mix_id = str(mix_id or "").strip()[:64]
+    if not mix_id:
+        return cur
+    if clear:
+        cur.pop(mix_id, None)
+    else:
+        try:
+            cur[mix_id] = {"track": max(0, min(9, int(track or 0))), "pos": max(0.0, round(float(pos or 0), 1)),
+                           "at": int(time.time() * 1000)}
+        except (TypeError, ValueError):
+            return cur
+        if len(cur) > 40:
+            for old in sorted(cur, key=lambda k: cur[k].get("at", 0))[:len(cur) - 40]:
+                cur.pop(old, None)
+    _write_json(path, cur)
+    return cur
+
+
+def save_shelf_meta(suffix: str, order=None, first_run_seen=None, box=None) -> Dict[str, Any]:
     path = _state_file("shelf", suffix)
     cur = _read_json(path, {"order": [], "first_run_seen": False})
     if order is not None and isinstance(order, list):
         cur["order"] = [str(x) for x in order[:40]]
+    if box is not None and isinstance(box, list):
+        cur["box"] = [str(x) for x in box[:40]]     # tapes the receiver put in the shoe box
     if first_run_seen is not None:
         cur["first_run_seen"] = bool(first_run_seen)
     cur["updated_at"] = int(time.time() * 1000)
@@ -171,6 +201,9 @@ def send_mixtape(payload: Dict[str, Any]) -> Dict[str, Any]:
 def mark_opened(payload: Dict[str, Any]) -> Dict[str, Any]:
     suffix, ident = _caller(payload.get("profile", ""), payload.get("user_email", ""))
     mix_id = str(payload.get("mixtape_id") or "").strip()
+    stage = str(payload.get("stage") or "finished")
+    if stage not in ("opened", "finished", "reply"):
+        stage = "finished"
     if not ident.get("user_id") or not ident.get("secret_key") or not mix_id:
         return {"success": False, "error": "Missing parameters"}
     try:
@@ -179,10 +212,13 @@ def mark_opened(payload: Dict[str, Any]) -> Dict[str, Any]:
             ident,
             lambda idn: GLOBAL_RELAY_CLIENT.post(
                 "/api/mixtapes/opened",
-                {"user_id": idn["user_id"], "secret_key": idn["secret_key"], "mixtape_id": mix_id},
+                {"user_id": idn["user_id"], "secret_key": idn["secret_key"], "mixtape_id": mix_id,
+                 "stage": stage, "text": str(payload.get("text") or "")[:240]},
                 timeout=8.0,
             ),
         )
+        if stage == "finished" and isinstance(res, dict) and res.get("success"):
+            save_progress(suffix, mix_id, clear=True)
         return res if isinstance(res, dict) else {"success": False}
     except Exception as e:
         return {"success": False, "error": str(e)}
@@ -248,6 +284,7 @@ class _TapeLoader:
         self.paused = False
         self.stopped = False     # the last word was "stop": nothing should play
         self.active = False      # route_dispatcher keeps the worker alive while a clip loads
+        self.failed_token = ""   # the last clip that could not be found or opened
 
     def request(self, req: Dict[str, Any]) -> None:
         with self._cv:
@@ -306,8 +343,10 @@ class _TapeLoader:
                                    req["artist"], req["token"], stale=stale, paused=lambda: self.paused)
                 if not res.get("success") and res.get("error") != "superseded":
                     sys.stderr.write(f"[mixtape] clip did not start: {res}\n")
+                    self.failed_token = req["token"]   # the room strikes the song out and moves on
             except Exception as e:
                 sys.stderr.write(f"[mixtape] clip failed: {e}\n")
+                self.failed_token = req["token"]
                 continue
             with self._cv:
                 cancelled = self.stopped and self._want is None
@@ -467,8 +506,14 @@ def handle_http_path(handler, method: str, clean_path: str, query_dict=None, req
         return True
     if method == "POST" and clean_path == "/api/mixtapes/shelf":
         suffix, _ = _caller(profile, email)
-        meta = save_shelf_meta(suffix, order=body.get("order"), first_run_seen=body.get("first_run_seen"))
+        meta = save_shelf_meta(suffix, order=body.get("order"), first_run_seen=body.get("first_run_seen"),
+                               box=body.get("box"))
         handler._send_json({"success": True, "shelf": meta}, 200)
+        return True
+    if method == "POST" and clean_path == "/api/mixtapes/progress":
+        suffix, _ = _caller(profile, email)
+        save_progress(suffix, body.get("mixtape_id"), body.get("track"), body.get("pos"), bool(body.get("clear")))
+        handler._send_json({"success": True}, 200)
         return True
     if method == "GET" and clean_path == "/api/mixtapes/wall":
         handler._send_json({"success": True, **wall_extras()}, 200)
@@ -479,7 +524,7 @@ def handle_http_path(handler, method: str, clean_path: str, query_dict=None, req
         except (ImportError, ValueError):
             import mixtape_deck as deck
         if method == "GET":
-            handler._send_json({"success": True, "deck": deck.status()}, 200)
+            handler._send_json({"success": True, "deck": deck.status(), "failed": tape_loader.failed_token}, 200)
             return True
         act = str(body.get("action") or "")
         if act in ("pause", "resume"):
