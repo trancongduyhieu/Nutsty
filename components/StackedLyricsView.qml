@@ -13,7 +13,7 @@ Item {
     implicitWidth: 440
     implicitHeight: 300
 
-    FontLoader { id: heavy; source: "../assets/fonts/Montserrat-Black.ttf" }
+    FontLoader { id: heavy; source: "../assets/fonts/Barlow-Black.ttf" }
     readonly property bool gpu: GraphicsInfo.api !== GraphicsInfo.Software
     // Late position samples must not replay the entrance of an already sung word.
     // Hold the displayed time until the sample catches up, but honor real seeks.
@@ -74,6 +74,62 @@ Item {
         return low && pages[low-1].end > t ? pages[low-1] : null
     }
     readonly property var page: pageAt(time)
+    FontMetrics {
+        id: face
+        font.family: heavy.name
+        font.weight: Font.Black
+        font.pixelSize: 80
+        font.hintingPreference: Font.PreferNoHinting
+    }
+
+    // Estimate the ink edges after the same bend as stacked.frag. An ascender
+    // near the center and a comma at the outer edge reach different heights.
+    function edges(text, bounds, bend) {
+        if (!gpu || bounds.height <= 0) return [-0.5, 0.5]
+        let top = 1, bottom = -1, cursor = 0
+        for (const letter of Array.from(text)) {
+            const box = face.tightBoundingRect(letter)
+            const x = Math.max(-1, Math.min(1,
+                2 * (cursor + box.x + box.width/2 - bounds.x) / Math.max(1, bounds.width) - 1))
+            cursor += face.advanceWidth(letter)
+            if (!box.height) continue
+            const edge = x*x * (1 - 0.23*x*x)
+            const arc = bend * 0.38 * (edge - 0.25) - 0.048*x
+            const thickness = 0.88 - 0.22*edge
+            const start = arc + ((box.y-bounds.y)/bounds.height - 0.5)*thickness
+            top = Math.min(top, start)
+            bottom = Math.max(bottom, start + box.height/bounds.height*thickness)
+        }
+        return bottom > top ? [top,bottom] : [-0.5,0.5]
+    }
+
+    // Lay out the entire phrase once, including rows that have not entered yet.
+    function arrange(rows) {
+        let cursor = 0
+        const result = []
+        for (let i=0; i<rows.length; ++i) {
+            const word = rows[i]
+            const tier = Math.round(i + (4-rows.length)/2)
+            const bend = [1,0.78,-0.12,-1][tier]
+            const bounds = face.tightBoundingRect(word.text)
+            const ratio = bounds.width / Math.max(1,bounds.height)
+            const h = Math.min([43,54,63,58][tier], 480/Math.max(1,ratio))
+            const target = [211,211,209,280][tier]
+            const natural = h*ratio*[1.3,1.34,1.35,1.18][tier]
+            const w = Math.min(338,Math.max(32, natural < target
+                ? natural + Math.min(natural*0.13,(target-natural)*0.35)
+                : target + (natural-target)*0.12))
+            const limits = edges(word.text,bounds,bend)
+            const center = cursor - h*limits[0]
+            result.push({text: word.text, start: word.start, center, h, w, bend, bounds})
+            const gap = 8
+            const descender = bounds.y + bounds.height > 6
+            cursor = center + h*limits[1] + gap - (gpu && descender ? 1 : 0)
+        }
+        for (const row of result) row.center += 145 - (cursor-8)/2
+        return result
+    }
+    readonly property var layoutRows: page && (face.font.family === heavy.name || heavy.status === FontLoader.Error) ? arrange(page.rows) : []
     readonly property real unit: Math.min(width/440, height/300)
     Item {
         anchors.centerIn: parent
@@ -87,49 +143,33 @@ Item {
             shadowBlur: 0.42
         }
         Repeater {
-            model: root.page ? root.page.rows : null
+            model: root.layoutRows
             delegate: Item {
                 id: row
                 required property var modelData
-                required property int index
-                readonly property int count: root.page ? root.page.rows.length : 0
-                readonly property real slot: index + (4-count)/2
-                readonly property int tier: Math.round(slot)
                 readonly property real progress: Math.min(1,Math.max(0,(root.time-modelData.start)/0.117))
-                readonly property rect bounds: metrics.tightBoundingRect
-                readonly property real ratio: bounds.width / Math.max(1,bounds.height)
-                // A broad crown, tighter middle and flared base. Preserve the
-                // font's proportions on short words and compress long ones gradually.
-                readonly property bool accented: /[\u0300-\u036f]/u.test(modelData.text.normalize("NFD"))
-                readonly property real inkH: Math.min(root.gpu ? [42,53,64,58][tier] : 39, accented ? 49 : 64, 480/Math.max(1,ratio))
-                readonly property real targetW: [211,211,209,280][tier]
-                readonly property real naturalW: inkH*ratio*[1.18,1.21,1.12,1.04][tier]
-                readonly property real inkW: Math.min(338,Math.max(32, naturalW < targetW
-                    ? naturalW + Math.min(naturalW*0.13,(targetW-naturalW)*0.35)
-                    : targetW + (naturalW-targetW)*0.12))
+                readonly property rect bounds: modelData.bounds
+                readonly property real inkH: modelData.h
+                readonly property real inkW: modelData.w
                 width: inkW*1.14
                 height: inkH*2
                 x: 220-width/2
-                y: (count === 4 ? [65,108,164,216][index] : 145+(slot-1.5)*56) - height/2
+                y: modelData.center - height/2
                 opacity: progress*(2-progress)
                 scale: 1-0.24*Math.pow(1-progress,2)
                 visible: progress > 0
                 layer.enabled: root.gpu && visible
                 layer.effect: ShaderEffect {
                     property variant source
-                    readonly property real bend: [1.0,0.78,-0.12,-1.0][row.tier]
+                    readonly property real bend: row.modelData.bend
                     fragmentShader: Qt.resolvedUrl("../assets/shaders/stacked.frag.qsb")
                 }
-                TextMetrics { id: metrics; text: label.text; font: label.font }
                 Text {
                     id: label
                     text: row.modelData.text
                     textFormat: Text.PlainText
                     color: root.ink
-                    font.family: heavy.name
-                    font.weight: Font.Black
-                    font.pixelSize: 80
-                    font.hintingPreference: Font.PreferNoHinting
+                    font: face.font
                     readonly property real factor: row.inkH / Math.max(1,row.bounds.height)
                     readonly property real horizontal: row.inkW / Math.max(1,row.bounds.width)
                     x: row.width/2 - (row.bounds.x+row.bounds.width/2)*horizontal
