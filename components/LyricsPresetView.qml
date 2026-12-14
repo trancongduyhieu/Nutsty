@@ -44,6 +44,7 @@ Item {
         case 6: return motionVariations;
         case 7: return kineticStage;
         case 8: return kineticStage;
+        case 9: return stacked;
         }
         return appleMusic;
     }
@@ -167,6 +168,16 @@ Item {
             isLightArea: root.isLightArea
             maximal: root.meta.id === 8
             options: root.kineticOptions
+        }
+    }
+
+    Component {
+        id: stacked
+        StackedLyricsView {
+            activeLyrics: root.activeLyrics
+            currentTime: root.currentTime
+            isPlaying: root.isPlaying
+            ink: root.isLightArea ? root.colActiveText : "#fff8ea"
         }
     }
 }

@@ -17,7 +17,7 @@ PanelWindow {
     property bool enabled: true
     property bool lyricsRomanizationEnabled: true
     property var kineticOptions: ({})
-    property int lyricsPreset: 2 // id from LyricsPresets.qml (1-8)
+    property int lyricsPreset: 2 // id from LyricsPresets.qml
     property int customX: -1
     property int customY: -1
     // Windows: the bridge sets this while other apps fully cover the lyrics box, and the

@@ -105,7 +105,7 @@ Rectangle {
     property bool notchMixtapePeekEnabled: true
     property string gachaMode: "sometimes"
     property var kineticOptions: ({})
-    property int lyricsPreset: 2 // id from LyricsPresets.qml (1-8)
+    property int lyricsPreset: 2 // id from LyricsPresets.qml
     property int customX: -1
     property int customY: -1
     property string currentLanguage: I18n.locale

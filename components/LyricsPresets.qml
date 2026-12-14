@@ -32,7 +32,10 @@ QtObject {
           width: 880, widthRatio: 0.55, yRatio: 0.60, height: 300, hideWithoutLyrics: true },
         { id: 8, titleVi: "Mẫu 8: Sân khấu chữ tối đa", titleEn: "Preset 8: Type Stage Max",
           subtitleVi: "Vẽ tay kín khung • Nét đôi, hình vẽ nguệch ngoạc", subtitleEn: "Pen marks everywhere • Double strokes, doodles",
-          width: 880, widthRatio: 0.55, yRatio: 0.60, height: 300, hideWithoutLyrics: true }
+          width: 880, widthRatio: 0.55, yRatio: 0.60, height: 300, hideWithoutLyrics: true },
+        { id: 9, titleVi: "Mẫu 9: Xếp tầng", titleEn: "Preset 9: Stacked",
+          subtitleVi: "Chữ uốn cong • Từ trên xuống", subtitleEn: "Curved type • Top to bottom",
+          width: 440, widthRatio: 0.5, yRatio: 0.56, height: 300, hideWithoutLyrics: true }
     ]
 
     readonly property int fallbackId: 2

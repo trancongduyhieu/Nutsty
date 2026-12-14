@@ -10,6 +10,7 @@ Số phiên bản có dạng `A.B.C`, ví dụ `1.2.0`:
 ## [Unreleased]
 
 ### Added
+- **Lời nổi xếp tầng**. Chọn mẫu 9 để từng từ hiện lần lượt từ trên xuống theo nhạc. Chữ uốn cong nhẹ, các từ đã hiện vẫn đứng yên khi từ tiếp theo xuất hiện.
 - **Tùy chỉnh phông chữ**. Chọn phông riêng cho tiêu đề, tiêu đề phụ và phần chữ còn lại. Bạn có thể xem thử ngay trên những bài vừa nghe, với ba phông mới hỗ trợ tiếng Việt là Be Vietnam Pro, Lora và Nunito.
 - **Linh vật ngồi trên loa**. Trong Cài đặt, bé Nutsty đung đưa chân trên chiếc loa gỗ. Màng loa nảy theo tiếng trầm của bài đang phát và đứng yên khi bạn tạm dừng.
 
