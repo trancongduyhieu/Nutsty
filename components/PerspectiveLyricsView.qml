@@ -85,6 +85,7 @@ Item {
                 const text = part.w.toUpperCase()
                 row.items.push({
                     text, start: part.s, x: row.width + metrics.advanceWidth(prefix),
+                    center: row.width + advance/2,
                     outline: w.parts.length > 1 ? prefix.length > 0
                            : rows.length === 3 ? false : (rows.length - 1 + row.items.length) % 2 === 1,
                     top: metrics.tightBoundingRect(text).y
@@ -130,8 +131,8 @@ Item {
         id: block
         width: root.page ? root.page.span : 0
         height: root.page ? root.page.h : 0
-        x: (root.width-width)/2 + 4*Math.sin(root.clock*3.2) + root.side * (root.bias + (root.page && root.page.rows.length === 4 ? 0.24*root.margin : 0))
-        y: (root.height-height)/2 + 6*Math.sin(root.clock*5.3)
+        x: (root.width-width)/2 + 2*Math.sin(root.clock*3.2) + root.side * (root.bias + (root.page && root.page.rows.length === 4 ? 0.24*root.margin : 0))
+        y: (root.height-height)/2
            + (root.height+height*root.fit)*0.46*Math.pow(Math.max(0, 1-root.age/root.rise), 3)
         scale: root.fit
         transform: Rotation {
@@ -149,9 +150,21 @@ Item {
                 readonly property real progress: index === 0 ? 1 : Math.min(1, Math.max(0, (root.clock-modelData.start)*6.5))
                 readonly property real spread: 24 * Math.pow(1-progress, 2)
                 readonly property real slack: root.page ? block.width-root.page.rows[modelData.row].width+17 : 0
+                readonly property real indent: slack/2 + root.side * ((root.page ? root.page.rows[modelData.row].offset : 0)-slack/2)
+                // Sample a travelling wave at each word's center. Timed syllables
+                // share the same pivot, so the word tilts as a single shape.
+                readonly property real u: (indent + modelData.center) / Math.max(1, block.width)
+                readonly property real phase: root.clock*5.3 + 0.24 + (u-0.5)*1.45
+                readonly property real swell: Math.sin(root.clock*2.4 - u*2.6)
+                readonly property real lift: (3.45 + 1.95*u)*Math.sin(phase) + 1.1*swell
                 visible: progress > 0
-                x: modelData.x + slack/2 + root.side * ((root.page ? root.page.rows[modelData.row].offset : 0)-slack/2)
-                y: modelData.row*82 + (root.page && root.page.dots ? 46 : 72) + modelData.top
+                x: modelData.x + indent
+                y: modelData.row*82 + (root.page && root.page.dots ? 46 : 72) + modelData.top + lift
+                transform: Rotation {
+                    origin.x: word.modelData.center - word.modelData.x
+                    origin.y: -word.modelData.top - 30
+                    angle: 0.85*Math.cos(word.phase) - 0.3*Math.cos(root.clock*2.4 - word.u*2.6)
+                }
                 opacity: Math.min(1,progress*1.6)
                 // Only the entering word needs horizontal motion trails.
                 Repeater {
