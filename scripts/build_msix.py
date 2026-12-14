@@ -24,7 +24,6 @@ from xml.sax.saxutils import escape
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TEMPLATE = os.path.join(REPO, "packaging", "windows", "msix", "AppxManifest.xml.in")
-ICON = os.path.join(REPO, "assets", "nutsty-app-icon.png")
 PACKAGE_NAME = "Nutsty_Windows_Store.msix"
 
 # Left out of the package, by name (case-insensitive) at the top of the build folder
@@ -80,13 +79,14 @@ def render_manifest(identity_name, publisher, publisher_display_name, version):
 
 def make_logos(images_dir):
     from PIL import Image
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from make_app_icons import draw_mark
     os.makedirs(images_dir, exist_ok=True)
-    src = Image.open(ICON).convert("RGBA")
     for name, w, h in LOGOS:
         side = min(w, h)
         if w != h:
-            side = int(h * 0.8)  # the wide tile: the mark centred with some air around it
-        mark = src.resize((side, side), Image.LANCZOS)
+            side = int(h * 0.6)  # the wide tile: the mark centred with some air around it
+        mark = draw_mark(side)
         canvas = Image.new("RGBA", (w, h), (0, 0, 0, 0))
         canvas.paste(mark, ((w - side) // 2, (h - side) // 2), mark)
         canvas.save(os.path.join(images_dir, name))

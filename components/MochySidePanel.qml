@@ -465,7 +465,7 @@ Item {
     readonly property color mochyInk: "#F1ECEC"
     readonly property color mochyInkSoft: Qt.rgba(0.945, 0.925, 0.925, 0.62)
     readonly property color mochyInkDim: Qt.rgba(0.945, 0.925, 0.925, 0.40)
-    readonly property string mochyFont: "Inter, Inter Display, SF Pro Display, system-ui, sans-serif"
+    readonly property string mochyFont: "Inter"
 
     // Timing constants (seconds), mirrored from Mochy
     readonly property real kEnterLead: 0.42

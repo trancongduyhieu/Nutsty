@@ -696,7 +696,8 @@ Item {
                     anchors.left: parent.left
                     anchors.verticalCenter: parent.verticalCenter
                     text: root.fmtTime(root.isScrubbingProgress ? root.scrubTime : root.currentTime)
-                    font.family: "Segoe UI, Inter, monospace"
+                    font.family: "Inter"
+                    font.features: { "tnum": 1 } // fixed-width digits so the clock does not jitter
                     font.pixelSize: 11
                     color: Qt.rgba(1, 1, 1, 0.70)
                 }
@@ -735,7 +736,7 @@ Item {
                         anchors.verticalCenter: parent.verticalCenter
                         id: qualityLineText
                         text: QualityLabel.formatQualityLabel(root.audioSpecs, I18n.tr)
-                        font.family: "Segoe UI, Inter, sans-serif"
+                        font.family: "Inter"
                         font.pixelSize: 11
                         color: Qt.rgba(1, 1, 1, 0.45)
                     }
@@ -746,7 +747,8 @@ Item {
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
                     text: "−" + root.fmtTime(Math.max(0, root.totalDuration - (root.isScrubbingProgress ? root.scrubTime : root.currentTime)))
-                    font.family: "Segoe UI, Inter, monospace"
+                    font.family: "Inter"
+                    font.features: { "tnum": 1 } // fixed-width digits so the clock does not jitter
                     font.pixelSize: 11
                     color: Qt.rgba(1, 1, 1, 0.70)
                 }

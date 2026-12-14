@@ -24,6 +24,15 @@ import "components/os_notify.js" as OsNotify
 Scope {
     id: appScope
 
+    // Inter (OFL, assets/fonts) is Theme.fontFamily: registered here so Windows and AppImage
+    // installs without a system Inter still get it. Static weights, since Qt matches them reliably.
+    FontLoader { source: "assets/fonts/Inter-Regular.ttf" }
+    FontLoader { source: "assets/fonts/Inter-Medium.ttf" }
+    FontLoader { source: "assets/fonts/Inter-SemiBold.ttf" }
+    FontLoader { source: "assets/fonts/Inter-Bold.ttf" }
+    FontLoader { source: "assets/fonts/Inter-ExtraBold.ttf" }
+    FontLoader { source: "assets/fonts/Inter-Black.ttf" }
+
     FloatingWindow {
         id: win
         objectName: "mainWindow"

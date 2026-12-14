@@ -444,7 +444,7 @@ PanelWindow {
                 Text {
                     id: titleTxt
                     text: (root.currentTrack && root.currentTrack.title) ? root.currentTrack.title : I18n.pick("track.none", ["Chưa chọn bài hát", "Im ắng quá, chọn bài đi", "Loa đang ngồi chơi xơi nước", "Bài đâu rồi ta?", "Tai đang đói, cho ăn đi", "Chọn một bài cho đời thêm vui", "Sân khấu trống, mời bài lên"], ["No track playing", "Too quiet, pick a song", "The speakers are on a break", "Where's the song?", "Your ears are hungry, feed them", "Pick a song, brighten the day", "Empty stage, bring on a song"])
-                    font.family: "Inter Display, Inter, sans-serif"
+                    font.family: "Inter"
                     font.pixelSize: 14
                     font.weight: Font.DemiBold
                     font.letterSpacing: -0.2
@@ -458,7 +458,7 @@ PanelWindow {
                 Text {
                     id: artistTxt
                     text: (root.currentTrack && root.currentTrack.artist) ? root.currentTrack.artist : ""
-                    font.family: "Inter, sans-serif"
+                    font.family: "Inter"
                     font.pixelSize: 11
                     font.weight: Font.Normal
                     color: Qt.rgba(1, 1, 1, 0.72)
@@ -672,7 +672,7 @@ PanelWindow {
                     width: parent.width
                     horizontalAlignment: Text.AlignHCenter
                     text: I18n.tr("Nhạc vẫn phát", "Music keeps playing")
-                    font.family: "Inter, sans-serif"
+                    font.family: "Inter"
                     font.pixelSize: 10
                     color: Qt.rgba(1, 1, 1, 0.62)
                 }
@@ -694,7 +694,7 @@ PanelWindow {
                     width: parent.width
                     horizontalAlignment: Text.AlignHCenter
                     text: I18n.tr("Quay lại", "Back")
-                    font.family: "Inter, sans-serif"
+                    font.family: "Inter"
                     font.pixelSize: 11
                     font.weight: backH.hovered ? Font.DemiBold : Font.Normal
                     color: backH.hovered ? "#ffffff" : Qt.rgba(1, 1, 1, 0.62)
@@ -734,7 +734,7 @@ PanelWindow {
             Text {
                 anchors.verticalCenter: parent.verticalCenter
                 text: choiceBtn.label
-                font.family: "Inter, sans-serif"
+                font.family: "Inter"
                 font.pixelSize: 12
                 font.weight: Font.DemiBold
                 color: "#ffffff"

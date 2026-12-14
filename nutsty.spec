@@ -1,6 +1,7 @@
 # -*- mode: python ; coding: utf-8 -*-
 import os
 import sys
+import glob
 
 block_cipher = None
 
@@ -25,8 +26,10 @@ added_datas = [
     ('backend', 'backend'),
     ('shell.qml', '.'),
     ('VERSION', '.'),
-    ('bin', 'bin'),
 ] + _asset_datas()
+# bin/ also holds the Linux builds of the Rust helpers (no extension): only the Windows files ship here
+added_datas += [(f, 'bin') for f in glob.glob(os.path.join('bin', '*'))
+                if os.path.isfile(f) and os.path.splitext(f)[1].lower() in ('.exe', '.dll', '.txt')]
 if os.path.exists('CHANGELOG.md'):
     added_datas.append(('CHANGELOG.md', '.'))
 
@@ -182,6 +185,8 @@ _UNUSED_QT = re.compile(
     r'StyleKit|Imagine|FluentWinUI3|Material|Universal|Fusion|qmltooling|Bluetooth|Nfc|SerialPort|HttpServer|'
     r'[\\/]translations[\\/])', re.IGNORECASE)
 a.binaries = [b for b in a.binaries if not _UNUSED_QT.search(b[0])]
+# Pillow's AVIF codec (about 8 MB): Nutsty never opens AVIF, and Pillow treats the module as optional
+a.binaries = [b for b in a.binaries if not re.search(r'^PIL[\\/]_avif', b[0])]
 a.datas = [d for d in a.datas if not _UNUSED_QT.search(d[0])]
 
 pyz = PYZ(a.pure, a.zipped_data, cipher=block_cipher)
