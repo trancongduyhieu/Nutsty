@@ -24,7 +24,7 @@ Item {
     readonly property bool overflows: flickable !== null
         && (horizontal ? flickable.contentWidth > flickable.width + 1 : flickable.contentHeight > flickable.height + 1)
     // Off in Lite mode: any change inside the list re-renders the whole layer and mask
-    readonly property bool liteMode: typeof win !== "undefined" && win && Boolean(win.liteMode)
+    readonly property bool liteMode: Theme.scrollLiteMode
     readonly property bool active: Theme.scrollEdgeFadeEnabled && !liteMode && when && overflows && flickable.visible
     readonly property bool fadeStart: alwaysFade || flickable !== null && (horizontal
         ? (!flickable.atXBeginning && flickable.contentX > flickable.originX - flickable.leftMargin + 1)
@@ -41,7 +41,7 @@ Item {
         function onContentXChanged() { root.wakeGlass(); }
     }
     function wakeGlass() {
-        if (typeof win !== "undefined" && win && typeof win.triggerBackdropUpdate === "function") win.triggerBackdropUpdate();
+        Theme.scrollBackdropRequested();
     }
 
     parent: flickable ? flickable.parent : null

@@ -35,7 +35,7 @@ Item {
 
     readonly property int currentIndex: {
         if (!root.currentTrack || !root.tracks) return -1;
-        for (var i = 0; i < root.tracks.length; ++i)
+        for (let i = 0; i < root.tracks.length; ++i)
             if (root.sameTrack(root.tracks[i], root.currentTrack)) return i;
         return -1;
     }
@@ -268,7 +268,7 @@ Item {
                 if (dragged || pressIndex < 0 || !root.tracks || pressIndex >= root.tracks.length) return;
                 var trk = root.tracks[pressIndex];
                 if (mouse.button === Qt.RightButton || onMenu) {
-                    var pt = mapToItem(null, mouse.x, mouse.y);
+                    const pt = mapToItem(null, mouse.x, mouse.y);
                     root.menuRequested(trk, pt.x, pt.y);
                 } else {
                     root.playRequested(trk, pressIndex);

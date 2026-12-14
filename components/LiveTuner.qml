@@ -35,7 +35,7 @@ Rectangle {
     function summary() {
         if (!target) return "";
         var parts = [];
-        for (var i = 0; i < rows.length; ++i)
+        for (let i = 0; i < rows.length; ++i)
             parts.push(rows[i].prop + " " + fmt(target[rows[i].prop], rows[i].digits === undefined ? 1 : rows[i].digits));
         return parts.join(" · ");
     }
@@ -145,7 +145,7 @@ Rectangle {
                     cursorShape: Qt.PointingHandCursor
                     onClicked: {
                         if (!tuner.target) return;
-                        for (var k in tuner.defaults) tuner.target[k] = tuner.defaults[k];
+                        for (let k in tuner.defaults) tuner.target[k] = tuner.defaults[k];
                     }
                 }
             }

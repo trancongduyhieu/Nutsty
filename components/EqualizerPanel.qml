@@ -1,7 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
-import QtQuick.Controls.Basic
 import "."
 import "equalizer_engine.js" as EqEngine
 
@@ -228,7 +227,7 @@ Item {
             // 4-tab segmented bar (accent-tinted glass, zero dead grey)
             Rectangle {
                 Layout.fillWidth: true
-                height: 30
+                Layout.preferredHeight: 30
                 radius: 8
                 color: "transparent"   // segmented track: hairline, no muddy tint
                 border.width: 1
@@ -427,7 +426,7 @@ Item {
 
                     Rectangle {
                         Layout.fillWidth: true
-                        height: 28
+                        Layout.preferredHeight: 28
                         radius: 6
                         color: "transparent"
                         border.color: presetNameInput.activeFocus ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.45) : Qt.rgba(1, 1, 1, 0.16)
@@ -465,8 +464,8 @@ Item {
 
                     Rectangle {
                         readonly property bool ready: presetNameInput.text.trim() !== "" || presetNameInput.inputMethodComposing
-                        width: 34
-                        height: 28
+                        Layout.preferredWidth: 34
+                        Layout.preferredHeight: 28
                         radius: 6
                         color: ready ? root.accentColor : "transparent"
                         border.width: ready ? 0 : 1
@@ -494,7 +493,7 @@ Item {
                     visible: !root.isNaming
                     readonly property bool canSaveMore: root.safeCustomPresets.length < EqEngine.EQ_MAX_CUSTOM_PRESETS
                     Layout.fillWidth: true
-                    height: 28
+                    Layout.preferredHeight: 28
                     radius: 6
                     color: "transparent"   // secondary: hairline, accent edge on hover
                     border.color: saveBtnH.hovered && canSaveMore ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.45) : Qt.rgba(1, 1, 1, 0.16)
@@ -571,8 +570,8 @@ Item {
                 thumbs: {
                     var w = bandsRow.width / 10, th = bandsRow.trackHeight, out = [];
                     var span = EqEngine.EQ_MAX_DB - EqEngine.EQ_MIN_DB;
-                    for (var i = 0; i < root.safeGains.length; i++) {
-                        var r = (root.safeGains[i] - EqEngine.EQ_MIN_DB) / span;
+                    for (let i = 0; i < root.safeGains.length; i++) {
+                        const r = (root.safeGains[i] - EqEngine.EQ_MIN_DB) / span;
                         // 14 px value label + 8 px spacing above the track, 10 px thumb
                         out.push({ x: (i + 0.5) * w, y: 22 + Math.max(0, Math.min(th - 10, th * (1 - r) - 5)) + 5 });
                     }

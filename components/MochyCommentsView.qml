@@ -128,8 +128,8 @@ Item {
 
     function appendTop(list) {
         var added = 0;
-        for (var i = 0; i < list.length; i++) {
-            var c = list[i];
+        for (let i = 0; i < list.length; i++) {
+            const c = list[i];
             if (!c.id || root.seenIds[c.id]) continue;
             root.seenIds[c.id] = true;
             commentModel.append(rowFor(c, "comment", ""));
@@ -168,7 +168,7 @@ Item {
         request("GET", "/page?token=" + encodeURIComponent(token), null, function(data) {
             if (gen !== root.generation) return;
             var idx = -1;
-            for (var k = 0; k < commentModel.count; k++) {
+            for (let k = 0; k < commentModel.count; k++) {
                 if (commentModel.get(k).cid === cid && commentModel.get(k).kind === "comment") { idx = k; break; }
             }
             if (idx < 0) return;
@@ -177,8 +177,8 @@ Item {
             var at = insertAt < 0 ? endOfThread(idx) : insertAt;
             var list = data.comments || [];
             var start = at;
-            for (var i = 0; i < list.length; i++) {
-                var c = list[i];
+            for (let i = 0; i < list.length; i++) {
+                const c = list[i];
                 if (!c.id || root.seenIds[c.id]) continue;
                 root.seenIds[c.id] = true;
                 commentModel.insert(at++, rowFor(c, "reply", cid));
@@ -194,9 +194,9 @@ Item {
         var row = commentModel.get(index);
         if (row.kind !== "comment" || !row.repliesToken || row.busy) return;
         if (row.expanded) {
-            var end = endOfThread(index);
-            for (var j = end - 1; j > index; j--) {
-                var r = commentModel.get(j);
+            const end = endOfThread(index);
+            for (let j = end - 1; j > index; j--) {
+                const r = commentModel.get(j);
                 if (r.kind === "reply") delete root.seenIds[r.cid];
                 commentModel.remove(j);
             }
@@ -209,7 +209,7 @@ Item {
     function loadMoreReplies(moreIndex) {
         var row = commentModel.get(moreIndex);
         var token = row.token;
-        for (var k = moreIndex - 1; k >= 0; k--) {
+        for (let k = moreIndex - 1; k >= 0; k--) {
             if (commentModel.get(k).kind === "comment") {
                 commentModel.remove(moreIndex);
                 fetchReplies(k, token, moreIndex);
@@ -228,7 +228,7 @@ Item {
         commentModel.setProperty(index, "liked", target);
         request("POST", "/action", { action: action }, function(data) {
             if (data && data.success) return;
-            for (var k = 0; k < commentModel.count; k++) {
+            for (let k = 0; k < commentModel.count; k++) {
                 if (commentModel.get(k).cid === cid) { commentModel.setProperty(k, "liked", !target); break; }
             }
         });
@@ -239,7 +239,7 @@ Item {
         // Replying to a reply goes to its thread's top comment, like on YouTube
         var target = index;
         if (row.kind === "reply") {
-            for (var k = index - 1; k >= 0; k--) {
+            for (let k = index - 1; k >= 0; k--) {
                 if (commentModel.get(k).kind === "comment") { target = k; break; }
             }
         }
@@ -280,7 +280,7 @@ Item {
             var c = data.comment || { id: "local-" + Date.now(), author: I18n.tr("Bạn", "You"), text: text, published: "" };
             if (c.id) root.seenIds[c.id] = true;
             if (isReply) {
-                for (var k = 0; k < commentModel.count; k++) {
+                for (let k = 0; k < commentModel.count; k++) {
                     if (commentModel.get(k).cid === parentCid && commentModel.get(k).kind === "comment") {
                         commentModel.insert(k + 1, rowFor(c, "reply", parentCid));
                         break;

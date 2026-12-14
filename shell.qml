@@ -75,6 +75,11 @@ Scope {
         // Effects read liteMode, never softwareRendering directly
         property string liteModePreference: "auto"
         readonly property bool liteMode: liteModePreference === "on" || (liteModePreference === "auto" && softwareRendering)
+        Binding { target: Theme; property: "scrollLiteMode"; value: win.liteMode }
+        Connections {
+            target: Theme
+            function onScrollBackdropRequested() { win.triggerBackdropUpdate(); }
+        }
         readonly property bool isWindowEffectivelyActive: win.visible && (typeof win.minimized !== "undefined" ? !win.minimized : true) && win.isWindowActive
 
         // Settings > "When you close the window": "widget" shows the 216x216 desktop widget,
