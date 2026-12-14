@@ -10,7 +10,7 @@ Item {
     property real stamp: 0
     property bool playing: false
     readonly property bool running: visible && animate
-    readonly property real seat: height * 0.66
+    readonly property real seat: height * 0.66 + shake * 0.88
     readonly property real unit: height / 206
     implicitWidth: 190 * unit
     implicitHeight: 206
@@ -24,6 +24,26 @@ Item {
     }
     readonly property real drive: pulse.on ? Math.min(1, pulse.depth / 2.4) : 0
 
+    // Restart the damped vibration only on a new attack, never on a timer.
+    property real age: 1
+    property real previousDrive: 0
+    FrameAnimation {
+        running: pulse.on
+        onRunningChanged: {
+            stage.age = 1
+            stage.previousDrive = 0
+        }
+        onTriggered: {
+            if (stage.drive > stage.previousDrive + 0.012 && stage.age > 0.105)
+                stage.age = 0
+            else if (stage.age < 1)
+                stage.age += frameTime
+            stage.previousDrive = stage.drive
+        }
+    }
+    readonly property real cone: drive * Math.cos(55 * age) * Math.exp(-2 * age)
+    readonly property real shake: unit * drive * drive * Math.sin(74 * age + 0.8) * Math.exp(-5 * age)
+
     Image {
         id: box
         width: stage.width
@@ -33,45 +53,14 @@ Item {
         sourceSize.width: Math.round(width * Screen.devicePixelRatio)
         mipmap: true
 
-        // Cone centers in the 380 x 190 speaker reference. Keep the cabinet fixed.
-        Repeater {
-            model: [89, 215]
-            delegate: Item {
-                required property int modelData
-                width: box.width * 80 / 380
-                height: width
-                x: box.width * modelData / 380 - width / 2
-                y: box.height * 103 / 190 - height / 2
-                opacity: stage.drive
-                visible: opacity > 0.001
-
-                Rectangle {
-                    anchors.fill: parent
-                    radius: width / 2
-                    color: "transparent"
-                    border.width: Math.max(1, width * 0.066)
-                    border.color: Qt.rgba(0.06, 0.06, 0.08, 0.54)
-                }
-                Rectangle {
-                    anchors.centerIn: parent
-                    width: parent.width * 0.84
-                    height: width
-                    radius: width / 2
-                    scale: 1 + 0.11 * stage.drive
-                    color: Qt.rgba(0.08, 0.08, 0.1, 0.28)
-                    border.width: 1
-                    border.color: Qt.rgba(1, 1, 1, 0.13)
-
-                    Rectangle {
-                        anchors.centerIn: parent
-                        width: parent.width * 0.30
-                        height: width
-                        radius: width / 2
-                        color: Qt.rgba(1, 1, 1, 0.14)
-                    }
-                }
-            }
+        layer.enabled: pulse.on && GraphicsInfo.api !== GraphicsInfo.Software
+        layer.effect: ShaderEffect {
+            property variant source
+            readonly property real excursion: stage.cone
+            fragmentShader: Qt.resolvedUrl("../assets/shaders/speaker_cone.frag.qsb")
         }
+        x: stage.shake * 0.36
+        rotation: stage.shake * 0.28
     }
 
     Image {
