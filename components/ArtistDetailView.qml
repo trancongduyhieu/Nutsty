@@ -145,9 +145,7 @@ Item {
                                 id: badgeText
                                 anchors.centerIn: parent
                                 text: I18n.tr("Nghệ sĩ", "Artist")
-                                font.family: Theme.fontFamily
-                                font.pixelSize: 10
-                                font.bold: true
+                                font: AppFonts.textFont("global", 10, Font.Bold)
                                 color: root.accentColor
                             }
                         }
@@ -156,9 +154,7 @@ Item {
                         Text {
                             Layout.fillWidth: true
                             text: (root.artistData && root.artistData.metadata && root.artistData.metadata.name) ? root.artistData.metadata.name : (root.isLoading ? I18n.pick("artist.loading", ["Đang tải nghệ sĩ...", "Đang mời nghệ sĩ ra sân khấu...", "Nghệ sĩ đang chỉnh mic...", "Đang trải thảm đỏ...", "Đợi xíu, nghệ sĩ đang trang điểm...", "Đang gọi nghệ sĩ dậy...", "Sắp lên sóng rồi, giữ máy nha..."], ["Loading artist...", "Calling the artist to the stage...", "The artist is checking the mic...", "Rolling out the red carpet...", "One sec, the artist is in makeup...", "Waking the artist up...", "Going live soon, hold on..."]) : I18n.tr("Nghệ sĩ", "Artist"))
-                            font.family: Theme.fontFamily
-                            font.pixelSize: 32
-                            font.bold: true
+                            font: AppFonts.textFont("heading", 32, Font.Bold)
                             color: "#ffffff"
                             elide: Text.ElideRight
                         }
@@ -177,8 +173,7 @@ Item {
                                 }
                                 return s || I18n.tr("Nghệ sĩ âm nhạc", "Musical Artist");
                             }
-                            font.family: Theme.fontFamily
-                            font.pixelSize: 13
+                            font: AppFonts.textFont("global", 13)
                             color: Theme.textMuted
                             elide: Text.ElideRight
                         }
@@ -210,9 +205,7 @@ Item {
 
                                     Text {
                                         text: I18n.tr("Đài phát", "Radio")
-                                        font.family: Theme.fontFamily
-                                        font.pixelSize: 13
-                                        font.bold: true
+                                        font: AppFonts.textFont("global", 13, Font.Bold)
                                         color: "#0c0d10"
                                     }
                                 }
@@ -271,9 +264,7 @@ Item {
 
                                     Text {
                                         text: root.isFollowed ? I18n.tr("Đã theo dõi", "Following") : I18n.tr("Theo dõi", "Follow")
-                                        font.family: Theme.fontFamily
-                                        font.pixelSize: 13
-                                        font.bold: true
+                                        font: AppFonts.textFont("global", 13, Font.Bold)
                                         color: root.isFollowed ? "#000000" : "#ffffff"
                                     }
                                 }
@@ -330,9 +321,7 @@ Item {
 
                 Text {
                     text: I18n.tr("Phổ biến", "Popular")
-                    font.family: Theme.fontFamily
-                    font.pixelSize: 22
-                    font.bold: true
+                    font: AppFonts.textFont("subheading", 22, Font.Bold)
                     color: "#ffffff"
                 }
 
@@ -375,9 +364,7 @@ Item {
                                     Text {
                                         anchors.centerIn: parent
                                         text: String(index + 1)
-                                        font.family: Theme.fontFamily
-                                        font.pixelSize: 14
-                                        font.bold: true
+                                        font: AppFonts.textFont("global", 14, Font.Bold)
                                         color: trackRowItem.isCurrentPlaying ? root.accentColor : Theme.textMuted
                                         visible: !rowMouseArea.containsMouse && !trackRowItem.isCurrentPlaying
                                     }
@@ -426,9 +413,7 @@ Item {
                                     Text {
                                         Layout.fillWidth: true
                                         text: modelData.title || modelData.name || ""
-                                        font.family: Theme.fontFamily
-                                        font.pixelSize: 14
-                                        font.bold: true
+                                        font: AppFonts.textFont("global", 14, Font.Bold)
                                         color: trackRowItem.isCurrentPlaying ? root.accentColor : (rowMouseArea.containsMouse ? "#ffffff" : "#e0e0e4")
                                         elide: Text.ElideRight
                                     }
@@ -436,8 +421,7 @@ Item {
                                     Text {
                                         Layout.fillWidth: true
                                         text: modelData.album || modelData.artist || I18n.tr("Đĩa đơn", "Single")
-                                        font.family: Theme.fontFamily
-                                        font.pixelSize: 12
+                                        font: AppFonts.textFont("global", 12)
                                         color: Theme.textMuted
                                         elide: Text.ElideRight
                                     }
@@ -446,8 +430,7 @@ Item {
                                 // Duration
                                 Text {
                                     text: modelData.duration || ""
-                                    font.family: Theme.fontFamily
-                                    font.pixelSize: 13
+                                    font: AppFonts.textFont("global", 13)
                                     color: Theme.textMuted
                                     visible: text !== "" && text !== "--:--"
                                 }
@@ -556,9 +539,7 @@ Item {
                                     Text {
                                         Layout.fillWidth: true
                                         text: modelData.title || ""
-                                        font.family: Theme.fontFamily
-                                        font.pixelSize: 13
-                                        font.bold: true
+                                        font: AppFonts.textFont("global", 13, Font.Bold)
                                         color: "#ffffff"
                                         elide: Text.ElideRight
                                     }
@@ -566,8 +547,7 @@ Item {
                                     Text {
                                         Layout.fillWidth: true
                                         text: (modelData.year ? (modelData.year + " • ") : "") + (modelData.type || "Album")
-                                        font.family: Theme.fontFamily
-                                        font.pixelSize: 12
+                                        font: AppFonts.textFont("global", 12)
                                         color: Theme.textMuted
                                         elide: Text.ElideRight
                                     }
@@ -676,9 +656,7 @@ Item {
                                     Text {
                                         Layout.fillWidth: true
                                         text: modelData.title || ""
-                                        font.family: Theme.fontFamily
-                                        font.pixelSize: 13
-                                        font.bold: true
+                                        font: AppFonts.textFont("global", 13, Font.Bold)
                                         color: "#ffffff"
                                         elide: Text.ElideRight
                                     }
@@ -686,8 +664,7 @@ Item {
                                     Text {
                                         Layout.fillWidth: true
                                         text: (modelData.year ? (modelData.year + " • ") : "") + I18n.tr("Đĩa đơn", "Single")
-                                        font.family: Theme.fontFamily
-                                        font.pixelSize: 12
+                                        font: AppFonts.textFont("global", 12)
                                         color: Theme.textMuted
                                         elide: Text.ElideRight
                                     }
@@ -794,9 +771,7 @@ Item {
                                     Text {
                                         Layout.fillWidth: true
                                         text: modelData.title || ""
-                                        font.family: Theme.fontFamily
-                                        font.pixelSize: 13
-                                        font.bold: true
+                                        font: AppFonts.textFont("global", 13, Font.Bold)
                                         color: "#ffffff"
                                         elide: Text.ElideRight
                                     }
@@ -804,8 +779,7 @@ Item {
                                     Text {
                                         Layout.fillWidth: true
                                         text: modelData.views || I18n.tr("Video âm nhạc", "Music Video")
-                                        font.family: Theme.fontFamily
-                                        font.pixelSize: 11
+                                        font: AppFonts.textFont("global", 11)
                                         color: Theme.textMuted
                                         elide: Text.ElideRight
                                         visible: text !== ""
@@ -911,9 +885,7 @@ Item {
                                     Text {
                                         Layout.fillWidth: true
                                         text: modelData.name || modelData.title || ""
-                                        font.family: Theme.fontFamily
-                                        font.pixelSize: 13
-                                        font.bold: true
+                                        font: AppFonts.textFont("global", 13, Font.Bold)
                                         color: relCardMouse.containsMouse ? root.accentColor : "#ffffff"
                                         horizontalAlignment: Text.AlignHCenter
                                         elide: Text.ElideRight
@@ -922,8 +894,7 @@ Item {
                                     Text {
                                         Layout.fillWidth: true
                                         text: modelData.subscribers ? (modelData.subscribers + I18n.tr(" người đăng ký", " subs")) : I18n.tr("Nghệ sĩ", "Artist")
-                                        font.family: Theme.fontFamily
-                                        font.pixelSize: 11
+                                        font: AppFonts.textFont("global", 11)
                                         color: Theme.textMuted
                                         horizontalAlignment: Text.AlignHCenter
                                         elide: Text.ElideRight
@@ -960,9 +931,7 @@ Item {
 
                 Text {
                     text: I18n.tr("Giới thiệu", "About")
-                    font.family: Theme.fontFamily
-                    font.pixelSize: 22
-                    font.bold: true
+                    font: AppFonts.textFont("subheading", 22, Font.Bold)
                     color: "#ffffff"
                 }
 
@@ -985,8 +954,7 @@ Item {
                         Text {
                             Layout.fillWidth: true
                             text: (root.artistData && root.artistData.metadata) ? root.artistData.metadata.description : ""
-                            font.family: Theme.fontFamily
-                            font.pixelSize: 13
+                            font: AppFonts.textFont("global", 13)
                             lineHeight: 1.4
                             color: "#c8c8cc"
                             wrapMode: Text.Wrap
@@ -996,9 +964,7 @@ Item {
 
                         Text {
                             text: parent.parent.isExpanded ? I18n.tr("Thu gọn", "Show less") : I18n.tr("Xem thêm", "Show more")
-                            font.family: Theme.fontFamily
-                            font.pixelSize: 12
-                            font.bold: true
+                            font: AppFonts.textFont("global", 12, Font.Bold)
                             color: root.accentColor
                             visible: ((root.artistData && root.artistData.metadata && root.artistData.metadata.description) ? root.artistData.metadata.description.length : 0) > 220
 

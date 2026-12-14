@@ -38,7 +38,7 @@ def main():
         print("Qt 6 qmllint not found in PySide6 or PATH.", file=sys.stderr)
         return 1
     files = sorted(p.relative_to(ROOT) for p in (ROOT / "components").glob("*.qml"))
-    return subprocess.run([exe, "-I", ".", "-I", "compat", *files, "shell.qml"], cwd=ROOT).returncode
+    return subprocess.run([exe, "-I", ".", "-I", "compat", "-i", "components/qmldir", *files, "shell.qml"], cwd=ROOT).returncode
 
 
 if __name__ == "__main__":

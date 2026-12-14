@@ -130,9 +130,7 @@ Item {
                 Layout.fillWidth: true
                 text: item.label
                 elide: Text.ElideRight
-                font.family: Theme.fontFamily
-                font.pixelSize: 14
-                font.weight: item.active ? Font.DemiBold : Font.Medium
+                font: AppFonts.textFont("global", 14, item.active ? Font.DemiBold : Font.Medium)
                 color: item.active || itemHover.hovered ? Theme.textPrimary : (item.dimmed ? Qt.rgba(1, 1, 1, 0.55) : Qt.rgba(1, 1, 1, 0.78))
             }
             Text {
@@ -268,9 +266,7 @@ Item {
                             Text {
                                 x: 22; anchors.verticalCenter: parent.verticalCenter
                                 text: I18n.tr(dateEntry.modelData.label.vi, dateEntry.modelData.label.en)
-                                font.family: Theme.fontFamily
-                                font.pixelSize: 13
-                                font.weight: dateEntry.active ? Font.DemiBold : Font.Normal
+                                font: AppFonts.textFont("global", 13, dateEntry.active ? Font.DemiBold : Font.Normal)
                                 color: dateEntry.active ? rail.accentColor : (dateHover.hovered ? Theme.textPrimary : Qt.rgba(1, 1, 1, 0.55))
                             }
                             HoverHandler { id: dateHover; cursorShape: Qt.PointingHandCursor }
@@ -299,9 +295,7 @@ Item {
                         Text {
                             anchors.centerIn: parent
                             text: letterCell.modelData.label.vi
-                            font.family: Theme.fontFamily
-                            font.pixelSize: 12
-                            font.weight: Font.DemiBold
+                            font: AppFonts.textFont("global", 12, Font.DemiBold)
                             color: letterCell.active ? rail.ink : Qt.rgba(1, 1, 1, 0.6)
                         }
                         HoverHandler { id: letterHover; cursorShape: Qt.PointingHandCursor }

@@ -31,7 +31,7 @@ QtObject {
     readonly property color accentPillText: "#000000"
 
     // Typography Family
-    readonly property string fontFamily: "Inter"
+    readonly property string fontFamily: AppFonts.familyFor("global")
 
     // Spacing and Radii (Concentric: R_inner = R_outer - Padding)
     readonly property int radiusApp: 24

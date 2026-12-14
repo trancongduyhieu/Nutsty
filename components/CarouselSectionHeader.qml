@@ -16,9 +16,7 @@ RowLayout {
     Text {
         Layout.fillWidth: true
         text: root.title
-        font.family: Theme.fontFamily
-        font.pixelSize: root.titlePixelSize
-        font.bold: true
+        font: AppFonts.textFont("subheading", root.titlePixelSize, Font.Bold)
         color: root.titleColor
     }
 

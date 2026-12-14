@@ -1376,9 +1376,7 @@ Rectangle {
 
                                 Text {
                                     text: I18n.tr("Kết quả hàng đầu", "Top Result")
-                                    font.family: Theme.fontFamily
-                                    font.pixelSize: 18
-                                    font.weight: Font.Bold
+                                    font: AppFonts.textFont("subheading", 18, Font.Bold)
                                     color: Theme.textPrimary
                                 }
 
@@ -1484,9 +1482,7 @@ Rectangle {
                                                     id: topResultTitleText
                                                     Layout.fillWidth: true
                                                     text: topResultUnifiedCard.topItem ? (topResultUnifiedCard.topItem.name || topResultUnifiedCard.topItem.title || "") : ""
-                                                    font.family: Theme.fontFamily
-                                                    font.pixelSize: 20
-                                                    font.weight: Font.Bold
+                                                    font: AppFonts.textFont("subheading", 20, Font.Bold)
                                                     color: topResultTitleM.containsMouse ? searchRoot.accentColor : Theme.textPrimary
                                                     elide: Text.ElideRight
                                                     Behavior on color { ColorAnimation { duration: 100 } }
@@ -1791,9 +1787,7 @@ Rectangle {
 
                                 Text {
                                     text: I18n.tr("Tuyển tập & Đĩa đơn", "Albums & Singles")
-                                    font.family: Theme.fontFamily
-                                    font.pixelSize: 17
-                                    font.weight: Font.Bold
+                                    font: AppFonts.textFont("subheading", 17, Font.Bold)
                                     color: Theme.textPrimary
                                 }
 
@@ -1901,9 +1895,7 @@ Rectangle {
 
                                 Text {
                                     text: I18n.tr("Danh sách phát cộng đồng", "Community Playlists")
-                                    font.family: Theme.fontFamily
-                                    font.pixelSize: 17
-                                    font.weight: Font.Bold
+                                    font: AppFonts.textFont("subheading", 17, Font.Bold)
                                     color: Theme.textPrimary
                                 }
 
@@ -2003,9 +1995,7 @@ Rectangle {
 
                                 Text {
                                     text: I18n.tr("Danh sách phát nổi bật", "Featured Playlists")
-                                    font.family: Theme.fontFamily
-                                    font.pixelSize: 17
-                                    font.weight: Font.Bold
+                                    font: AppFonts.textFont("subheading", 17, Font.Bold)
                                     color: Theme.textPrimary
                                 }
 
@@ -2103,9 +2093,7 @@ Rectangle {
 
                                 Text {
                                     text: I18n.tr("Nghệ sĩ liên quan", "Related Artists")
-                                    font.family: Theme.fontFamily
-                                    font.pixelSize: 17
-                                    font.weight: Font.Bold
+                                    font: AppFonts.textFont("subheading", 17, Font.Bold)
                                     color: Theme.textPrimary
                                 }
 
@@ -2225,9 +2213,7 @@ Rectangle {
 
                             Text {
                                 text: searchRoot.isTabLoaded("songs") ? (I18n.tr("Toàn bộ bài hát", "All Songs") + " (" + searchRoot.getTabItems("songs").length + ")") : I18n.tr("Toàn bộ bài hát", "All Songs")
-                                font.family: Theme.fontFamily
-                                font.pixelSize: 18
-                                font.weight: Font.Bold
+                                font: AppFonts.textFont("subheading", 18, Font.Bold)
                                 color: Theme.textPrimary
                             }
 
@@ -2417,9 +2403,7 @@ Rectangle {
 
                             Text {
                                 text: searchRoot.isTabLoaded("albums") ? (I18n.tr("Tuyển tập & Đĩa đơn", "Albums & Singles") + " (" + searchRoot.getTabItems("albums").length + ")") : I18n.tr("Tuyển tập & Đĩa đơn", "Albums & Singles")
-                                font.family: Theme.fontFamily
-                                font.pixelSize: 18
-                                font.weight: Font.Bold
+                                font: AppFonts.textFont("subheading", 18, Font.Bold)
                                 color: Theme.textPrimary
                             }
 
@@ -2548,9 +2532,7 @@ Rectangle {
 
                             Text {
                                 text: searchRoot.isTabLoaded("community_playlists") ? (I18n.tr("Danh sách phát cộng đồng", "Community Playlists") + " (" + searchRoot.getTabItems("community_playlists").length + ")") : I18n.tr("Danh sách phát cộng đồng", "Community Playlists")
-                                font.family: Theme.fontFamily
-                                font.pixelSize: 18
-                                font.weight: Font.Bold
+                                font: AppFonts.textFont("subheading", 18, Font.Bold)
                                 color: Theme.textPrimary
                             }
 
@@ -2677,9 +2659,7 @@ Rectangle {
 
                             Text {
                                 text: searchRoot.isTabLoaded("featured_playlists") ? (I18n.tr("Danh sách phát nổi bật", "Featured Playlists") + " (" + searchRoot.getTabItems("featured_playlists").length + ")") : I18n.tr("Danh sách phát nổi bật", "Featured Playlists")
-                                font.family: Theme.fontFamily
-                                font.pixelSize: 18
-                                font.weight: Font.Bold
+                                font: AppFonts.textFont("subheading", 18, Font.Bold)
                                 color: Theme.textPrimary
                             }
 
@@ -2806,9 +2786,7 @@ Rectangle {
 
                             Text {
                                 text: searchRoot.isTabLoaded("artists") ? (I18n.tr("Nghệ sĩ liên quan", "Related Artists") + " (" + searchRoot.getTabItems("artists").length + ")") : I18n.tr("Nghệ sĩ liên quan", "Related Artists")
-                                font.family: Theme.fontFamily
-                                font.pixelSize: 18
-                                font.weight: Font.Bold
+                                font: AppFonts.textFont("subheading", 18, Font.Bold)
                                 color: Theme.textPrimary
                             }
 

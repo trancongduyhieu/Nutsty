@@ -35,6 +35,15 @@ Rectangle {
     // "auto" | "on" | "off"; liteModeAutoActive says whether Auto currently resolves to on (no GPU)
     property string liteMode: "auto"
     property string closeBehavior: "widget"
+    property string fontHistoryUrl: ""
+    signal importFontRequested(string roleKey, string url)
+    FontCustomizer {
+        id: fontSheet
+        accentColor: root.accentColor
+        historyUrl: root.fontHistoryUrl
+        onImportRequested: (role, url) => root.importFontRequested(role, url)
+    }
+
     property string appIconChoice: "default"
     property string appIconCustomSource: ""
     property bool appIconBusy: false
@@ -168,6 +177,7 @@ Rectangle {
     onVisibleChanged: {
         if (visible) root.refreshCacheUsageRequested();
         if (!visible) {
+            fontSheet.close();
             closeAllDropdowns();
             if (root.isProcessing) {
                 root.isProcessing = false;
@@ -834,9 +844,7 @@ Rectangle {
 
                 Text {
                     text: I18n.tr("Cài đặt", "Settings")
-                    font.family: Theme.fontFamily
-                    font.pixelSize: 20
-                    font.bold: true
+                    font: AppFonts.textFont("heading", 20, Font.Bold)
                     color: Theme.textPrimary
                 }
 
@@ -3549,6 +3557,51 @@ Rectangle {
                         busy: root.appIconBusy
                         failed: root.appIconFailed
                         onSelected: choice => root.appIconRequested(choice)
+                    }
+                }
+
+                Button {
+                    id: fontButton
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 76
+                    Accessible.name: I18n.tr("Tùy chỉnh phông chữ", "Customize fonts")
+                    onClicked: fontSheet.open()
+                    background: Rectangle {
+                        radius: 16
+                        color: "transparent"
+                        border.color: fontButton.visualFocus || fontButton.hovered ? root.accentColor : Qt.rgba(1,1,1,0.16)
+                    }
+                    contentItem: RowLayout {
+                        spacing: 14
+                        Text {
+                            Layout.leftMargin: 10
+                            text: I18n.tr("Aa", "Aa")
+                            font: AppFonts.textFont("heading", 36)
+                            color: Theme.textPrimary
+                        }
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 3
+                            Text {
+                                text: I18n.tr("Tùy chỉnh phông chữ", "Customize fonts")
+                                font: AppFonts.textFont("subheading", 15, Font.DemiBold)
+                                color: Theme.textPrimary
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                text: Theme.fontFamily
+                                font: AppFonts.textFont("global", 13)
+                                elide: Text.ElideRight
+                                color: Theme.textSecondary
+                            }
+                        }
+                        AppIcon {
+                            Layout.rightMargin: 12
+                            source: "../assets/icons/material/ms-expand_more.svg"
+                            rotation: -90
+                            iconSize: 20
+                            color: Theme.textPrimary
+                        }
                     }
                 }
 

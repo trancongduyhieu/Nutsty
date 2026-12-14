@@ -1,6 +1,7 @@
 import QtQuick.Controls.Basic
 import QtQuick
 import QtQuick.Layouts
+import "."
 
 Rectangle {
     id: root
@@ -30,34 +31,28 @@ Rectangle {
             Text {
                 text: "#"
                 color: Theme.subtext
-                font.pixelSize: 11
+                font: AppFonts.textFont("global", 11)
                 Layout.preferredWidth: 28
             }
 
             Text {
                 text: I18n.tr("TIÊU ĐỀ", "TITLE")
                 color: Theme.subtext
-                font.pixelSize: 11
-                font.bold: true
-                font.letterSpacing: 0.5
+                font: AppFonts.textFont("global", 11, Font.Bold, 0.5)
                 Layout.fillWidth: true
             }
 
             Text {
                 text: I18n.tr("NGUỒN", "SOURCE")
                 color: Theme.subtext
-                font.pixelSize: 11
-                font.bold: true
-                font.letterSpacing: 0.5
+                font: AppFonts.textFont("global", 11, Font.Bold, 0.5)
                 Layout.preferredWidth: 90
             }
 
             Text {
                 text: I18n.tr("T.GIAN", "TIME")
                 color: Theme.subtext
-                font.pixelSize: 11
-                font.bold: true
-                font.letterSpacing: 0.5
+                font: AppFonts.textFont("global", 11, Font.Bold, 0.5)
                 Layout.preferredWidth: 44
                 horizontalAlignment: Text.AlignRight
             }
@@ -121,8 +116,7 @@ Rectangle {
                             visible: !row.isCurrent
                             text: String(index + 1)
                             color: row.isOnCursor ? Theme.selText : (row.isCurrent ? Theme.accent : Theme.subtext)
-                            font.pixelSize: 12
-                            font.bold: row.isCurrent
+                            font: AppFonts.textFont("global", 12, row.isCurrent ? Font.Bold : Font.Normal)
                         }
                     }
 
@@ -135,8 +129,7 @@ Rectangle {
                             Layout.fillWidth: true
                             text: modelData.name
                             color: row.isOnCursor ? Theme.selText : (row.isCurrent ? Theme.accent : Theme.text)
-                            font.pixelSize: 13
-                            font.bold: row.isCurrent
+                            font: AppFonts.textFont("global", 13, row.isCurrent ? Font.Bold : Font.Normal)
                             elide: Text.ElideRight
                         }
 
@@ -144,7 +137,7 @@ Rectangle {
                             Layout.fillWidth: true
                             text: modelData.artist
                             color: row.isOnCursor ? Theme.selText : Theme.subtext
-                            font.pixelSize: 11
+                            font: AppFonts.textFont("global", 11)
                             elide: Text.ElideRight
                         }
                     }
@@ -162,8 +155,7 @@ Rectangle {
                             anchors.centerIn: parent
                             text: modelData.source
                             color: modelData.source === "Nutsty Music" ? "#d8b4fe" : "#7dd3fc"
-                            font.pixelSize: 9
-                            font.bold: true
+                            font: AppFonts.textFont("global", 9, Font.Bold)
                         }
                     }
 
@@ -195,7 +187,7 @@ Rectangle {
                 visible: root.tracks.length === 0
                 text: I18n.tr("Không có bài hát nào trong mục này.", "There are no tracks in this section.")
                 color: Theme.subtext
-                font.pixelSize: 13
+                font: AppFonts.textFont("global", 13)
             }
         }
     }

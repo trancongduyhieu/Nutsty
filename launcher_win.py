@@ -173,6 +173,7 @@ sys.path.insert(0, os.path.join(APP_ROOT, "backend"))
 
 import platform_compat as pc
 import app_icons
+import font_store
 pc.configure_windows_ssl()
 
 # The backend now runs inside this console-less GUI process, so every console program it
@@ -670,6 +671,13 @@ class NutstyBridge(QObject):
             WALLPAPER_WATCH.set()
         else:
             WALLPAPER_WATCH.clear()
+
+    @Slot(str, result=str)
+    def storeFont(self, url: str) -> str:
+        try:
+            return font_store.store_font(Path(QUrl(url).toLocalFile()), pc.get_config_path())
+        except (ValueError, OSError):
+            return ""
 
     @Slot(result=str)
     def appIconChoice(self) -> str:

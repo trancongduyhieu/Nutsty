@@ -660,9 +660,7 @@ Item {
                     Text {
                         Layout.fillWidth: true
                         text: root.currentTrack ? (root.currentTrack.title || root.currentTrack.name || I18n.tr("Bài hát Nutsty", "Nutsty Track")) : I18n.tr("Nutsty trên máy tính", "Nutsty Desktop")
-                        font.family: Theme.fontFamily
-                        font.pixelSize: 12
-                        font.bold: true
+                        font: AppFonts.textFont("global", 12, Font.Bold)
                         color: "#ffffff"
                         elide: Text.ElideRight
                     }
@@ -675,8 +673,7 @@ Item {
                             var clean = raw.split(/\s*•\s*/)[0].replace(/\s*\d+([.,]\d+)?[KMBkmb]?\s*(views|plays|lượt xem|lượt nghe).*/i, "").trim();
                             return clean || raw || "Nutsty Desktop";
                         }
-                        font.family: Theme.fontFamily
-                        font.pixelSize: 11
+                        font: AppFonts.textFont("global", 11)
                         color: Qt.rgba(1, 1, 1, 0.70)
                         elide: Text.ElideRight
                     }
@@ -1033,9 +1030,7 @@ Item {
                                         anchors.verticalCenter: parent.verticalCenter
                                         text: coListenPill.listenerCount
                                         color: root.accentColor
-                                        font.family: Theme.fontFamily
-                                        font.pixelSize: 12
-                                        font.weight: Font.Bold
+                                        font: AppFonts.textFont("global", 12, Font.Bold)
                                     }
                                 }
                                 ToolTip.visible: listenersPillH.hovered
@@ -1168,8 +1163,7 @@ Item {
             TextInput {
                 id: chatTextInput
                 Layout.fillWidth: true
-                font.family: Theme.fontFamily
-                font.pixelSize: 11
+                font: AppFonts.textFont("global", 11)
                 color: "#ffffff"
                 clip: true
                 selectByMouse: true

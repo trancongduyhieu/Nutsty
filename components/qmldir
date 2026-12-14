@@ -88,6 +88,11 @@ PreviewPane 1.0 PreviewPane.qml
 RoundedImage 1.0 RoundedImage.qml
 SettingsModal 1.0 SettingsModal.qml
 AppIconPicker 1.0 AppIconPicker.qml
+singleton AppFonts 1.0 AppFonts.qml
+FontRoleCard 1.0 FontRoleCard.qml
+FontCustomizer 1.0 FontCustomizer.qml
+FontPreview 1.0 FontPreview.qml
+FontPicker 1.0 FontPicker.qml
 ShinyCardContainer 1.0 ShinyCardContainer.qml
 ShuffleButton 1.0 ShuffleButton.qml
 Sidebar 1.0 Sidebar.qml

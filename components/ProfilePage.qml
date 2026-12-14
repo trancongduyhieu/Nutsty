@@ -81,10 +81,7 @@ Item {
                 Layout.fillWidth: true
                 text: coverRow.title
                 color: Theme.textPrimary
-                font.family: Theme.fontFamily
-                font.pixelSize: 17
-                font.weight: Font.Bold
-                font.letterSpacing: -0.3
+                font: AppFonts.textFont("subheading", 17, Font.Bold, -0.3)
             }
             NavArrowButton {
                 visible: list.contentWidth > list.width + 4
@@ -112,9 +109,7 @@ Item {
             text: coverRow.emptyText
             wrapMode: Text.WordWrap
             color: root.softText
-            font.family: Theme.fontFamily
-            font.pixelSize: 13
-            font.weight: Font.Medium
+            font: AppFonts.textFont("global", 13, Font.Medium)
         }
 
         ListView {
@@ -176,9 +171,7 @@ Item {
             text: coverCard.title
             elide: Text.ElideRight
             color: Theme.textPrimary
-            font.family: Theme.fontFamily
-            font.pixelSize: 13
-            font.weight: Font.DemiBold
+            font: AppFonts.textFont("global", 13, Font.DemiBold)
         }
         Text {
             anchors.top: cover.bottom
@@ -188,9 +181,7 @@ Item {
             text: coverCard.subtitle
             elide: Text.ElideRight
             color: root.softText
-            font.family: Theme.fontFamily
-            font.pixelSize: 11
-            font.weight: Font.Medium
+            font: AppFonts.textFont("global", 11, Font.Medium)
         }
     }
 
@@ -290,10 +281,7 @@ Item {
                                     Layout.alignment: Qt.AlignBaseline
                                     text: I18n.tr("Tổng lượt nghe", "Total listens")
                                     color: Theme.textPrimary
-                                    font.family: Theme.fontFamily
-                                    font.pixelSize: 17
-                                    font.weight: Font.Bold
-                                    font.letterSpacing: -0.7
+                                    font: AppFonts.textFont("subheading", 17, Font.Bold, -0.7)
                                 }
                                 Text {
                                     Layout.alignment: Qt.AlignBaseline

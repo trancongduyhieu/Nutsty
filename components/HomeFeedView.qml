@@ -294,9 +294,7 @@ Rectangle {
                 // 1. Greeting Text
                 Text {
                     text: root.getGreeting()
-                    font.family: Theme.fontFamily
-                    font.pixelSize: 28
-                    font.bold: true
+                    font: AppFonts.textFont("heading", 28, Font.Bold)
                     color: Theme.textPrimary
                 }
 
@@ -426,9 +424,7 @@ Rectangle {
                         spacing: 2
                         Text {
                             text: root.formatSectionSubtitle(secDelegate.sectionData ? secDelegate.sectionData.subtitle : "")
-                            font.family: Theme.fontFamily
-                            font.pixelSize: 11
-                            font.bold: true
+                            font: AppFonts.textFont("global", 11, Font.Bold)
                             color: Theme.textSecondary
                             visible: text.length > 0
                         }
@@ -436,9 +432,7 @@ Rectangle {
                         Text {
                             Layout.fillWidth: true
                             text: root.formatSectionTitle(secDelegate.sectionData ? secDelegate.sectionData.title : "")
-                            font.family: Theme.fontFamily
-                            font.pixelSize: 22
-                            font.bold: true
+                            font: AppFonts.textFont("subheading", 22, Font.Bold)
                             color: Theme.textPrimary
                         }
                     }
@@ -664,9 +658,7 @@ Rectangle {
                                 Text {
                                     Layout.fillWidth: true
                                     text: modelData.title || modelData.name || ""
-                                    font.family: Theme.fontFamily
-                                    font.pixelSize: 13
-                                    font.bold: true
+                                    font: AppFonts.textFont("global", 13, Font.Bold)
                                     color: (root.currentTrack && root.currentTrack.path === modelData.path) ? root.accentColor : Theme.textPrimary
                                     elide: Text.ElideRight
                                     maximumLineCount: 2
@@ -677,8 +669,7 @@ Rectangle {
                                 Text {
                                     Layout.fillWidth: true
                                     text: modelData.subtitle || ((modelData.artist || "") + (modelData.views ? " • " + modelData.views : "")) || "YouTube Music"
-                                    font.family: Theme.fontFamily
-                                    font.pixelSize: 12
+                                    font: AppFonts.textFont("global", 12)
                                     color: Theme.textSecondary
                                     elide: Text.ElideRight
                                     maximumLineCount: 1
@@ -896,9 +887,7 @@ Rectangle {
                                             Text {
                                                 Layout.fillWidth: true
                                                 text: modelData.title || modelData.name || ""
-                                                font.family: Theme.fontFamily
-                                                font.pixelSize: 13
-                                                font.bold: true
+                                                font: AppFonts.textFont("global", 13, Font.Bold)
                                                 color: (root.currentTrack && root.currentTrack.path === modelData.path) ? root.accentColor : Theme.textPrimary
                                                 elide: Text.ElideRight
                                                 maximumLineCount: 1
@@ -907,8 +896,7 @@ Rectangle {
                                             Text {
                                                 Layout.fillWidth: true
                                                 text: (modelData.subtitle || modelData.artist || I18n.tr("Phát trực tuyến", "Cloud Stream")).split("\n")[0]
-                                                font.family: Theme.fontFamily
-                                                font.pixelSize: 12
+                                                font: AppFonts.textFont("global", 12)
                                                 color: Theme.textSecondary
                                                 elide: Text.ElideRight
                                                 maximumLineCount: 1
@@ -1098,9 +1086,7 @@ Rectangle {
                                     Text {
                                         anchors.centerIn: parent
                                         text: modelData.creatorInitial || ""
-                                        font.family: Theme.fontFamily
-                                        font.pixelSize: 12
-                                        font.bold: true
+                                        font: AppFonts.textFont("global", 12, Font.Bold)
                                         color: "#ffffff"
                                     }
                                 }
@@ -1181,9 +1167,7 @@ Rectangle {
                                 Text {
                                     Layout.fillWidth: true
                                     text: modelData.title || modelData.name || ""
-                                    font.family: Theme.fontFamily
-                                    font.pixelSize: 14
-                                    font.bold: true
+                                    font: AppFonts.textFont("global", 14, Font.Bold)
                                     color: Theme.textPrimary
                                     elide: Text.ElideRight
                                     maximumLineCount: 1
@@ -1192,8 +1176,7 @@ Rectangle {
                                 Text {
                                     Layout.fillWidth: true
                                     text: modelData.subtitle || modelData.artist || I18n.tr("Danh sách phát", "Playlist")
-                                    font.family: Theme.fontFamily
-                                    font.pixelSize: 12
+                                    font: AppFonts.textFont("global", 12)
                                     color: Theme.textSecondary
                                     elide: Text.ElideRight
                                     maximumLineCount: 2
@@ -1400,9 +1383,7 @@ Rectangle {
                                             Text {
                                                 Layout.fillWidth: true
                                                 text: modelData.title || modelData.name || ""
-                                                font.family: Theme.fontFamily
-                                                font.pixelSize: 13
-                                                font.bold: true
+                                                font: AppFonts.textFont("global", 13, Font.Bold)
                                                 color: (root.currentTrack && root.currentTrack.path === modelData.path) ? root.accentColor : Theme.textPrimary
                                                 elide: Text.ElideRight
                                                 maximumLineCount: 1
@@ -1411,8 +1392,7 @@ Rectangle {
                                             Text {
                                                 Layout.fillWidth: true
                                                 text: (modelData.artist || I18n.tr("Phát trực tuyến", "Cloud Stream")).split("\n")[0]
-                                                font.family: Theme.fontFamily
-                                                font.pixelSize: 12
+                                                font: AppFonts.textFont("global", 12)
                                                 color: Theme.textSecondary
                                                 elide: Text.ElideRight
                                                 maximumLineCount: 1
@@ -1626,9 +1606,7 @@ Rectangle {
                             Text {
                                 Layout.fillWidth: true
                                 text: modelData.title || ""
-                                font.family: Theme.fontFamily
-                                font.pixelSize: 13
-                                font.bold: true
+                                font: AppFonts.textFont("global", 13, Font.Bold)
                                 color: Theme.textPrimary
                                 elide: Text.ElideRight
                                 maximumLineCount: 1
@@ -1637,8 +1615,7 @@ Rectangle {
                             Text {
                                 Layout.fillWidth: true
                                 text: modelData.subtitle || I18n.tr("Danh sách phát", "Playlist")
-                                font.family: Theme.fontFamily
-                                font.pixelSize: 12
+                                font: AppFonts.textFont("global", 12)
                                 color: Theme.textSecondary
                                 elide: Text.ElideRight
                                 maximumLineCount: 2

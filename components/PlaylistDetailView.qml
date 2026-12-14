@@ -213,9 +213,7 @@ Rectangle {
 
                 Text {
                     text: I18n.tr("Danh sách phát", "Playlists")
-                    font.family: Theme.fontFamily
-                    font.pixelSize: 13
-                    font.weight: Font.Medium
+                    font: AppFonts.textFont("global", 13, Font.Medium)
                     color: Qt.rgba(255, 255, 255, 0.65)
                 }
 
@@ -258,9 +256,7 @@ Rectangle {
                     Text {
                         Layout.fillWidth: true
                         text: root.playlist ? (root.playlist.title || root.playlist.name || I18n.tr("Danh sách phát", "Playlist")) : ""
-                        font.family: Theme.fontFamily
-                        font.pixelSize: root.showLibraryRail ? 28 : 24
-                        font.weight: Font.Bold
+                        font: AppFonts.textFont("heading", root.showLibraryRail ? 28 : 24, Font.Bold)
                         color: "#ffffff"
                         elide: Text.ElideRight
                     }
@@ -289,17 +285,14 @@ Rectangle {
                             text: root.spotifyAlbum ? I18n.tr("Album trên Spotify", "Album on Spotify")
                                   : root.spotifyReadOnly ? I18n.tr("Playlist của người khác trên Spotify", "Someone else's Spotify playlist")
                                   : I18n.tr("Danh sách phát của bạn", "Your playlist")
-                            font.family: Theme.fontFamily
-                            font.pixelSize: 13
-                            font.weight: Font.DemiBold
+                            font: AppFonts.textFont("global", 13, Font.DemiBold)
                             color: root.accentColor
                         }
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
                             text: "·  " + root.playlistTracks.length + I18n.tr(" bài", root.playlistTracks.length === 1 ? " song" : " songs")
                                   + (root.totalDurationFormatted !== "" ? "  ·  " + root.totalDurationFormatted : "")
-                            font.family: Theme.fontFamily
-                            font.pixelSize: 13
+                            font: AppFonts.textFont("global", 13)
                             color: Qt.rgba(1, 1, 1, 0.62)
                         }
                     }
@@ -309,8 +302,7 @@ Rectangle {
                         Layout.fillWidth: true
                         visible: root.playlist && root.playlist.description && root.playlist.description.length > 0
                         text: root.playlist ? (root.playlist.description || "") : ""
-                        font.family: Theme.fontFamily
-                        font.pixelSize: 13
+                        font: AppFonts.textFont("global", 13)
                         color: Theme.textSecondary
                         elide: Text.ElideRight
                         wrapMode: Text.WordWrap
@@ -323,8 +315,7 @@ Rectangle {
                         Layout.fillWidth: true
                         text: root.spotifyAlbum ? I18n.tr("Spotify không cho sửa album, nên thay đổi ở đây chỉ lưu trong Nutsty.", "Spotify doesn't allow editing albums, so changes here stay in Nutsty.")
                                                 : I18n.tr("Playlist này không phải của bạn, nên thay đổi ở đây chỉ lưu trong Nutsty.", "This playlist isn't yours, so changes here stay in Nutsty.")
-                        font.family: Theme.fontFamily
-                        font.pixelSize: 12
+                        font: AppFonts.textFont("global", 12)
                         color: Qt.rgba(1, 1, 1, 0.5)
                         elide: Text.ElideRight
                     }
@@ -361,9 +352,7 @@ Rectangle {
                                     id: playText
                                     anchors.verticalCenter: parent.verticalCenter
                                     text: I18n.tr("Phát", "Play")
-                                    font.family: Theme.fontFamily
-                                    font.pixelSize: 14
-                                    font.weight: Font.Bold
+                                    font: AppFonts.textFont("global", 14, Font.Bold)
                                     color: "#14100a"
                                 }
                             }
@@ -502,9 +491,7 @@ Rectangle {
                                 anchors.centerIn: parent
                                 visible: !isCurrent || (!root.isLoadingAudio && !root.isPlaying)
                                 text: String(plRowItem.index + 1)
-                                font.family: Theme.fontFamily
-                                font.pixelSize: 12
-                                font.weight: Font.Medium
+                                font: AppFonts.textFont("global", 12, Font.Medium)
                                 color: isCurrent ? root.accentColor : Theme.textMuted
                             }
                         }
@@ -528,9 +515,7 @@ Rectangle {
                             Text {
                                 Layout.fillWidth: true
                                 text: trk ? (trk.title || trk.name || "") : ""
-                                font.family: Theme.fontFamily
-                                font.pixelSize: 13
-                                font.weight: Font.DemiBold
+                                font: AppFonts.textFont("global", 13, Font.DemiBold)
                                 color: isCurrent ? root.accentColor : "#ffffff"
                                 elide: Text.ElideRight
                             }
@@ -542,8 +527,7 @@ Rectangle {
                                 Text {
                                     Layout.fillWidth: true
                                     text: trk ? (trk.artist || "") : ""
-                                    font.family: Theme.fontFamily
-                                    font.pixelSize: 11
+                                    font: AppFonts.textFont("global", 11)
                                     color: Theme.textSecondary
                                     elide: Text.ElideRight
                                 }
@@ -552,8 +536,7 @@ Rectangle {
                                 Text {
                                     visible: root.spotifyLinked && trk && !trk.spotifyId
                                     text: I18n.tr("Chỉ có trên Nutsty", "Only in Nutsty")
-                                    font.family: Theme.fontFamily
-                                    font.pixelSize: 10
+                                    font: AppFonts.textFont("global", 10)
                                     color: Theme.textMuted
                                 }
                             }
@@ -573,8 +556,7 @@ Rectangle {
                                 }
                                 return String(trk.duration);
                             }
-                            font.family: Theme.fontFamily
-                            font.pixelSize: 12
+                            font: AppFonts.textFont("global", 12)
                             color: Theme.textMuted
                         }
 

@@ -81,9 +81,7 @@ ColumnLayout {
 
     Text {
         text: I18n.tr("Biểu tượng ứng dụng", "App icon")
-        font.family: Theme.fontFamily
-        font.pixelSize: 20
-        font.bold: true
+        font: AppFonts.textFont("heading", 20, Font.Bold)
         color: Theme.textPrimary
     }
 
@@ -118,9 +116,7 @@ ColumnLayout {
                 Text {
                     Layout.fillWidth: true
                     text: root.selectedOption.label
-                    font.family: Theme.fontFamily
-                    font.pixelSize: 20
-                    font.bold: true
+                    font: AppFonts.textFont("heading", 20, Font.Bold)
                     color: Theme.textPrimary
                 }
 
@@ -196,9 +192,7 @@ ColumnLayout {
             Text {
                 text: I18n.tr("Màu nền linh vật", "Mascot background")
                       + (root.shownTint ? " · " + root.tintLabel(root.shownTint) : "")
-                font.family: Theme.fontFamily
-                font.pixelSize: 16
-                font.bold: true
+                font: AppFonts.textFont("subheading", 16, Font.Bold)
                 color: Theme.textPrimary
             }
 
@@ -457,9 +451,7 @@ ColumnLayout {
 
         Text {
             text: strip.title
-            font.family: Theme.fontFamily
-            font.pixelSize: 16
-            font.bold: true
+            font: AppFonts.textFont("subheading", 16, Font.Bold)
             color: Theme.textPrimary
         }
 

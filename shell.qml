@@ -85,11 +85,11 @@ Scope {
         // Settings > "When you close the window": "widget" shows the 216x216 desktop widget,
         // "background" shows nothing but the taskbar and tray icons while the music plays on
         property string closeBehavior: "widget"
-        property string appIconChoice: Qt.platform.os === "windows" && typeof __NutstyBridge !== "undefined"
-                                       ? __NutstyBridge.appIconChoice() : "default"
+        readonly property var desktopBridge: Qt.platform.os === "windows" && typeof __NutstyBridge !== "undefined"
+                                             ? __NutstyBridge : null
+        property string appIconChoice: desktopBridge ? desktopBridge.appIconChoice() : "default"
         property string linuxCustomAppIconSource: ""
-        readonly property string appIconCustomSource: Qt.platform.os === "windows" && typeof __NutstyBridge !== "undefined"
-                                                      ? __NutstyBridge.appIconCustomSource(win.appIconChoice) : win.linuxCustomAppIconSource
+        readonly property string appIconCustomSource: desktopBridge ? desktopBridge.appIconCustomSource(win.appIconChoice) : win.linuxCustomAppIconSource
         property bool appIconFailed: false
 
         function selectAppIcon(choice) {
@@ -102,6 +102,20 @@ Scope {
             } else {
                 appIconProcess.run(choice);
             }
+        }
+
+        Connections {
+            target: AppFonts
+            function onEdited() { fontSave.restart(); }
+        }
+        Timer { id: fontSave; interval: 250; onTriggered: win.saveSettings() }
+
+        Process {
+            id: fontCopy
+            property string result: ""
+            property string roleKey: ""
+            stdout: SplitParser { onRead: data => fontCopy.result = data.trim() }
+            onExited: code => AppFonts.importFile(roleKey, code === 0 ? result : "")
         }
 
         Process {
@@ -4702,6 +4716,17 @@ Scope {
             liteMode: win.liteModePreference
             liteModeAutoActive: win.softwareRendering
             closeBehavior: win.closeBehavior
+            fontHistoryUrl: win.localApiUrl + "/api/listening/profile"
+            onImportFontRequested: (role, url) => {
+                if (Qt.platform.os === "windows") {
+                    AppFonts.importFile(role, win.desktopBridge ? win.desktopBridge.storeFont(url) : "");
+                } else {
+                    fontCopy.result = "";
+                    fontCopy.roleKey = role;
+                    fontCopy.command = ["python3", win.appDir + "/backend/font_store.py", url];
+                    fontCopy.running = true;
+                }
+            }
             appIconChoice: win.appIconChoice
             appIconCustomSource: win.appIconCustomSource
             appIconBusy: appIconProcess.running
@@ -5730,6 +5755,7 @@ Scope {
                 win.lyricsSource = obj.lyricsSource;
             }
             if (obj.crossfadeEnabled !== undefined) win.crossfadeEnabled = !!obj.crossfadeEnabled;
+            if (!fontSave.running && obj.typography) AppFonts.restore(obj.typography);
             if (obj.scrollEdgeFadeEnabled !== undefined) Theme.scrollEdgeFadeEnabled = !!obj.scrollEdgeFadeEnabled;
             if (["auto", "on", "off"].indexOf(obj.liteMode) >= 0) win.liteModePreference = obj.liteMode;
             if (typeof obj.upNextTilt === "boolean") win.upNextTilt = obj.upNextTilt;
@@ -5823,6 +5849,7 @@ Scope {
             lyricsOffsets: win.lyricsOffsets,
             crossfadeEnabled: win.crossfadeEnabled,
             crossfadeSeconds: win.crossfadeSeconds,
+            typography: AppFonts.settings,
             scrollEdgeFadeEnabled: Theme.scrollEdgeFadeEnabled,
             liteMode: win.liteModePreference,
             upNextTilt: win.upNextTilt,

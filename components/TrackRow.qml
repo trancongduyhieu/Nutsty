@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Layouts
+import "."
 
 Rectangle {
     id: row
@@ -70,8 +71,7 @@ Rectangle {
                 visible: !(row.isCurrentTrack && row.isLoadingAudio) && !mouseArea.containsMouse && !row.isCurrentTrack
                 text: String(row.indexNumber)
                 color: Theme.textSecondary
-                font.pixelSize: 12
-                font.family: Theme.fontFamily
+                font: AppFonts.textFont("global", 12)
             }
         }
 
@@ -84,8 +84,7 @@ Rectangle {
                 Layout.fillWidth: true
                 text: row.trackTitle
                 color: row.isCurrentTrack ? "#f3e8ff" : "#ffffff"
-                font.pixelSize: 13
-                font.bold: row.isCurrentTrack
+                font: AppFonts.textFont("global", 13, row.isCurrentTrack ? Font.Bold : Font.Normal)
                 elide: Text.ElideRight
             }
 
@@ -93,7 +92,7 @@ Rectangle {
                 Layout.fillWidth: true
                 text: row.trackArtist
                 color: "#a1a1aa"
-                font.pixelSize: 11
+                font: AppFonts.textFont("global", 11)
                 elide: Text.ElideRight
             }
         }
@@ -135,8 +134,7 @@ Rectangle {
                 anchors.centerIn: parent
                 text: row.trackSource
                 color: row.trackSource === "Nutsty Music" ? "#d8b4fe" : "#7dd3fc"
-                font.pixelSize: 10
-                font.bold: true
+                font: AppFonts.textFont("global", 10, Font.Bold)
             }
         }
     }

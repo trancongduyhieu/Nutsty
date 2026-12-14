@@ -241,9 +241,7 @@ Rectangle {
         Text {
             Layout.fillWidth: true
             text: root.track ? root.track.name : ""
-            font.family: Theme.fontFamily
-            font.pixelSize: 14
-            font.bold: true
+            font: AppFonts.textFont("global", 14, Font.Bold)
             color: Theme.textPrimary
             elide: Text.ElideRight
             maximumLineCount: 1
@@ -253,8 +251,7 @@ Rectangle {
         Text {
             Layout.fillWidth: true
             text: root.track ? root.track.artist : ""
-            font.family: Theme.fontFamily
-            font.pixelSize: 12
+            font: AppFonts.textFont("global", 12)
             color: Theme.textSecondary
             elide: Text.ElideRight
             maximumLineCount: 2
