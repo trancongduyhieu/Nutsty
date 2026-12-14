@@ -6,6 +6,7 @@ import QtQuick.Effects
 Item {
     id: mascot
     property bool animate: true
+    property bool neutralTone: false
     property real lift: 0
     property real texScale: 2
     readonly property bool moving: visible && animate
@@ -49,9 +50,12 @@ Item {
 
     Item {
         anchors.fill: parent
-        layer.enabled: mascot.moving
+        layer.enabled: mascot.moving || mascot.neutralTone
         layer.effect: MultiEffect {
-            shadowEnabled: true; shadowColor: "#2a1608"; shadowOpacity: 0.32
+            saturation: mascot.neutralTone ? -0.10 : 0
+            shadowEnabled: mascot.moving
+            shadowColor: mascot.neutralTone ? "#000000" : "#2a1608"
+            shadowOpacity: 0.32
             shadowBlur: 0.45; shadowHorizontalOffset: 3; shadowVerticalOffset: 2
         }
         Repeater {

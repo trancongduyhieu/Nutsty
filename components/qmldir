@@ -87,6 +87,7 @@ PostNoteModal 1.0 PostNoteModal.qml
 PreviewPane 1.0 PreviewPane.qml
 RoundedImage 1.0 RoundedImage.qml
 SeatedMascot 1.0 SeatedMascot.qml
+SettingsChoice 1.0 SettingsChoice.qml
 SettingsModal 1.0 SettingsModal.qml
 AppearanceHeader 1.0 AppearanceHeader.qml
 AppIconPicker 1.0 AppIconPicker.qml

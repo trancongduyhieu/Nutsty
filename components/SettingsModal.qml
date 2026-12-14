@@ -656,9 +656,9 @@ Rectangle {
 
     function getQualityLabel(qual, isDownload) {
         if (qual === "high_opus") {
-            return I18n.tr("Cao - Opus (256 kbps)", "High - Opus (256 kbps)");
+            return I18n.tr("Opus (256 kbps)", "Opus (256 kbps)");
         } else if (qual === "high_aac") {
-            return I18n.tr("Cao - AAC (256 kbps)", "High - AAC (256 kbps)");
+            return I18n.tr("AAC (256 kbps)", "AAC (256 kbps)");
         } else if (qual === "medium") {
             return isDownload
                 ? I18n.tr("Tiêu chuẩn (128 kbps)", "Standard (128 kbps)")
@@ -668,7 +668,7 @@ Rectangle {
                 ? I18n.tr("Tiết kiệm (64 kbps)", "Data Saver (64 kbps)")
                 : I18n.tr("Tiết kiệm (66 kbps)", "Data Saver (66 kbps)");
         }
-        return I18n.tr("Cao - Opus (256 kbps)", "High - Opus (256 kbps)");
+        return I18n.tr("Opus (256 kbps)", "Opus (256 kbps)");
     }
 
     function getTaskbarPlacementLabel(p) {
@@ -951,6 +951,7 @@ Rectangle {
                 anchors.bottomMargin: 58
                 height: Math.min(196, Math.max(0, rail.height - navigation.y - navigation.height - 78))
                 visible: !dialog.compact && height >= 88
+                neutralTone: true
                 animate: !dialog.reduced && root.visible
             }
             Text {
@@ -2476,7 +2477,7 @@ Rectangle {
                         Column {
                             width: parent.width
                             Text {
-                                text: I18n.tr("Chất lượng phát trực tuyến", "Streaming Audio Quality")
+                                text: I18n.tr("Phát trực tuyến", "Streaming")
                                 font.family: Theme.fontFamily
                                 font.pixelSize: 13
                                 font.bold: true
@@ -2491,33 +2492,34 @@ Rectangle {
                             anchors.bottom: parent.bottom
                             width: parent.width
                             height: 36
-                            radius: 6
+                            radius: 9
                             color: (streamBtnMouse.containsMouse || streamQualityRowItem.menuOpen)
                                    ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.16)
                                    : "transparent"
-                            border.color: Qt.rgba(1,1,1,0.16)
+                            border.color: Qt.rgba(1,1,1,0.32)
 
                             Behavior on color { ColorAnimation { duration: 120 } }
 
-                            Row {
-                                id: streamBtnRow
-                                anchors.centerIn: parent
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.leftMargin: 11
+                                anchors.rightMargin: 9
                                 spacing: 6
 
                                 Text {
+                                    Layout.fillWidth: true
+                                    elide: Text.ElideRight
                                     text: root.getQualityLabel(root.streamingQuality, false)
                                     font.family: Theme.fontFamily
-                                    font.pixelSize: 12
-                                    font.bold: true
+                                    font.pixelSize: 14
                                     color: (streamBtnMouse.containsMouse || streamQualityRowItem.menuOpen) ? "#ffffff" : Qt.rgba(255, 255, 255, 0.85)
                                     Behavior on color { ColorAnimation { duration: 120 } }
                                 }
 
                                 AppIcon {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    source: "../assets/icons/go-down-symbolic.svg"
-                                    iconSize: 10
-                                    color: root.accentColor
+                                    source: "../assets/icons/material/ms-expand_more.svg"
+                                    iconSize: 16
+                                    color: Theme.textPrimary
                                     rotation: streamQualityRowItem.menuOpen ? 180 : 0
                                     Behavior on rotation { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
                                 }
@@ -2672,7 +2674,7 @@ Rectangle {
                         Column {
                             width: parent.width
                             Text {
-                                text: I18n.tr("Chất lượng tải nhạc về máy", "Download Audio Quality")
+                                text: I18n.tr("Tải về máy", "Downloads")
                                 font.family: Theme.fontFamily
                                 font.pixelSize: 13
                                 font.bold: true
@@ -2687,33 +2689,34 @@ Rectangle {
                             anchors.bottom: parent.bottom
                             width: parent.width
                             height: 36
-                            radius: 6
+                            radius: 9
                             color: (dlBtnMouse.containsMouse || downloadQualityRowItem.menuOpen)
                                    ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.16)
                                    : "transparent"
-                            border.color: Qt.rgba(1,1,1,0.16)
+                            border.color: Qt.rgba(1,1,1,0.32)
 
                             Behavior on color { ColorAnimation { duration: 120 } }
 
-                            Row {
-                                id: dlBtnRow
-                                anchors.centerIn: parent
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.leftMargin: 11
+                                anchors.rightMargin: 9
                                 spacing: 6
 
                                 Text {
+                                    Layout.fillWidth: true
+                                    elide: Text.ElideRight
                                     text: root.getQualityLabel(root.downloadQuality, true)
                                     font.family: Theme.fontFamily
-                                    font.pixelSize: 12
-                                    font.bold: true
+                                    font.pixelSize: 14
                                     color: (dlBtnMouse.containsMouse || downloadQualityRowItem.menuOpen) ? "#ffffff" : Qt.rgba(255, 255, 255, 0.85)
                                     Behavior on color { ColorAnimation { duration: 120 } }
                                 }
 
                                 AppIcon {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    source: "../assets/icons/go-down-symbolic.svg"
-                                    iconSize: 10
-                                    color: root.accentColor
+                                    source: "../assets/icons/material/ms-expand_more.svg"
+                                    iconSize: 16
+                                    color: Theme.textPrimary
                                     rotation: downloadQualityRowItem.menuOpen ? 180 : 0
                                     Behavior on rotation { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
                                 }
@@ -2961,31 +2964,37 @@ Rectangle {
                         }
                     }
 
-                    Row {
+                    Rectangle {
                         id: crossfadeChips
                         anchors.right: parent.right
                         anchors.verticalCenter: parent.verticalCenter
-                        spacing: 6
+                        width: Math.min(332, parent.width * 0.51)
+                        height: 36
+                        radius: 9
+                        color: "transparent"
+                        border.color: Qt.rgba(1,1,1,0.32)
 
                         Repeater {
                             model: [3, 6, 9, 12]
                             delegate: Rectangle {
                                 required property int modelData
                                 readonly property bool selected: root.crossfadeSeconds === modelData
-                                width: 54
-                                height: 26
-                                radius: 13
+                                required property int index
+                                width: parent.width / 4
+                                x: index * width
+                                height: parent.height
+                                radius: 9
                                 color: selected ? root.accentColor
-                                     : Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, chipMouse.containsMouse ? 0.26 : 0.14)
+                                     : chipMouse.containsMouse ? Qt.rgba(1,1,1,0.09) : "transparent"
                                 Behavior on color { ColorAnimation { duration: 150 } }
 
                                 Text {
                                     anchors.centerIn: parent
                                     text: I18n.tr(modelData + " giây", modelData + " s")
                                     font.family: Theme.fontFamily
-                                    font.pixelSize: 11
+                                    font.pixelSize: 13
                                     font.bold: parent.selected
-                                    color: "#ffffff"
+                                    color: parent.selected ? "#14100a" : Theme.textPrimary
                                 }
 
                                 MouseArea {
@@ -3072,14 +3081,6 @@ Rectangle {
                 }
 
                 // =============================================================
-                // Lossless (Tidal): account, on/off, quality and DAC mode
-                LosslessSettingsSection {
-                    Layout.fillWidth: true
-                    host: (typeof win !== "undefined") ? win : null
-                    accentColor: root.accentColor
-                    apiUrl: (typeof win !== "undefined" && win.localApiUrl) ? win.localApiUrl : "http://127.0.0.1:17890"
-                }
-
                 // Disk cache: usage, size limit and cleanup (cache_manager.py)
                 // =============================================================
                 Item {
@@ -3097,7 +3098,7 @@ Rectangle {
                             width: parent.width
                             text: I18n.tr("Bộ nhớ đệm", "Cache")
                             font.family: Theme.fontFamily
-                            font.pixelSize: 13
+                            font.pixelSize: 17
                             font.bold: true
                             color: Theme.textPrimary
                             elide: Text.ElideRight
@@ -3120,8 +3121,9 @@ Rectangle {
                         Rectangle {
                             width: parent.width
                             height: 4
+                            visible: !!root.cacheUsage
                             radius: 2
-                            color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.16)
+                            color: Qt.rgba(1,1,1,0.13)
 
                             Rectangle {
                                 readonly property real ratio: root.cacheUsage
@@ -3253,12 +3255,13 @@ Rectangle {
 
                     Column {
                         anchors.left: parent.left
-                        anchors.right: cacheLimitChips.left
+                        anchors.right: cacheLimitPicker.left
                         anchors.rightMargin: 16
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: 2
 
                         Text {
+                            id: cacheLimitTitle
                             width: parent.width
                             text: I18n.tr("Dung lượng tối đa", "Maximum size")
                             font.family: Theme.fontFamily
@@ -3278,75 +3281,28 @@ Rectangle {
                         }
                     }
 
-                    // Segmented selector: one track, a highlight that slides to the chosen size
-                    Rectangle {
-                        id: cacheLimitChips
-                        readonly property var choices: [1024, 1536, 2048]
-                        readonly property real segW: 64
-                        readonly property int selIndex: Math.max(0, choices.indexOf(root.cacheLimitMb))
+                    SettingsChoice {
+                        id: cacheLimitPicker
+                        objectName: "cachePicker"
                         anchors.right: parent.right
                         anchors.verticalCenter: parent.verticalCenter
-                        width: segW * choices.length + 6
-                        height: 32
-                        radius: 16
-                        color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.12)
-
-                        Rectangle {
-                            x: 3 + cacheLimitChips.selIndex * cacheLimitChips.segW
-                            y: 3
-                            width: cacheLimitChips.segW
-                            height: parent.height - 6
-                            radius: height / 2
-                            color: root.accentColor
-                            Behavior on x { NumberAnimation { duration: 340; easing.type: Easing.OutCubic } }
-                        }
-
-                        Row {
-                            x: 3
-                            y: 3
-                            Repeater {
-                                model: cacheLimitChips.choices
-                                delegate: Item {
-                                    required property int modelData
-                                    required property int index
-                                    readonly property bool selected: index === cacheLimitChips.selIndex
-                                    width: cacheLimitChips.segW
-                                    height: cacheLimitChips.height - 6
-
-                                    Rectangle {
-                                        anchors.fill: parent
-                                        radius: height / 2
-                                        color: root.accentColor
-                                        opacity: !parent.selected && segMouse.containsMouse ? 0.16 : 0
-                                        Behavior on opacity { NumberAnimation { duration: 150 } }
-                                    }
-
-                                    Text {
-                                        anchors.centerIn: parent
-                                        text: root.formatLimit(parent.modelData)
-                                        font.family: Theme.fontFamily
-                                        font.pixelSize: 12
-                                        font.weight: parent.selected ? Font.DemiBold : Font.Normal
-                                        color: "#ffffff"
-                                        opacity: parent.selected ? 1.0 : 0.72
-                                        Behavior on opacity { NumberAnimation { duration: 200 } }
-                                    }
-
-                                    MouseArea {
-                                        id: segMouse
-                                        anchors.fill: parent
-                                        hoverEnabled: true
-                                        cursorShape: Qt.PointingHandCursor
-                                        onClicked: {
-                                            if (root.cacheLimitMb === parent.modelData) return;
-                                            root.cacheLimitMb = parent.modelData;
-                                            root.selectCacheLimitRequested(parent.modelData);
-                                        }
-                                    }
-                                }
-                            }
+                        title: cacheLimitTitle.text
+                        accentColor: root.accentColor
+                        selectedKey: root.cacheLimitMb
+                        options: [1024, 1536, 2048].map(size => ({key: size, label: root.formatLimit(size)}))
+                        onPicked: key => {
+                            root.cacheLimitMb = key
+                            root.selectCacheLimitRequested(key)
                         }
                     }
+                }
+
+                // Lossless (Tidal): account, on/off, quality and DAC mode
+                LosslessSettingsSection {
+                    Layout.fillWidth: true
+                    host: (typeof win !== "undefined") ? win : null
+                    accentColor: root.accentColor
+                    apiUrl: (typeof win !== "undefined" && win.localApiUrl) ? win.localApiUrl : "http://127.0.0.1:17890"
                 }
 
             } // Close tab2Content
@@ -3888,12 +3844,13 @@ Rectangle {
 
                     Column {
                         anchors.left: parent.left
-                        anchors.right: gachaModeChips.left
+                        anchors.right: gachaModePicker.left
                         anchors.rightMargin: 16
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: 2
 
                         Text {
+                            id: gachaModeTitle
                             width: parent.width
                             text: I18n.tr("Gacha bài hát", "Song gacha")
                             font.family: Theme.fontFamily
@@ -3919,74 +3876,21 @@ Rectangle {
                         }
                     }
 
-                    Rectangle {
-                        id: gachaModeChips
-                        readonly property var choices: ["off", "sometimes", "always"]
-                        readonly property real segW: 96
-                        readonly property int selIndex: Math.max(0, choices.indexOf(root.gachaMode))
+                    SettingsChoice {
+                        id: gachaModePicker
                         anchors.right: parent.right
                         anchors.verticalCenter: parent.verticalCenter
-                        width: segW * choices.length + 6
-                        height: 32
-                        radius: 16
-                        color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.12)
-
-                        Rectangle {
-                            x: 3 + gachaModeChips.selIndex * gachaModeChips.segW
-                            y: 3
-                            width: gachaModeChips.segW
-                            height: parent.height - 6
-                            radius: height / 2
-                            color: root.accentColor
-                            Behavior on x { NumberAnimation { duration: 340; easing.type: Easing.OutCubic } }
-                        }
-
-                        Row {
-                            x: 3
-                            y: 3
-                            Repeater {
-                                model: gachaModeChips.choices
-                                delegate: Item {
-                                    required property string modelData
-                                    required property int index
-                                    readonly property bool selected: index === gachaModeChips.selIndex
-                                    width: gachaModeChips.segW
-                                    height: gachaModeChips.height - 6
-
-                                    Rectangle {
-                                        anchors.fill: parent
-                                        radius: height / 2
-                                        color: root.accentColor
-                                        opacity: !parent.selected && gachaSegMouse.containsMouse ? 0.16 : 0
-                                        Behavior on opacity { NumberAnimation { duration: 150 } }
-                                    }
-
-                                    Text {
-                                        anchors.centerIn: parent
-                                        text: parent.modelData === "off" ? I18n.tr("Tắt", "Off")
-                                              : parent.modelData === "sometimes" ? I18n.tr("Thỉnh thoảng", "Sometimes")
-                                              : I18n.tr("Luôn sẵn", "Always")
-                                        font.family: Theme.fontFamily
-                                        font.pixelSize: 12
-                                        font.weight: parent.selected ? Font.DemiBold : Font.Normal
-                                        color: "#ffffff"
-                                        opacity: parent.selected ? 1.0 : 0.72
-                                        Behavior on opacity { NumberAnimation { duration: 200 } }
-                                    }
-
-                                    MouseArea {
-                                        id: gachaSegMouse
-                                        anchors.fill: parent
-                                        hoverEnabled: true
-                                        cursorShape: Qt.PointingHandCursor
-                                        onClicked: {
-                                            if (root.gachaMode === parent.modelData) return;
-                                            root.gachaMode = parent.modelData;
-                                            root.selectGachaModeRequested(parent.modelData);
-                                        }
-                                    }
-                                }
-                            }
+                        title: gachaModeTitle.text
+                        accentColor: root.accentColor
+                        selectedKey: root.gachaMode
+                        options: [
+                            {key: "off", label: I18n.tr("Tắt", "Off")},
+                            {key: "sometimes", label: I18n.tr("Thỉnh thoảng", "Sometimes")},
+                            {key: "always", label: I18n.tr("Luôn sẵn", "Always")}
+                        ]
+                        onPicked: key => {
+                            root.gachaMode = key
+                            root.selectGachaModeRequested(key)
                         }
                     }
                 }
@@ -4000,12 +3904,13 @@ Rectangle {
 
                     Column {
                         anchors.left: parent.left
-                        anchors.right: liteModeChips.left
+                        anchors.right: liteModePicker.left
                         anchors.rightMargin: 16
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: 2
 
                         Text {
+                            id: liteModeTitle
                             width: parent.width
                             text: I18n.tr("Chế độ nhẹ", "Lite mode")
                             font.family: Theme.fontFamily
@@ -4029,75 +3934,21 @@ Rectangle {
                         }
                     }
 
-                    // Segmented selector, same look as the cache size picker
-                    Rectangle {
-                        id: liteModeChips
-                        readonly property var choices: ["auto", "on", "off"]
-                        readonly property real segW: 64
-                        readonly property int selIndex: Math.max(0, choices.indexOf(root.liteMode))
+                    SettingsChoice {
+                        id: liteModePicker
                         anchors.right: parent.right
                         anchors.verticalCenter: parent.verticalCenter
-                        width: segW * choices.length + 6
-                        height: 32
-                        radius: 16
-                        color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.12)
-
-                        Rectangle {
-                            x: 3 + liteModeChips.selIndex * liteModeChips.segW
-                            y: 3
-                            width: liteModeChips.segW
-                            height: parent.height - 6
-                            radius: height / 2
-                            color: root.accentColor
-                            Behavior on x { NumberAnimation { duration: 340; easing.type: Easing.OutCubic } }
-                        }
-
-                        Row {
-                            x: 3
-                            y: 3
-                            Repeater {
-                                model: liteModeChips.choices
-                                delegate: Item {
-                                    required property string modelData
-                                    required property int index
-                                    readonly property bool selected: index === liteModeChips.selIndex
-                                    width: liteModeChips.segW
-                                    height: liteModeChips.height - 6
-
-                                    Rectangle {
-                                        anchors.fill: parent
-                                        radius: height / 2
-                                        color: root.accentColor
-                                        opacity: !parent.selected && liteSegMouse.containsMouse ? 0.16 : 0
-                                        Behavior on opacity { NumberAnimation { duration: 150 } }
-                                    }
-
-                                    Text {
-                                        anchors.centerIn: parent
-                                        text: parent.modelData === "auto" ? I18n.tr("Tự động", "Auto")
-                                              : parent.modelData === "on" ? I18n.tr("Bật", "On")
-                                              : I18n.tr("Tắt", "Off")
-                                        font.family: Theme.fontFamily
-                                        font.pixelSize: 12
-                                        font.weight: parent.selected ? Font.DemiBold : Font.Normal
-                                        color: "#ffffff"
-                                        opacity: parent.selected ? 1.0 : 0.72
-                                        Behavior on opacity { NumberAnimation { duration: 200 } }
-                                    }
-
-                                    MouseArea {
-                                        id: liteSegMouse
-                                        anchors.fill: parent
-                                        hoverEnabled: true
-                                        cursorShape: Qt.PointingHandCursor
-                                        onClicked: {
-                                            if (root.liteMode === parent.modelData) return;
-                                            root.liteMode = parent.modelData;
-                                            root.selectLiteModeRequested(parent.modelData);
-                                        }
-                                    }
-                                }
-                            }
+                        title: liteModeTitle.text
+                        accentColor: root.accentColor
+                        selectedKey: root.liteMode
+                        options: [
+                            {key: "auto", label: I18n.tr("Tự động", "Auto")},
+                            {key: "on", label: I18n.tr("Bật", "On")},
+                            {key: "off", label: I18n.tr("Tắt", "Off")}
+                        ]
+                        onPicked: key => {
+                            root.liteMode = key
+                            root.selectLiteModeRequested(key)
                         }
                     }
                 }
@@ -4258,12 +4109,13 @@ Rectangle {
 
                     Column {
                         anchors.left: parent.left
-                        anchors.right: sidebarStyleChips.left
+                        anchors.right: sidebarStylePicker.left
                         anchors.rightMargin: 16
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: 2
 
                         Text {
+                            id: sidebarStyleTitle
                             width: parent.width
                             text: I18n.tr("Kiểu thanh bên", "Sidebar style")
                             font.family: Theme.fontFamily
@@ -4285,73 +4137,20 @@ Rectangle {
                         }
                     }
 
-                    // Segmented selector, same look as the close behaviour picker
-                    Rectangle {
-                        id: sidebarStyleChips
-                        readonly property var choices: [1, 2]
-                        readonly property real segW: 72
-                        readonly property int selIndex: Math.max(0, choices.indexOf(root.sidebarStyle))
+                    SettingsChoice {
+                        id: sidebarStylePicker
                         anchors.right: parent.right
                         anchors.verticalCenter: parent.verticalCenter
-                        width: segW * choices.length + 6
-                        height: 32
-                        radius: 16
-                        color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.12)
-
-                        Rectangle {
-                            x: 3 + sidebarStyleChips.selIndex * sidebarStyleChips.segW
-                            y: 3
-                            width: sidebarStyleChips.segW
-                            height: parent.height - 6
-                            radius: height / 2
-                            color: root.accentColor
-                            Behavior on x { NumberAnimation { duration: 340; easing.type: Easing.OutCubic } }
-                        }
-
-                        Row {
-                            x: 3
-                            y: 3
-                            Repeater {
-                                model: sidebarStyleChips.choices
-                                delegate: Item {
-                                    required property int modelData
-                                    required property int index
-                                    readonly property bool selected: index === sidebarStyleChips.selIndex
-                                    width: sidebarStyleChips.segW
-                                    height: sidebarStyleChips.height - 6
-
-                                    Rectangle {
-                                        anchors.fill: parent
-                                        radius: height / 2
-                                        color: root.accentColor
-                                        opacity: !parent.selected && sidebarSegMouse.containsMouse ? 0.16 : 0
-                                        Behavior on opacity { NumberAnimation { duration: 150 } }
-                                    }
-
-                                    Text {
-                                        anchors.centerIn: parent
-                                        text: parent.modelData === 1 ? I18n.tr("Bản 1", "Style 1") : I18n.tr("Bản 2", "Style 2")
-                                        font.family: Theme.fontFamily
-                                        font.pixelSize: 12
-                                        font.weight: parent.selected ? Font.DemiBold : Font.Normal
-                                        color: "#ffffff"
-                                        opacity: parent.selected ? 1.0 : 0.72
-                                        Behavior on opacity { NumberAnimation { duration: 200 } }
-                                    }
-
-                                    MouseArea {
-                                        id: sidebarSegMouse
-                                        anchors.fill: parent
-                                        hoverEnabled: true
-                                        cursorShape: Qt.PointingHandCursor
-                                        onClicked: {
-                                            if (root.sidebarStyle === parent.modelData) return;
-                                            root.sidebarStyle = parent.modelData;
-                                            root.selectSidebarStyleRequested(parent.modelData);
-                                        }
-                                    }
-                                }
-                            }
+                        title: sidebarStyleTitle.text
+                        accentColor: root.accentColor
+                        selectedKey: root.sidebarStyle
+                        options: [
+                            {key: 1, label: I18n.tr("Bản 1", "Style 1")},
+                            {key: 2, label: I18n.tr("Bản 2", "Style 2")}
+                        ]
+                        onPicked: key => {
+                            root.sidebarStyle = key
+                            root.selectSidebarStyleRequested(key)
                         }
                     }
                 }
@@ -5014,12 +4813,13 @@ Rectangle {
                     Column {
                         id: closeBehaviorText
                         anchors.left: parent.left
-                        anchors.right: closeBehaviorChips.left
+                        anchors.right: closeBehaviorPicker.left
                         anchors.rightMargin: 16
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: 2
 
                         Text {
+                            id: closeBehaviorTitle
                             width: parent.width
                             text: I18n.tr("Khi đóng cửa sổ", "When you close the window")
                             font.family: Theme.fontFamily
@@ -5041,74 +4841,20 @@ Rectangle {
                         }
                     }
 
-                    // Segmented selector, same look as the Lite mode picker above
-                    Rectangle {
-                        id: closeBehaviorChips
-                        readonly property var choices: ["widget", "background"]
-                        readonly property real segW: 108
-                        readonly property int selIndex: Math.max(0, choices.indexOf(root.closeBehavior))
+                    SettingsChoice {
+                        id: closeBehaviorPicker
                         anchors.right: parent.right
                         anchors.verticalCenter: parent.verticalCenter
-                        width: segW * choices.length + 6
-                        height: 32
-                        radius: 16
-                        color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.12)
-
-                        Rectangle {
-                            x: 3 + closeBehaviorChips.selIndex * closeBehaviorChips.segW
-                            y: 3
-                            width: closeBehaviorChips.segW
-                            height: parent.height - 6
-                            radius: height / 2
-                            color: root.accentColor
-                            Behavior on x { NumberAnimation { duration: 340; easing.type: Easing.OutCubic } }
-                        }
-
-                        Row {
-                            x: 3
-                            y: 3
-                            Repeater {
-                                model: closeBehaviorChips.choices
-                                delegate: Item {
-                                    required property string modelData
-                                    required property int index
-                                    readonly property bool selected: index === closeBehaviorChips.selIndex
-                                    width: closeBehaviorChips.segW
-                                    height: closeBehaviorChips.height - 6
-
-                                    Rectangle {
-                                        anchors.fill: parent
-                                        radius: height / 2
-                                        color: root.accentColor
-                                        opacity: !parent.selected && closeSegMouse.containsMouse ? 0.16 : 0
-                                        Behavior on opacity { NumberAnimation { duration: 150 } }
-                                    }
-
-                                    Text {
-                                        anchors.centerIn: parent
-                                        text: parent.modelData === "widget" ? I18n.tr("Trình phát nhỏ", "Mini player")
-                                              : I18n.tr("Chỉ phát nhạc", "Music only")
-                                        font.family: Theme.fontFamily
-                                        font.pixelSize: 12
-                                        font.weight: parent.selected ? Font.DemiBold : Font.Normal
-                                        color: "#ffffff"
-                                        opacity: parent.selected ? 1.0 : 0.72
-                                        Behavior on opacity { NumberAnimation { duration: 200 } }
-                                    }
-
-                                    MouseArea {
-                                        id: closeSegMouse
-                                        anchors.fill: parent
-                                        hoverEnabled: true
-                                        cursorShape: Qt.PointingHandCursor
-                                        onClicked: {
-                                            if (root.closeBehavior === parent.modelData) return;
-                                            root.closeBehavior = parent.modelData;
-                                            root.selectCloseBehaviorRequested(parent.modelData);
-                                        }
-                                    }
-                                }
-                            }
+                        title: closeBehaviorTitle.text
+                        accentColor: root.accentColor
+                        selectedKey: root.closeBehavior
+                        options: [
+                            {key: "widget", label: I18n.tr("Trình phát nhỏ", "Mini player")},
+                            {key: "background", label: I18n.tr("Chỉ phát nhạc", "Music only")}
+                        ]
+                        onPicked: key => {
+                            root.closeBehavior = key
+                            root.selectCloseBehaviorRequested(key)
                         }
                     }
                 }

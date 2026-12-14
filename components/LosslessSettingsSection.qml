@@ -225,8 +225,8 @@ ColumnLayout {
             width: accountBtnText.implicitWidth + (danger ? 18 : 24)
             radius: danger ? 6 : 8
             color: danger ? (accountBtnMouse.containsMouse ? Qt.rgba(tone.r, tone.g, tone.b, 0.14) : "transparent")
-                          : Qt.rgba(tone.r, tone.g, tone.b, accountBtnMouse.containsMouse ? 0.22 : 0.12)
-            border.color: Qt.rgba(tone.r, tone.g, tone.b, 0.35)
+                          : accountBtnMouse.containsMouse ? Qt.rgba(tone.r, tone.g, tone.b, 0.14) : "transparent"
+            border.color: accountBtnMouse.containsMouse ? Qt.rgba(tone.r, tone.g, tone.b, 0.45) : Qt.rgba(1,1,1,0.16)
             border.width: danger ? 0 : 1
             Behavior on color { ColorAnimation { duration: 120 } }
 
@@ -272,7 +272,7 @@ ColumnLayout {
         Column {
             id: choiceText
             anchors.left: parent.left
-            anchors.right: choicePills.left
+            anchors.right: outputPicker.left
             anchors.rightMargin: 16
             anchors.verticalCenter: parent.verticalCenter
             spacing: 2
@@ -296,41 +296,16 @@ ColumnLayout {
             }
         }
 
-        Row {
-            id: choicePills
+        SettingsChoice {
+            id: outputPicker
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
-            spacing: 6
-            Repeater {
-                model: choiceRow.options
-                delegate: Rectangle {
-                    readonly property bool active: choiceRow.current === modelData.key
-                    height: 28
-                    width: pillText.implicitWidth + 20
-                    radius: 8
-                    color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b,
-                                   active ? 0.30 : (pillMouse.containsMouse ? 0.16 : 0.08))
-                    border.color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, active ? 0.55 : 0.20)
-                    border.width: 1
-                    Behavior on color { ColorAnimation { duration: 120 } }
-                    Text {
-                        id: pillText
-                        anchors.centerIn: parent
-                        text: modelData.label
-                        font.family: Theme.fontFamily
-                        font.pixelSize: 11
-                        font.bold: parent.active
-                        color: "#ffffff"
-                    }
-                    MouseArea {
-                        id: pillMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: choiceRow.picked(modelData.key)
-                    }
-                }
-            }
+            width: Math.min(220, parent.width * 0.5)
+            title: choiceRow.title
+            accentColor: root.accentColor
+            selectedKey: choiceRow.current
+            options: choiceRow.options
+            onPicked: key => choiceRow.picked(key)
         }
     }
 
