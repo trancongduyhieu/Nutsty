@@ -9,10 +9,18 @@ Số phiên bản có dạng `A.B.C`, ví dụ `1.2.0`:
 
 ## [Unreleased]
 
+## [3.5.0] - 2026-12-14
+
 ### Added
+- **Tự chọn màu nền cho linh vật**. Trong Cài đặt → Giao diện → Biểu tượng ứng dụng, ô cầu vồng mở ba thanh Sắc màu, Độ đậm, Độ sáng và ô mã màu để bạn pha bất kỳ màu nào. Biểu tượng xem thử đổi ngay khi bạn kéo, và chỉ được dùng khi bạn bấm “Áp dụng màu”.
+- **Linh vật không màu nền**. Chọn ô ca-rô để biểu tượng chỉ còn hình linh vật, không có khung vuông phía sau.
 - **Chọn nhanh vị trí lời bài hát**. Bạn có thể đặt lời bên trái, ở giữa hoặc bên phải màn hình. Bạn vẫn có thể kéo lời đến vị trí tùy ý hoặc chọn “Mặc định” để đặt lại.
 
 ### Changed
+- **Chọn biểu tượng ứng dụng gọn và rõ hơn**. Bạn thấy ngay biểu tượng trông thế nào trên thanh tác vụ tối và sáng. Khi đổi sang linh vật khác, màu nền bạn đã chọn vẫn được giữ.
+- **Biểu tượng mới**. Nutsty giờ dùng biểu tượng viền trắng mảnh với ba vạch sóng nhạc trên thanh tác vụ, khay hệ thống, menu Start và Microsoft Store, thay cho đĩa than vàng cũ.
+- **Chữ giao diện dùng font Inter trên cả Linux và Windows**. Chữ trông giống nhau trên mọi máy, và Inter đi kèm Nutsty nên máy chưa cài font này vẫn hiển thị đúng.
+- **Bản Windows nhẹ hơn khoảng 30 MB**. Bộ cài không còn chứa những tệp Windows không dùng tới.
 - **Xem thử 8 kiểu Lời nổi ngay trong Cài đặt**. Rê chuột qua tên từng kiểu để xem lời bài đang phát trên hình nền của bạn. Nếu chưa có lời để hiển thị, Nutsty dùng một đoạn lời mẫu. Chỉ khi bạn bấm chọn, kiểu mới được áp dụng.
 - **Đổi bài nhanh hơn khi Nghe Cùng**. Khi biết bài tiếp theo trong hàng đợi của chủ phòng, Nutsty tải trước khoảng 12 giây đầu để bạn ít phải chờ hơn khi mạng yếu.
 - **Vào lại phòng nhanh hơn**. Khi bạn quay lại, Nutsty cập nhật ngay bài và vị trí chủ phòng đang nghe để bạn bắt nhịp sớm hơn.
