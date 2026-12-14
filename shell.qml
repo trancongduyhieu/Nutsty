@@ -7294,6 +7294,7 @@ Scope {
         function notchToast(msg: string, kind: string) { win.showToast(msg, kind); }
         function closeNowPlaying() { win.isNowPlayingOpen = false; }
         function setView(v: string) { win.currentView = v; }
+        function openSettingsTab(tab: int) { frostifyIpc.openSettings(); settingsModal.currentTab = tab; }
         // Listen Along chat check: a message lands in the bell like one from a friend would
         function testChatMessage(from: string, text: string) { if (!topHeader.notchChat(from, "", text)) floatingChatContainer.spawnBubble(from, "", text); win.notificationStore.addChat(from, "", text); win.osNotify("chat", from, text); }
         // System notification click check: what a click on a friend-event notification does

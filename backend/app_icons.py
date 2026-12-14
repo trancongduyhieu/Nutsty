@@ -36,7 +36,8 @@ def _valid_choice(app_root: Path, choice: str) -> str:
 
 
 def _mascot_portrait(app_root: Path, choice: str) -> tuple[Path, str]:
-    match = re.fullmatch(r"([a-z]+)@([0-9a-f]{6})", choice)
+    # "<mood>@none" is the portrait alone on a transparent canvas, a cut-out sticker
+    match = re.fullmatch(r"([a-z]+)@([0-9a-f]{6}|none)", choice)
     if not match:
         raise ValueError("Invalid mascot icon color")
     mood, color = match.groups()
@@ -54,6 +55,12 @@ def _icon_bytes(app_root: Path, choice: str) -> bytes:
 
     portrait, color = _mascot_portrait(app_root, choice)
     size = 512
+    if color == "none":
+        with Image.open(portrait) as image:
+            sticker = image.convert("RGBA").resize((size, size), Image.Resampling.LANCZOS)
+        output = BytesIO()
+        sticker.resize((256, 256), Image.Resampling.LANCZOS).save(output, format="PNG")
+        return output.getvalue()
     margin = 12
     artwork_size = (size - 2 * margin, size - 2 * margin)
     tile = Image.new("RGBA", (size, size), f"#{color}")
@@ -74,7 +81,7 @@ def _cache_path(folder: Path, choice: str) -> Path:
 
 
 def custom_icon_url(folder: Path, choice: str) -> str:
-    if re.fullmatch(r"[a-z]+@[0-9a-f]{6}", choice):
+    if re.fullmatch(r"[a-z]+@([0-9a-f]{6}|none)", choice):
         path = _cache_path(folder, choice)
         if path.is_file():
             return path.resolve().as_uri()
