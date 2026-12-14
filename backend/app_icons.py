@@ -11,6 +11,7 @@ from tempfile import NamedTemporaryFile
 
 DEFAULT = "default"
 CHOICE_KEY = "X-Nutsty-AppIcon"
+WINDOWS_ICO_SIZES = (16, 20, 24, 32, 40, 48, 64, 128, 256)
 
 
 def icon_path(app_root: Path, choice: str) -> Path:
@@ -47,20 +48,15 @@ def _mascot_portrait(app_root: Path, choice: str) -> tuple[Path, str]:
     return portrait, color
 
 
-def _icon_bytes(app_root: Path, choice: str) -> bytes:
-    if "@" not in choice:
-        return icon_path(app_root, choice).read_bytes()
-
+def _mascot_image(app_root: Path, choice: str):
+    """Compose a 512x512 RGBA mascot icon image for `mood@color` or `mood@none`."""
     from PIL import Image, ImageDraw
 
     portrait, color = _mascot_portrait(app_root, choice)
     size = 512
     if color == "none":
         with Image.open(portrait) as image:
-            sticker = image.convert("RGBA").resize((size, size), Image.Resampling.LANCZOS)
-        output = BytesIO()
-        sticker.resize((256, 256), Image.Resampling.LANCZOS).save(output, format="PNG")
-        return output.getvalue()
+            return image.convert("RGBA").resize((size, size), Image.Resampling.LANCZOS)
     margin = 12
     artwork_size = (size - 2 * margin, size - 2 * margin)
     tile = Image.new("RGBA", (size, size), f"#{color}")
@@ -71,13 +67,49 @@ def _icon_bytes(app_root: Path, choice: str) -> bytes:
     far = size - margin - 1
     ImageDraw.Draw(mask).rounded_rectangle((margin, margin, far, far), radius=104, fill=255)
     tile.putalpha(mask)
+    return tile
+
+
+def _icon_bytes(app_root: Path, choice: str) -> bytes:
+    if "@" not in choice:
+        return icon_path(app_root, choice).read_bytes()
+
+    from PIL import Image
+
+    image = _mascot_image(app_root, choice)
     output = BytesIO()
-    tile.resize((256, 256), Image.Resampling.LANCZOS).save(output, format="PNG")
+    image.resize((256, 256), Image.Resampling.LANCZOS).save(output, format="PNG")
     return output.getvalue()
 
 
-def _cache_path(folder: Path, choice: str) -> Path:
-    return folder / "app-icons" / f"{choice}.png"
+def _ico_bytes(app_root: Path, choice: str) -> bytes:
+    """Build multi-resolution Windows .ico bytes for any bundled or custom icon choice."""
+    if "@" not in choice:
+        png = icon_path(app_root, choice)
+        ico = png.with_suffix(".ico")
+        if ico.is_file():
+            return ico.read_bytes()
+        from PIL import Image
+        with Image.open(png) as raw:
+            base = raw.convert("RGBA")
+            frames = [base.resize((s, s), Image.Resampling.LANCZOS) for s in WINDOWS_ICO_SIZES]
+    else:
+        from PIL import Image
+        base = _mascot_image(app_root, choice)
+        frames = [base.resize((s, s), Image.Resampling.LANCZOS) for s in WINDOWS_ICO_SIZES]
+
+    output = BytesIO()
+    frames[-1].save(
+        output,
+        format="ICO",
+        sizes=[(s, s) for s in WINDOWS_ICO_SIZES],
+        append_images=frames[:-1],
+    )
+    return output.getvalue()
+
+
+def _cache_path(folder: Path, choice: str, ext: str = "png") -> Path:
+    return folder / "app-icons" / f"{choice}.{ext}"
 
 
 def custom_icon_url(folder: Path, choice: str) -> str:
@@ -88,6 +120,29 @@ def custom_icon_url(folder: Path, choice: str) -> str:
     return ""
 
 
+def windows_ico_path(app_root: Path, config_dir: Path, choice: str) -> Path:
+    """Return a stable .ico file path for Windows windows, tray, and .lnk shortcuts."""
+    if choice == DEFAULT:
+        ico = app_root / "assets/icons/nutsty.ico"
+        return ico if ico.is_file() else icon_path(app_root, choice)
+    if "@" in choice:
+        _mascot_portrait(app_root, choice)
+    else:
+        icon_path(app_root, choice)
+    cached = _cache_path(config_dir, choice, "ico")
+    if not cached.is_file():
+        _replace(cached, _ico_bytes(app_root, choice))
+    return cached
+
+
+def windows_shortcut_icon(app_root: Path, config_dir: Path, choice: str, exe_path: str | Path | None = None) -> str:
+    """Return the Windows IconLocation string (`<path>,0`) for .lnk shortcuts."""
+    valid = _valid_choice(app_root, choice)
+    if valid == DEFAULT and exe_path:
+        return f"{os.path.abspath(str(exe_path))},0"
+    return f"{windows_ico_path(app_root, config_dir, valid).resolve()},0"
+
+
 def prepare_windows_icon(app_root: Path, config_dir: Path, choice: str) -> Path:
     if "@" not in choice:
         return icon_path(app_root, choice)
@@ -95,6 +150,9 @@ def prepare_windows_icon(app_root: Path, config_dir: Path, choice: str) -> Path:
     path = _cache_path(config_dir, choice)
     if not path.is_file():
         _replace(path, _icon_bytes(app_root, choice))
+    ico = _cache_path(config_dir, choice, "ico")
+    if not ico.is_file():
+        _replace(ico, _ico_bytes(app_root, choice))
     return path
 
 
