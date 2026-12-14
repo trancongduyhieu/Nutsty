@@ -47,6 +47,7 @@ Item {
         case 8: return kineticStage;
         case 9: return stacked;
         case 10: return perspective;
+        case 11: return ripples;
         }
         return appleMusic;
     }
@@ -170,6 +171,17 @@ Item {
             isLightArea: root.isLightArea
             maximal: root.meta.id === 8
             options: root.kineticOptions
+        }
+    }
+
+    Component {
+        id: ripples
+        RippleLyricsView {
+            activeLyrics: root.activeLyrics
+            currentTime: root.currentTime
+            isPlaying: root.isPlaying
+            accent: root.colHighlight
+            lightBackground: root.isLightArea
         }
     }
 
