@@ -57,42 +57,49 @@ Item {
         opacity: 0.6
     }
     SeatedMascot {
+        id: seated
         anchors.horizontalCenter: parent.horizontalCenter
-        height: 171 * stage.unit
+        height: 183 * stage.unit
         y: stage.seat - 519 * k
         animate: stage.running
         opacity: stage.phase < 2 ? 1 : 0
         visible: opacity > 0
-        Behavior on opacity { enabled: stage.running; NumberAnimation { duration: 135 } }
+        Behavior on opacity { enabled: stage.running; NumberAnimation { duration: 55 } }
         transform: Rotation {
-            origin.x: stage.width / 5
-            origin.y: stage.unit * 97
+            origin.x: seated.width / 2
+            origin.y: 519 * seated.k
             Behavior on angle { enabled: stage.running; NumberAnimation { duration: 900; easing.type: Easing.InOutSine } }
             angle: stage.phase === 1 ? -5 : 0
         }
     }
     Repeater {
-        // Sprite bounds and the contact point on the top of the speaker.
-        model: [[180,0,332,668,416],[664,66,550,480,409],[20,780,600,320,288],[727,610,378,644,388]]
+        // Source bounds, contact line and scale at 190 px. Match head size
+        // across poses, not their full bounding boxes (knees and arms move).
+        model: [
+            { crop: Qt.rect(180, 0, 332, 668), seatY: 414, scale: 0.249 },
+            { crop: Qt.rect(664, 66, 550, 480), seatY: 400, scale: 0.244 },
+            { crop: Qt.rect(20, 780, 600, 320), seatY: 294, scale: 0.253 },
+            { crop: Qt.rect(727, 610, 378, 644), seatY: 406, scale: 0.264 }
+        ]
         delegate: Image {
             id: pose
             required property var modelData
             required property int index
-            readonly property real ratio: stage.unit * 0.27
+            readonly property real ratio: stage.unit * modelData.scale
             anchors.horizontalCenter: parent.horizontalCenter
-            width: modelData[2] * ratio
-            height: modelData[3] * ratio
-            y: stage.seat - modelData[4] * ratio
+            width: modelData.crop.width * ratio
+            height: modelData.crop.height * ratio
+            y: stage.seat - modelData.seatY * ratio
             source: stage.running ? "../assets/mascot/rest-poses.png" : ""
-            sourceClipRect: Qt.rect(modelData[0], modelData[1], modelData[2], modelData[3])
+            sourceClipRect: modelData.crop
             asynchronous: true
             mipmap: true
             opacity: stage.phase === index + 2 ? 1 : 0
             visible: opacity > 0
-            Behavior on opacity { enabled: stage.running; NumberAnimation { duration: 145 } }
+            Behavior on opacity { enabled: stage.running; NumberAnimation { duration: 55 } }
             transform: Scale {
                 origin.x: pose.width / 2
-                origin.y: pose.modelData[4] * pose.ratio
+                origin.y: pose.modelData.seatY * pose.ratio
                 yScale: 1 + breathing.amount
             }
             SequentialAnimation {
