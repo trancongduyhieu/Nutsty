@@ -9,37 +9,33 @@ Số phiên bản có dạng `A.B.C`, ví dụ `1.2.0`:
 
 ## [Unreleased]
 
+## [3.5.0] - 2026-12-14
+
 ### Added
 - **Lời nổi xếp tầng**. Chọn mẫu 9 để từng từ hiện lần lượt từ trên xuống theo nhạc. Chữ uốn cong nhẹ, các từ đã hiện vẫn đứng yên khi từ tiếp theo xuất hiện. Phần hát bè trong ngoặc lướt vào bằng chữ nghiêng màu cam đào.
 - **Tùy chỉnh phông chữ**. Chọn phông riêng cho tiêu đề, tiêu đề phụ và phần chữ còn lại. Bạn có thể xem thử ngay trên những bài vừa nghe, với ba phông mới hỗ trợ tiếng Việt là Be Vietnam Pro, Lora và Nunito.
 - **Linh vật ngồi trên loa**. Trong Cài đặt, bé Nutsty đung đưa chân trên chiếc loa gỗ. Màng loa nảy theo tiếng trầm của bài đang phát và đứng yên khi bạn tạm dừng.
-
-### Changed
-- **Cài đặt có thanh bên**. Bạn có thể chuyển giữa sáu mục trong cùng một cửa sổ. Phần chọn biểu tượng và phông chữ chỉ mở rộng khi bạn bấm vào.
-- **Chọn biểu tượng ngay trong mục Giao diện**. Bấm vào một kiểu biểu tượng hoặc ô màu có sẵn để dùng ngay. Khi tự pha màu cho linh vật, bạn có thể xem thử trước khi bấm “Áp dụng màu”.
-- **Biểu tượng trên tai thỏ phản hồi khi rê chuột và bấm**. Đĩa vinyl xoay ở nút Thư viện, các thanh chỉnh âm trượt ở nút Cài đặt và chuông rung khi có thông báo mới. Nút Tải xuống hiện tiến độ ngay dưới mũi tên rồi chuyển thành dấu tích khi tải xong.
-
-### Fixed
-- **Kéo thanh màu ổn định hơn**. Khi bạn chỉnh sắc màu, độ đậm hoặc độ sáng của nền linh vật, hai thanh còn lại giữ nguyên vị trí.
-
-## [3.5.0] - 2026-12-14
-
-### Added
+- **Lời nổi phối cảnh**. Chọn mẫu 10 để chữ in hoa, xen kẽ nét đặc và nét viền, nằm trên một mặt phẳng nghiêng. Kéo lời sang trái, giữa hoặc phải màn hình thì hướng nghiêng đổi theo. Trong lúc chờ câu mới, các từ nhấp nhô như sóng.
+- **Lời nổi gợn nước**. Chọn mẫu 11 để một dải nước chảy từ trên xuống qua chữ, kèm những vệt mưa mảnh. Màu chữ lấy từ hình nền của bạn.
 - **Biểu tượng Đất nặn**. Thêm một kiểu biểu tượng Nutsty thứ sáu: ba vạch nặn bằng đất sét cam trên nền hồng.
 - **Tự chọn màu nền cho linh vật**. Trong Cài đặt → Giao diện → Biểu tượng ứng dụng, ô cầu vồng mở ba thanh Sắc màu, Độ đậm, Độ sáng và ô mã màu để bạn pha bất kỳ màu nào. Biểu tượng lớn bên trái đổi ngay khi bạn kéo, và chỉ được dùng khi bạn bấm “Áp dụng màu”.
 - **Linh vật không màu nền**. Chọn ô ca-rô để biểu tượng chỉ còn hình linh vật, không có khung vuông phía sau.
 - **Chọn nhanh vị trí lời bài hát**. Bạn có thể đặt lời bên trái, ở giữa hoặc bên phải màn hình. Bạn vẫn có thể kéo lời đến vị trí tùy ý hoặc chọn “Mặc định” để đặt lại.
 
 ### Changed
+- **Cài đặt có thanh bên**. Bạn có thể chuyển giữa sáu mục trong cùng một cửa sổ. Phần chọn biểu tượng và phông chữ chỉ mở rộng khi bạn bấm vào.
+- **Chọn biểu tượng ngay trong mục Giao diện**. Bấm vào một kiểu biểu tượng hoặc ô màu có sẵn để dùng ngay. Khi tự pha màu cho linh vật, bạn có thể xem thử trước khi bấm “Áp dụng màu”.
+- **Biểu tượng trên tai thỏ phản hồi khi rê chuột và bấm**. Đĩa vinyl xoay ở nút Thư viện, các thanh chỉnh âm trượt ở nút Cài đặt và chuông rung khi có thông báo mới. Nút Tải xuống hiện tiến độ ngay dưới mũi tên rồi chuyển thành dấu tích khi tải xong.
 - **Biểu tượng mới**. Nutsty giờ dùng biểu tượng viền trắng mảnh với ba vạch sóng nhạc trên thanh tác vụ, khay hệ thống, menu Start và Microsoft Store, thay cho đĩa than vàng cũ.
 - **Chữ giao diện dùng font Inter trên cả Linux và Windows**. Chữ trông giống nhau trên mọi máy, và Inter đi kèm Nutsty nên máy chưa cài font này vẫn hiển thị đúng.
 - **Bản Windows nhẹ hơn khoảng 30 MB**. Bộ cài không còn chứa những tệp Windows không dùng tới.
-- **Xem thử 8 kiểu Lời nổi ngay trong Cài đặt**. Rê chuột qua tên từng kiểu để xem lời bài đang phát trên hình nền của bạn. Nếu chưa có lời để hiển thị, Nutsty dùng một đoạn lời mẫu. Chỉ khi bạn bấm chọn, kiểu mới được áp dụng.
+- **Xem thử các kiểu Lời nổi ngay trong Cài đặt**. Rê chuột qua tên từng kiểu để xem lời bài đang phát trên hình nền của bạn. Nếu chưa có lời để hiển thị, Nutsty dùng một đoạn lời mẫu. Chỉ khi bạn bấm chọn, kiểu mới được áp dụng.
 - **Đổi bài nhanh hơn khi Nghe Cùng**. Khi biết bài tiếp theo trong hàng đợi của chủ phòng, Nutsty tải trước khoảng 12 giây đầu để bạn ít phải chờ hơn khi mạng yếu.
 - **Vào lại phòng nhanh hơn**. Khi bạn quay lại, Nutsty cập nhật ngay bài và vị trí chủ phòng đang nghe để bạn bắt nhịp sớm hơn.
 - **Nghe cùng nhau ít bị lệch nhịp hơn**. Khi hai bên chỉ lệch nhau một chút, Nutsty tăng hoặc giảm nhẹ tốc độ phát trong chốc lát để nhạc khớp lại mà không phải tua đột ngột.
 
 ### Fixed
+- **Kéo thanh màu ổn định hơn**. Khi bạn chỉnh sắc màu, độ đậm hoặc độ sáng của nền linh vật, hai thanh còn lại giữ nguyên vị trí.
 - **Ảnh đại diện không còn hiện mãi sau khi bạn bè mất kết nối**. Nếu một người đóng ứng dụng đột ngột hoặc mất mạng, Nutsty sẽ tự gỡ ảnh của họ khỏi danh sách người đang Nghe Cùng sau một lúc.
 - **Tua liên tục không còn bị kéo về vị trí cũ**. Khi bạn tua nhiều lần liên tiếp, Nutsty ưu tiên vị trí cuối cùng bạn chọn và bỏ qua các lệnh tua cũ đến muộn.
 
