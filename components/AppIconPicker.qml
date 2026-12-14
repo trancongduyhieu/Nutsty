@@ -22,7 +22,7 @@ ColumnLayout {
         { id: "gold", label: I18n.tr("Viền vàng", "Gold") },
         { id: "mono", label: I18n.tr("Đơn sắc", "Mono") },
         { id: "pixel", label: I18n.tr("Điểm ảnh", "Pixel") },
-        { id: "glass", label: I18n.tr("Kính lỏng", "Liquid glass") }
+        { id: "glass", label: I18n.tr("Kính lỏng", "Glass") }
     ]
     readonly property var mascots: [
         { id: "honey", label: I18n.tr("Mật ong", "Honey") },
@@ -41,7 +41,7 @@ ColumnLayout {
         { hex: "a5c8a8", label: I18n.tr("Xanh bạc hà", "Mint") },
         { hex: "93addc", label: I18n.tr("Xanh lam", "Blue") },
         { hex: "a892c8", label: I18n.tr("Tím hoa cà", "Lilac") },
-        { hex: "2c2346", label: I18n.tr("Tím đêm", "Midnight violet") }
+        { hex: "2c2346", label: I18n.tr("Tím than", "Deep violet") }
     ]
     readonly property bool mascotSelected: mascots.some(option => option.id === mood)
     readonly property var selectedOption: logos.concat(mascots).find(option => option.id === mood) || logos[0]
@@ -422,12 +422,14 @@ ColumnLayout {
             color: Theme.textSecondary
         }
 
+        // Both strips share one column count, so logos and mascots line up in the same columns
         GridLayout {
+            id: grid
+            readonly property int slots: Math.max(root.logos.length, root.mascots.length)
             Layout.fillWidth: true
             columnSpacing: 4
             rowSpacing: 4
-            columns: width >= strip.options.length * 64 + (strip.options.length - 1) * columnSpacing
-                     ? strip.options.length : 3
+            columns: width >= slots * 64 + (slots - 1) * columnSpacing ? slots : 3
 
             Repeater {
                 model: root.visible ? strip.options : []
@@ -436,6 +438,7 @@ ColumnLayout {
                     id: tile
                     required property var modelData
                     readonly property bool selected: root.mood === modelData.id
+                    readonly property bool mascot: root.mascots.some(option => option.id === modelData.id)
                     text: modelData.label
                     Layout.fillWidth: true
                     Layout.preferredWidth: 1
@@ -447,8 +450,13 @@ ColumnLayout {
                     Accessible.name: text
                     Accessible.checkable: true
                     Accessible.checked: selected
-                    onClicked: if (!selected || root.failed)
-                        root.selected(selected ? root.selection : modelData.id)
+                    // A mascot keeps the background already chosen, so trying faces does not reset it
+                    onClicked: {
+                        root.editing = false;
+                        if (!selected || root.failed)
+                            root.selected(selected ? root.selection
+                                : modelData.id + (mascot && root.chosenTint ? "@" + root.chosenTint : ""));
+                    }
 
                     PickerTip {
                         visible: tile.hovered && tileLabel.truncated
@@ -466,13 +474,12 @@ ColumnLayout {
                     contentItem: Column {
                         spacing: 3
 
-                        Image {
+                        // Mascots wear the background in use (or the one being previewed)
+                        IconArt {
                             anchors.horizontalCenter: parent.horizontalCenter
-                            width: 36; height: 36
-                            sourceSize: Qt.size(72, 72)
-                            fillMode: Image.PreserveAspectFit
-                            asynchronous: true
-                            source: tile.selected && root.customSource ? root.customSource : root.bundledArt(tile.modelData.id)
+                            size: 36
+                            choice: tile.modelData.id
+                            tint: tile.mascot ? root.shownTint : ""
                         }
 
                         Text {
@@ -487,6 +494,12 @@ ColumnLayout {
                         }
                     }
                 }
+            }
+
+            // Empty cells keep a shorter strip on the same columns as the longer one
+            Repeater {
+                model: grid.columns === grid.slots ? grid.slots - strip.options.length : 0
+                delegate: Item { Layout.fillWidth: true; Layout.preferredWidth: 1 }
             }
         }
     }
