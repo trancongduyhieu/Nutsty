@@ -411,7 +411,7 @@ Scope {
     // (also resting the pointer on the center notch brings the lever)
     property string gachaMode: "sometimes"
     // the bass is measured while either effect wants it
-    readonly property bool bassWanted: bassPulseEnabled || notchBassEnabled
+    readonly property bool bassWanted: bassPulseEnabled || notchBassEnabled || settingsModal.speakerVisible
     property var bassSlotsByKey: ({})        // track key -> {hit, body}, 0..255 per 25 ms, the last few tracks only
     property var bassFailedKeys: ({})        // measured and failed this session: not retried
     property string bassPrefetchKey: ""
@@ -4678,6 +4678,10 @@ Scope {
         // Google Account / Cloud Settings Modal
         SettingsModal {
             id: settingsModal
+            speakerHits: speakerVisible && win.currentBassSlots ? win.currentBassSlots.hit : null
+            speakerTime: speakerVisible ? win.currentTime : 0
+            speakerStamp: speakerVisible ? win.currentTimeStampMs : 0
+            speakerPlaying: win.isPlaying && !win.isLoadingAudio && win.isWindowEffectivelyActive && !win.liteMode && win.volume > 0
             objectName: "settingsModal"
             accountSync: accountSync
             spotifySync: spotifySync

@@ -46,6 +46,11 @@ Rectangle {
     property bool liteModeAutoActive: false
     property int crossfadeSeconds: 6
     property bool autoMixEnabled: false
+    readonly property bool speakerVisible: companion.visible && companion.animate
+    property var speakerHits: null
+    property real speakerTime: 0
+    property real speakerStamp: 0
+    property bool speakerPlaying: false
     property bool bassPulseEnabled: true
     // Fully bit-perfect lossless holds the DAC alone: AutoMix cannot run
     property bool autoMixLocked: false
@@ -864,10 +869,6 @@ Rectangle {
             onClicked: root.closeAllDropdowns()
         }
 
-        TapHandler { onPressedChanged: if (pressed) companion.activity() }
-        WheelHandler { blocking: false; onWheel: companion.activity() }
-        Keys.onPressed: event => { companion.activity(); event.accepted = false }
-
         readonly property bool compact: width < 720
         readonly property bool reduced: Theme.scrollLiteMode || root.liteMode === "on" || (root.liteMode === "auto" && root.liteModeAutoActive)
         readonly property var tabs: [
@@ -956,7 +957,10 @@ Rectangle {
                 anchors.bottomMargin: 58
                 height: Math.min(206, rail.width * 206 / 190, Math.max(0, rail.height - navigation.y - navigation.height - 78))
                 visible: !dialog.compact && height >= 88
-                accentColor: root.accentColor
+                hits: root.speakerHits
+                playhead: root.speakerTime
+                stamp: root.speakerStamp
+                playing: root.speakerPlaying
                 animate: !dialog.reduced && root.visible
             }
             Text {
