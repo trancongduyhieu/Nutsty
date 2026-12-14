@@ -2045,137 +2045,16 @@ Item {
                     rotation: lidImg.rotation; scale: lidImg.scale; z: lidImg.z
                 opacity: hopper.sitOp
                 visible: opacity > 0
-                Item {
+                SeatedMascot {
                     id: mascot
-                    readonly property real k: 213 / 915          // cao 213: chân buông trước thân hộp, tránh nhãn giấy
+                    animate: !win.lite && shoeBox.visible
+                    texScale: win.texScale
+                    lift: shoeBox.lift
                     readonly property real seatX: 720 - shoeBox.sh.lid[0]
                     readonly property real seatY: 568 - shoeBox.sh.lid[1]   // mép trước mặt nắp
                     x: seatX - 210 * k; y: seatY - 519 * k
                     // khom lấy đà trước khi nhảy, nhún khi đáp lại lên nắp (neo ở mông)
                     transform: Scale { origin.x: 210 * mascot.k; origin.y: 519 * mascot.k; yScale: 1 - 0.08 * hopper.crouch; xScale: 1 + 0.04 * hopper.crouch }
-                    width: 420 * k; height: 915 * k
-
-                    // đung đưa: hai chân lệch nửa nhịp; nhìn chính diện nên chân đá ra trước thì cẳng ngắn lại
-                    // một đồng hồ chung; mỗi chuyển động một chu kỳ riêng lệch nhau nên không bao giờ lặp khớp
-                    property real t: 0
-                    FrameAnimation { running: !win.lite && shoeBox.visible; onTriggered: mascot.t += frameTime }
-                    readonly property real phase: t * 2 * Math.PI / 1.9
-                    // chân phải chậm hơn chút và trôi nhịp, không đối xứng như soi gương
-                    function legPhase(side) { return side === "l" ? phase : phase * 0.93 + Math.PI + 0.4 * Math.sin(t * 0.37); }
-                    function kick(side) { return (1 + Math.sin(legPhase(side))) / 2 * (side === "l" ? 1 : 0.85); }
-                    // thân: thở (co giãn dọc neo ở chỗ ngồi), ngả ngược chiều chân đá trễ một nhịp, lắc chậm, hông nhún khi đá
-                    readonly property real breathe: 0.015 * Math.sin(t * 2 * Math.PI / 3.6)
-                    readonly property real lean: amp * 1.1 * Math.sin(phase - 0.5) + 0.6 * Math.sin(t * 2 * Math.PI / 6.5)
-                    readonly property real bob: amp * 0.5 * Math.abs(Math.sin(phase - 0.3))
-                    property real amp: win.lite ? 0 : 1
-                    Behavior on amp { NumberAnimation { duration: 900; easing.type: Easing.InOutSine } }
-                    // lúc đung đưa lúc ngồi yên, nghỉ ngắn rồi đung tiếp, không đều như máy
-                    Timer {
-                        id: restTimer
-                        running: !win.lite; repeat: false
-                        interval: 7000
-                        onTriggered: {
-                            var resting = mascot.amp > 0.5;
-                            mascot.amp = resting ? 0.15 : 1;
-                            interval = resting ? 1800 + Math.random() * 1800 : 6000 + Math.random() * 6000;
-                            start();
-                        }
-                    }
-
-                    Image { sourceSize.width: Math.ceil(width * win.texScale); asynchronous: true;
-                        source: win.asset("render/mascot_seat_shadow.png")
-                        x: 46 * mascot.k; y: 515 * mascot.k
-                        width: 328 * mascot.k; height: 40 * mascot.k
-                        opacity: 0.32
-                        smooth: true
-                    }
-
-                    Item {
-                        anchors.fill: parent
-                        layer.enabled: !win.lite
-                        layer.effect: MultiEffect {
-                            shadowEnabled: true; shadowColor: "#2a1608"; shadowOpacity: 0.32
-                            shadowBlur: 0.45; shadowHorizontalOffset: 3; shadowVerticalOffset: 2
-                        }
-                        Repeater {
-                            model: [
-                                { side: "l", box: [70, 538, 191, 908], pivot: [79.5, 18], off: 0 },
-                                { side: "r", box: [191, 538, 360, 913], pivot: [70, 18], off: Math.PI }
-                            ]
-                            Image { sourceSize.width: Math.ceil(width * win.texScale); asynchronous: true;
-                                readonly property real kick: mascot.kick(modelData.side) * (1 + 0.8 * shoeBox.lift)
-                                source: win.asset("render/mascot_leg_" + modelData.side + ".png")
-                                x: modelData.box[0] * mascot.k; y: modelData.box[1] * mascot.k
-                                width: (modelData.box[2] - modelData.box[0]) * mascot.k
-                                height: (modelData.box[3] - modelData.box[1]) * mascot.k
-                                smooth: true; mipmap: true
-                                transform: [
-                                    Scale {
-                                        origin.x: modelData.pivot[0] * mascot.k; origin.y: modelData.pivot[1] * mascot.k
-                                        yScale: 1 - 0.13 * mascot.amp * kick
-                                        xScale: 1 + 0.04 * mascot.amp * kick
-                                    },
-                                    Rotation {
-                                        origin.x: modelData.pivot[0] * mascot.k; origin.y: modelData.pivot[1] * mascot.k
-                                        angle: 4 * mascot.amp * Math.sin(mascot.legPhase(modelData.side) + 0.6) * (modelData.side === "l" ? 1 : -1)
-                                    }
-                                ]
-                            }
-                        }
-                        Item {
-                            id: mascotUpper
-                            width: 420 * mascot.k; height: 556 * mascot.k
-                            // neo ở giữa chỗ ngồi: thân ngả và thở quanh mông, đùi gần trục nên đầu gối gần như đứng yên
-                            transform: [
-                                Scale { origin.x: 210 * mascot.k; origin.y: 540 * mascot.k; yScale: 1 + mascot.breathe; xScale: 1 - mascot.breathe * 0.3 },
-                                Rotation { origin.x: 210 * mascot.k; origin.y: 540 * mascot.k; angle: mascot.lean },
-                                Translate { y: -mascot.bob }
-                            ]
-                            Image { sourceSize.width: Math.ceil(width * win.texScale); asynchronous: true;
-                                anchors.fill: parent
-                                source: win.asset("render/mascot_body.png")
-                                smooth: true; mipmap: true
-                            }
-                        Image { sourceSize.width: Math.ceil(width * win.texScale); asynchronous: true;
-                            id: mascotLids
-                            source: win.asset("render/mascot_face_closed.png")
-                            x: 130 * mascot.k; y: 106 * mascot.k
-                            width: 154 * mascot.k; height: 104 * mascot.k
-                            smooth: true; mipmap: true
-                            opacity: 0
-                        }
-                        }
-                    }
-
-                    // chớp mắt: phần lớn là chớp nhanh, đôi khi chớp hai lần, đôi khi nhắm mắt tận hưởng một lúc
-                    SequentialAnimation {
-                        id: blinkAnim
-                        property int hold: 90
-                        NumberAnimation { target: mascotLids; property: "opacity"; to: 1; duration: 70; easing.type: Easing.InQuad }
-                        PauseAnimation { duration: blinkAnim.hold }
-                        NumberAnimation { target: mascotLids; property: "opacity"; to: 0; duration: 150; easing.type: Easing.OutQuad }
-                    }
-                    SequentialAnimation {
-                        id: doubleBlink
-                        NumberAnimation { target: mascotLids; property: "opacity"; to: 1; duration: 60; easing.type: Easing.InQuad }
-                        PauseAnimation { duration: 60 }
-                        NumberAnimation { target: mascotLids; property: "opacity"; to: 0; duration: 110 }
-                        PauseAnimation { duration: 120 }
-                        NumberAnimation { target: mascotLids; property: "opacity"; to: 1; duration: 60; easing.type: Easing.InQuad }
-                        PauseAnimation { duration: 70 }
-                        NumberAnimation { target: mascotLids; property: "opacity"; to: 0; duration: 150; easing.type: Easing.OutQuad }
-                    }
-                    Timer {
-                        running: !win.lite; repeat: true
-                        interval: 3200
-                        onTriggered: {
-                            var r = Math.random();
-                            if (r < 0.18) { blinkAnim.hold = 1300 + Math.random() * 900; blinkAnim.restart(); }
-                            else if (r < 0.33) doubleBlink.restart();
-                            else { blinkAnim.hold = 90; blinkAnim.restart(); }
-                            interval = 2400 + Math.random() * 3600;
-                        }
-                    }
                 }
                 }
 

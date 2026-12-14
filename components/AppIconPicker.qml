@@ -119,12 +119,6 @@ ColumnLayout {
             visible: root.mascotSelected
             spacing: 10
 
-            Rectangle {
-                Layout.fillWidth: true
-                implicitHeight: 1
-                color: Qt.rgba(1, 1, 1, 0.12)
-            }
-
             Text {
                 text: I18n.tr("Màu nền linh vật", "Mascot background")
                       + (root.shownTint ? " · " + root.tintLabel(root.shownTint) : "")
@@ -378,12 +372,6 @@ ColumnLayout {
         property string title
         property var options
         spacing: 8
-
-        Rectangle {
-            Layout.fillWidth: true
-            implicitHeight: 1
-            color: Qt.rgba(1, 1, 1, 0.12)
-        }
 
         Text {
             text: strip.title

@@ -33,22 +33,16 @@ Item {
     property int audition: 0
     readonly property var meta: LyricsPresets.get(audition || selectedId)
     onRunningChanged: if (!running) audition = 0
-    implicitHeight: strip.y + strip.height + 10
+    implicitHeight: styleButton.y + styleButton.height + (expanded ? strip.height + 8 : 0)
     readonly property bool narrow: width < 470
-    Text {
-        text: I18n.tr("Kiểu hiển thị", "Display style")
-        font.family: Theme.fontFamily
-        font.pixelSize: 14
-        font.bold: true
-        color: Theme.textPrimary
-    }
+    property bool expanded: false
+    onExpandedChanged: if (!expanded) audition = 0
+    onVisibleChanged: if (!visible) expanded = false
 
     LyricsPresetPreview {
         id: preview
-        x: strip.width + 20
-        y: strip.y
-        width: parent.width - x
-        height: strip.height - (customizeBtn.visible ? 38 : 24)
+        width: parent.width
+        height: Math.min(216, width * 0.34)
         radius: 10
         layer.enabled: root.running
         layer.effect: MultiEffect {
@@ -85,24 +79,60 @@ Item {
         layer.enabled: true
     }
 
-    Text {
-        anchors.left: preview.left
-        anchors.right: customizeBtn.visible ? customizeBtn.left : preview.right
-        anchors.rightMargin: 6
-        anchors.verticalCenter: customizeBtn.verticalCenter
-        text: root.meta.id === 2 ? I18n.tr("5 dòng · Làm mờ các câu xung quanh", "5 lines · Surrounding lines fade")
-                                 : I18n.tr(root.meta.subtitleVi, root.meta.subtitleEn)
-        font.family: Theme.fontFamily
-        font.pixelSize: 11
-        color: Theme.textSecondary
-        elide: Text.ElideRight
+    AbstractButton {
+        id: styleButton
+        y: preview.height + 12
+        width: parent.width - (customizeBtn.visible ? customizeBtn.width + 16 : 0)
+        height: 38
+        text: I18n.tr("Kiểu hiển thị", "Display style")
+        Accessible.name: text + " " + currentStyle.text
+        onClicked: root.expanded = !root.expanded
+        Keys.onReturnPressed: clicked()
+        Keys.onEscapePressed: root.expanded = false
+        contentItem: Item {
+            Text {
+                id: label
+                anchors.verticalCenter: parent.verticalCenter
+                text: styleButton.text
+                font.family: Theme.fontFamily
+                font.pixelSize: 14
+                font.bold: true
+                color: Theme.textPrimary
+            }
+            Text {
+                id: currentStyle
+                anchors.left: label.right
+                anchors.leftMargin: 12
+                anchors.right: arrow.left
+                anchors.rightMargin: 12
+                anchors.verticalCenter: parent.verticalCenter
+                horizontalAlignment: Text.AlignRight
+                elide: Text.ElideRight
+                readonly property var preset: LyricsPresets.get(root.selectedId)
+                text: I18n.tr(preset.titleVi, preset.titleEn).replace(/^.*?: /, "")
+                font.family: Theme.fontFamily
+                font.pixelSize: 13
+                color: styleButton.visualFocus || styleButton.hovered ? root.accentColor : Theme.textPrimary
+            }
+            AppIcon {
+                id: arrow
+                anchors.right: parent.right
+                anchors.rightMargin: 8
+                anchors.verticalCenter: parent.verticalCenter
+                source: "../assets/icons/go-down-symbolic.svg"
+                iconSize: 12
+                color: currentStyle.color
+                rotation: root.expanded ? 180 : 0
+                Behavior on rotation { NumberAnimation { duration: 160 } }
+            }
+        }
     }
 
     Button {
         id: customizeBtn
-        visible: root.selectedId === 8 && root.meta.id === 8
+        visible: root.selectedId === 8
         anchors.right: parent.right
-        y: preview.y + preview.height + (strip.height - preview.height - height) / 2
+        anchors.verticalCenter: styleButton.verticalCenter
         text: I18n.tr("Tùy chỉnh", "Customize")
         font.family: Theme.fontFamily
         font.pixelSize: 12
@@ -118,8 +148,9 @@ Item {
 
     Column {
         id: strip
-        y: 25
-        width: Math.min(170, Math.max(132, parent.width * 0.28))
+        visible: root.expanded
+        y: styleButton.y + styleButton.height + 6
+        width: parent.width
         Repeater {
             id: samples
             model: LyricsPresets.list
@@ -129,7 +160,7 @@ Item {
                 required property var modelData
                 readonly property bool chosen: root.selectedId === modelData.id
                 width: strip.width
-                height: 26
+                height: 32
                 hoverEnabled: true
                 focusPolicy: Qt.StrongFocus
                 Accessible.name: I18n.tr(modelData.titleVi, modelData.titleEn)
@@ -147,8 +178,15 @@ Item {
                 Keys.onDownPressed: samples.itemAt(Math.min(samples.count-1,index+1)).forceActiveFocus(Qt.TabFocusReason)
                 Keys.onReturnPressed: clicked()
                 Keys.onEnterPressed: clicked()
-                Keys.onEscapePressed: root.audition = 0
-                onClicked: root.picked(modelData.id)
+                Keys.onEscapePressed: {
+                    root.expanded = false
+                    styleButton.forceActiveFocus()
+                }
+                onClicked: {
+                    root.picked(modelData.id)
+                    root.expanded = false
+                    styleButton.forceActiveFocus()
+                }
 
                 background: Rectangle {
                     radius: 6

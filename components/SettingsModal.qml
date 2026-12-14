@@ -68,7 +68,18 @@ Rectangle {
     Timer { id: cacheDoneTimer; interval: 2400; onTriggered: root.cacheJustCleaned = false }
     property string canvasPreference: "apple_first"
     property int currentTab: 0 // 0: Account, 1: Desktop Lyrics, 2: Playback, 3: Appearance, 4: Shortcuts, 5: App (header order 0, 2, 3, 1, 4, 5)
-    onCurrentTabChanged: if (typeof settingsFlickable !== "undefined") settingsFlickable.contentY = 0
+    property var scrollOffsets: ({})
+    onCurrentTabChanged: {
+        if (!settingsFlickable || !dialog) return
+        root.closeAllDropdowns()
+        settingsFlickable.cancelFlick()
+        Qt.callLater(restoreOffset)
+        if (visible && !dialog.reduced) reveal.restart()
+    }
+    function restoreOffset() {
+        settingsFlickable.contentY = Math.min(scrollOffsets[currentTab] || 0,
+            Math.max(0, settingsFlickable.contentHeight - settingsFlickable.height))
+    }
     property bool desktopLyricsEnabled: true
     property bool taskbarLyricsEnabled: true
     property bool discordPresenceEnabled: false
@@ -170,6 +181,8 @@ Rectangle {
     onVisibleChanged: {
         if (visible) root.refreshCacheUsageRequested();
         if (!visible) {
+            scrollOffsets = ({});
+            settingsFlickable.contentY = 0;
             closeAllDropdowns();
             if (root.isProcessing) {
                 root.isProcessing = false;
@@ -512,8 +525,7 @@ Rectangle {
         }
     }
 
-    // Clear glass pill of the Settings rows (icon + label, spinner while busy), same look as the
-    // secondary buttons of the playlist panels: faint accent fill, accent hairline, light top edge
+    // Secondary actions share a transparent surface and show a spinner while busy.
     component BackupPillButton: Rectangle {
         id: pill
         property string label: ""
@@ -529,28 +541,15 @@ Rectangle {
         height: 32
         width: pillRow.implicitWidth + 26
         radius: 16
-        color: Qt.rgba(pill.tone.r, pill.tone.g, pill.tone.b, pill.hot ? 0.20 : 0.08)
+        color: pill.hot || pill.danger ? Qt.rgba(pill.tone.r, pill.tone.g, pill.tone.b, 0.12) : "transparent"
         border.width: 1
-        border.color: Qt.rgba(pill.tone.r, pill.tone.g, pill.tone.b, pill.hot ? 0.60 : 0.32)
+        border.color: pill.hot || pill.danger ? Qt.rgba(pill.tone.r, pill.tone.g, pill.tone.b, 0.45) : Qt.rgba(1,1,1,0.16)
         opacity: pill.locked ? 0.45 : 1.0
         scale: pillMouse.pressed ? 0.96 : 1.0
         Behavior on scale { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
         Behavior on color { ColorAnimation { duration: 150 } }
         Behavior on border.color { ColorAnimation { duration: 150 } }
         Behavior on opacity { NumberAnimation { duration: 150 } }
-
-        Rectangle {
-            anchors.horizontalCenter: parent.horizontalCenter
-            y: 1
-            width: parent.width - 2 * pill.radius
-            height: 1
-            gradient: Gradient {
-                orientation: Gradient.Horizontal
-                GradientStop { position: 0.0; color: Qt.rgba(1, 1, 1, 0) }
-                GradientStop { position: 0.5; color: Qt.rgba(1, 1, 1, 0.22) }
-                GradientStop { position: 1.0; color: Qt.rgba(1, 1, 1, 0) }
-            }
-        }
 
         Row {
             id: pillRow
@@ -763,6 +762,56 @@ Rectangle {
 
     readonly property string heavyFontFamily: (montserratBlackFont.status === FontLoader.Ready && montserratBlackFont.name !== "") ? montserratBlackFont.name : "Montserrat"
 
+    component ServiceRow: RowLayout {
+        id: service
+        required property string provider
+        required property bool waiting
+        required property string icon
+        required property color accent
+        signal activate()
+        Layout.fillWidth: true
+        Layout.preferredHeight: 48
+        spacing: 14
+        AppIcon {
+            Layout.preferredWidth: 44
+            iconSize: 26
+            source: service.icon
+            color: Theme.textPrimary
+        }
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 3
+            Text {
+                text: service.provider
+                font: AppFonts.textFont("subheading", 15, Font.Bold)
+                color: Theme.textPrimary
+            }
+            Text {
+                Layout.fillWidth: true
+                text: service.waiting ? I18n.tr("Đang chờ đăng nhập trên trình duyệt…", "Waiting for browser sign-in…")
+                                      : I18n.tr("Chưa kết nối", "Not connected")
+                font: AppFonts.textFont("global", 12)
+                color: Theme.textSecondary
+                elide: Text.ElideRight
+            }
+        }
+        Button {
+            id: connectButton
+            text: service.waiting ? I18n.tr("Hủy", "Cancel") : I18n.tr("Kết nối", "Connect")
+            Accessible.name: text + " " + service.provider
+            font: AppFonts.textFont("global", 13, Font.DemiBold)
+            horizontalPadding: 18
+            verticalPadding: 8
+            palette.buttonText: service.waiting ? Theme.textPrimary : "#14100a"
+            background: Rectangle {
+                radius: 8
+                color: service.waiting ? "transparent" : connectButton.hovered ? Qt.lighter(service.accent, 1.1) : service.accent
+                border.color: connectButton.visualFocus ? Theme.textPrimary : Qt.rgba(1,1,1,0.16)
+            }
+            onClicked: service.activate()
+        }
+    }
+
     // Click on backdrop dismisses modal
     MouseArea {
         anchors.fill: parent
@@ -775,14 +824,8 @@ Rectangle {
     // =========================================================================
     LiquidGlass {
         id: dialog
-        width: Math.min(600, root.width - 32)
-        height: {
-            if (root.currentTab === 1) {
-                return Math.min(634, root.height - 48);
-            } else {
-                return root.isLoggedIn ? Math.min(660, root.height - 48) : Math.min(680, root.height - 48);
-            }
-        }
+        width: Math.min(960, root.width - 32)
+        height: Math.min(680, root.height - 48)
         anchors.centerIn: parent
         radius: 20
         displacement: 22.0
@@ -821,9 +864,109 @@ Rectangle {
             onClicked: root.closeAllDropdowns()
         }
 
+        readonly property bool compact: width < 720
+        readonly property bool reduced: Theme.scrollLiteMode || root.liteMode === "on" || (root.liteMode === "auto" && root.liteModeAutoActive)
+        readonly property var tabs: [
+            {tab: 0, label: I18n.tr("Tài khoản", "Account"), icon: "system-users-symbolic"},
+            {tab: 2, label: I18n.tr("Phát nhạc", "Playback"), icon: "media-playback-start-symbolic"},
+            {tab: 3, label: I18n.tr("Giao diện", "Appearance"), icon: "material/ms-palette"},
+            {tab: 1, label: I18n.tr("Lời nổi", "Desktop lyrics"), icon: "material/ms-music_note"},
+            {tab: 4, label: I18n.tr("Phím tắt", "Shortcuts"), icon: "keyboard-symbolic"},
+            {tab: 5, label: I18n.tr("Ứng dụng", "App"), icon: "preferences-system-symbolic"}
+        ]
+        Item {
+            id: rail
+            anchors.left: parent.left
+            anchors.leftMargin: dialog.compact ? 8 : 16
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            width: dialog.compact ? 42 : dialog.width < 840 ? 158 : 190
+            z: 5
+            Text {
+                visible: !dialog.compact
+                x: 12
+                y: 24
+                text: I18n.tr("Cài đặt", "Settings")
+                font: AppFonts.textFont("heading", 24, Font.Bold)
+                color: Theme.textPrimary
+            }
+            Column {
+                id: navigation
+                width: parent.width
+                y: dialog.compact ? 18 : 80
+                spacing: 4
+                Repeater {
+                    id: tabs
+                    model: dialog.tabs
+                    delegate: AbstractButton {
+                        id: nav
+                        required property var modelData
+                        required property int index
+                        readonly property bool selected: root.currentTab === modelData.tab
+                        width: navigation.width
+                        height: Math.min(44, Math.floor((rail.height - navigation.y - 32) / 6))
+                        hoverEnabled: true
+                        text: modelData.label
+                        Accessible.role: Accessible.PageTab
+                        Accessible.selected: selected
+                        ToolTip.visible: dialog.compact && hovered
+                        ToolTip.text: text
+                        onClicked: root.currentTab = modelData.tab
+                        Keys.onReturnPressed: clicked()
+                        Keys.onEnterPressed: clicked()
+                        Keys.onDownPressed: tabs.itemAt((index + 1) % tabs.count).forceActiveFocus(Qt.TabFocusReason)
+                        Keys.onUpPressed: tabs.itemAt((index + tabs.count - 1) % tabs.count).forceActiveFocus(Qt.BacktabFocusReason)
+                        background: Rectangle {
+                            radius: 10
+                            color: nav.selected ? root.accentColor : nav.hovered ? Qt.rgba(1,1,1,0.09) : "transparent"
+                            border.color: nav.visualFocus ? Theme.textPrimary : "transparent"
+                            Behavior on color { enabled: !dialog.reduced; ColorAnimation { duration: 120 } }
+                        }
+                        contentItem: Item {
+                            AppIcon {
+                                x: dialog.compact ? (parent.width - width) / 2 : 12
+                                anchors.verticalCenter: parent.verticalCenter
+                                source: "../assets/icons/" + nav.modelData.icon + ".svg"
+                                iconSize: 19
+                                color: navLabel.color
+                            }
+                            Text {
+                                id: navLabel
+                                visible: !dialog.compact
+                                x: 43
+                                width: Math.max(0, parent.width - 47)
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: nav.text
+                                font: AppFonts.textFont("global", 15, nav.selected ? Font.Bold : Font.Normal)
+                                color: nav.selected ? "#14100a" : Theme.textPrimary
+                                elide: Text.ElideRight
+                            }
+                        }
+                    }
+                }
+            }
+            SeatedMascot {
+                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.bottom: parent.bottom
+                anchors.bottomMargin: 58
+                height: Math.min(196, Math.max(0, rail.height - navigation.y - navigation.height - 78))
+                visible: !dialog.compact && height >= 88
+                animate: !dialog.reduced && root.visible
+            }
+            Text {
+                visible: !dialog.compact && y > navigation.y + navigation.height
+                x: 12
+                y: parent.height - 38
+                text: I18n.tr("Nutsty ", "Nutsty ") + root.appVersion
+                font: AppFonts.textFont("global", 12, Font.Normal)
+                color: Theme.textSecondary
+            }
+        }
+
         ColumnLayout {
             anchors.fill: parent
-            anchors.margins: 24
+            anchors.margins: dialog.width < 840 ? 16 : 28
+            anchors.leftMargin: rail.x + rail.width + (dialog.width < 840 ? 16 : 36)
             spacing: 14
             z: 5
 
@@ -835,19 +978,23 @@ Rectangle {
                 Layout.preferredHeight: 32
 
                 Text {
-                    text: I18n.tr("Cài đặt", "Settings")
-                    font: AppFonts.textFont("heading", 20, Font.Bold)
+                    text: dialog.tabs.find(entry => entry.tab === root.currentTab)?.label ?? ""
+                    font: AppFonts.textFont("heading", 26, Font.Bold)
                     color: Theme.textPrimary
                 }
 
                 Item { Layout.fillWidth: true }
 
                 Rectangle {
-                    width: 32
-                    height: 32
+                    Layout.preferredWidth: 32
+                    Layout.preferredHeight: 32
                     radius: 16
-                    color: closeHover.hovered ? Qt.rgba(255, 255, 255, 0.12) : Qt.rgba(255, 255, 255, 0.05)
-                    border.color: closeHover.hovered ? Qt.rgba(255, 255, 255, 0.16) : Qt.rgba(255, 255, 255, 0.08)
+                    color: closeHover.hovered ? Qt.rgba(1,1,1,0.12) : "transparent"
+                    border.color: activeFocus ? root.accentColor : "transparent"
+                    activeFocusOnTab: true
+                    Keys.onReturnPressed: root.closeRequested()
+                    Keys.onSpacePressed: root.closeRequested()
+                    Accessible.name: I18n.tr("Đóng", "Close")
                     border.width: 1
                     Behavior on color { ColorAnimation { duration: 120 } }
 
@@ -856,7 +1003,7 @@ Rectangle {
                     AppIcon {
                         anchors.centerIn: parent
                         source: "../assets/icons/window-close-symbolic.svg"
-                        iconSize: 12
+                        iconSize: 16
                         color: closeHover.hovered ? "#ffffff" : Theme.textSecondary
                     }
 
@@ -869,213 +1016,21 @@ Rectangle {
             }
 
             // -----------------------------------------------------------------
-            // Tab Switcher (Frameless Underline Indicator ___ - Image 1 Style)
-            // -----------------------------------------------------------------
-            Item {
-                id: tabSwitcherRow
-                Layout.fillWidth: true
-                Layout.preferredHeight: 36
-
-                Row {
-                    id: tabsRow
-                    readonly property real labelsWidth: tab0Btn.width + tab1Btn.width + tab2Btn.width + tab3Btn.width + tab4Btn.width + tab5Btn.width
-                    spacing: Math.max(14, Math.min(24, Math.floor((tabSwitcherRow.width - labelsWidth - 8) / 5)))
-                    anchors.verticalCenter: parent.verticalCenter
-
-                    // Tab 0: Tài khoản
-                    Item {
-                        id: tab0Btn
-                        width: tab0Txt.implicitWidth
-                        height: 32
-
-                        Text {
-                            id: tab0Txt
-                            anchors.centerIn: parent
-                            text: I18n.tr("Tài khoản", "Account")
-                            font.family: Theme.fontFamily
-                            font.pixelSize: 14
-                            font.bold: root.currentTab === 0
-                            color: root.currentTab === 0 ? "#ffffff" : (tab0H.hovered ? "#ffffff" : Qt.rgba(255, 255, 255, 0.60))
-                            Behavior on color { ColorAnimation { duration: 120 } }
-                        }
-
-                        HoverHandler { id: tab0H }
-
-                        MouseArea {
-                            anchors.fill: parent
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: {
-                                root.closeAllDropdowns();
-                                root.currentTab = 0;
-                            }
-                        }
-                    }
-
-                    // Tab 2: Phát nhạc (numbers 0 and 1 stay as they were: shell.qml and the tray open them)
-                    Item {
-                        id: tab2Btn
-                        width: tab2Txt.implicitWidth
-                        height: 32
-
-                        Text {
-                            id: tab2Txt
-                            anchors.centerIn: parent
-                            text: I18n.tr("Phát nhạc", "Playback")
-                            font.family: Theme.fontFamily
-                            font.pixelSize: 14
-                            font.bold: root.currentTab === 2
-                            color: root.currentTab === 2 ? "#ffffff" : (tab2H.hovered ? "#ffffff" : Qt.rgba(255, 255, 255, 0.60))
-                            Behavior on color { ColorAnimation { duration: 120 } }
-                        }
-
-                        HoverHandler { id: tab2H }
-
-                        MouseArea {
-                            anchors.fill: parent
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: {
-                                root.closeAllDropdowns();
-                                root.currentTab = 2;
-                            }
-                        }
-                    }
-
-                    // Tab 3: Giao diện
-                    Item {
-                        id: tab3Btn
-                        width: tab3Txt.implicitWidth
-                        height: 32
-
-                        Text {
-                            id: tab3Txt
-                            anchors.centerIn: parent
-                            text: I18n.tr("Giao diện", "Appearance")
-                            font.family: Theme.fontFamily
-                            font.pixelSize: 14
-                            font.bold: root.currentTab === 3
-                            color: root.currentTab === 3 ? "#ffffff" : (tab3H.hovered ? "#ffffff" : Qt.rgba(255, 255, 255, 0.60))
-                            Behavior on color { ColorAnimation { duration: 120 } }
-                        }
-
-                        HoverHandler { id: tab3H }
-
-                        MouseArea {
-                            anchors.fill: parent
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: {
-                                root.closeAllDropdowns();
-                                root.currentTab = 3;
-                            }
-                        }
-                    }
-
-                    // Tab 1: Lời nổi
-                    Item {
-                        id: tab1Btn
-                        width: tab1Txt.implicitWidth
-                        height: 32
-
-                        Text {
-                            id: tab1Txt
-                            anchors.centerIn: parent
-                            text: I18n.tr("Lời nổi", "Desktop Lyrics")
-                            font.family: Theme.fontFamily
-                            font.pixelSize: 14
-                            font.bold: root.currentTab === 1
-                            color: root.currentTab === 1 ? "#ffffff" : (tab1H.hovered ? "#ffffff" : Qt.rgba(255, 255, 255, 0.60))
-                            Behavior on color { ColorAnimation { duration: 120 } }
-                        }
-
-                        HoverHandler { id: tab1H }
-
-                        MouseArea {
-                            anchors.fill: parent
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: {
-                                root.closeAllDropdowns();
-                                root.currentTab = 1;
-                            }
-                        }
-                    }
-
-                    // Tab 4: Phím tắt
-                    Item {
-                        id: tab4Btn
-                        width: tab4Txt.implicitWidth
-                        height: 32
-
-                        Text {
-                            id: tab4Txt
-                            anchors.centerIn: parent
-                            text: I18n.tr("Phím tắt", "Shortcuts")
-                            font.family: Theme.fontFamily
-                            font.pixelSize: 14
-                            font.bold: root.currentTab === 4
-                            color: root.currentTab === 4 ? "#ffffff" : (tab4H.hovered ? "#ffffff" : Qt.rgba(255, 255, 255, 0.60))
-                            Behavior on color { ColorAnimation { duration: 120 } }
-                        }
-
-                        HoverHandler { id: tab4H }
-
-                        MouseArea {
-                            anchors.fill: parent
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: {
-                                root.closeAllDropdowns();
-                                root.currentTab = 4;
-                            }
-                        }
-                    }
-
-                    // Tab 5: Ứng dụng
-                    Item {
-                        id: tab5Btn
-                        width: tab5Txt.implicitWidth
-                        height: 32
-
-                        Text {
-                            id: tab5Txt
-                            anchors.centerIn: parent
-                            text: I18n.tr("Ứng dụng", "App")
-                            font.family: Theme.fontFamily
-                            font.pixelSize: 14
-                            font.bold: root.currentTab === 5
-                            color: root.currentTab === 5 ? "#ffffff" : (tab5H.hovered ? "#ffffff" : Qt.rgba(255, 255, 255, 0.60))
-                            Behavior on color { ColorAnimation { duration: 120 } }
-                        }
-
-                        HoverHandler { id: tab5H }
-
-                        MouseArea {
-                            anchors.fill: parent
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: {
-                                root.closeAllDropdowns();
-                                root.currentTab = 5;
-                            }
-                        }
-                    }
-                }
-
-                // Sliding Underline Indicator (___) - The only active underline indicator
-                Rectangle {
-                    id: tabUnderline
-                    anchors.bottom: parent.bottom
-                    height: 2
-                    radius: 1
-                    color: root.currentTab === 1 ? root.accentColor : "#ffffff"
-                    readonly property Item activeBtn: [tab0Btn, tab1Btn, tab2Btn, tab3Btn, tab4Btn, tab5Btn][root.currentTab] || tab0Btn
-                    x: activeBtn.x
-                    width: activeBtn.width
-
-                    Behavior on x { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
-                    Behavior on width { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
-                }
-            }
-
-            // Flickable Container: Drag up/down with left mouse button, zero scrollbar column
             Flickable {
                 id: settingsFlickable
+                onContentYChanged: {
+                    if (root.visible && (moving || dragging))
+                        root.scrollOffsets[root.currentTab] = Math.max(0, contentY)
+                }
+                NumberAnimation {
+                    id: reveal
+                    target: scrollContentContainer
+                    property: "opacity"
+                    from: 0.55
+                    to: 1
+                    duration: 160
+                    easing.type: Easing.OutCubic
+                }
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 clip: true
@@ -1088,7 +1043,9 @@ Rectangle {
 
                 WheelHandler {
                     onWheel: event => {
-                        settingsFlickable.contentY = Math.max(0, Math.min(settingsFlickable.contentHeight - settingsFlickable.height, settingsFlickable.contentY - event.angleDelta.y));
+                        const delta = event.pixelDelta.y || event.angleDelta.y
+                        settingsFlickable.contentY = Math.max(0, Math.min(settingsFlickable.contentHeight - settingsFlickable.height, settingsFlickable.contentY - delta))
+                        root.scrollOffsets[root.currentTab] = settingsFlickable.contentY;
                     }
                 }
 
@@ -1117,7 +1074,6 @@ Rectangle {
                         anchors.top: parent.top
                         spacing: 18
                         visible: root.currentTab === 4
-                        readonly property color accent: (typeof win !== "undefined" && win.accentColor) ? win.accentColor : Theme.accent
 
                         Item {
                             width: parent.width
@@ -1156,9 +1112,9 @@ Rectangle {
                                 height: 32
                                 width: openPanelTxt.implicitWidth + 28
                                 radius: 16
-                                color: Qt.rgba(tab4Content.accent.r, tab4Content.accent.g, tab4Content.accent.b, openPanelH.hovered ? 0.30 : 0.18)
+                                color: openPanelH.hovered ? Qt.rgba(1,1,1,0.10) : "transparent"
                                 border.width: 1
-                                border.color: Qt.rgba(tab4Content.accent.r, tab4Content.accent.g, tab4Content.accent.b, 0.42)
+                                border.color: openPanelH.hovered ? root.accentColor : Qt.rgba(1,1,1,0.16)
                                 Behavior on color { ColorAnimation { duration: 120 } }
                                 HoverHandler { id: openPanelH }
                                 Text {
@@ -1183,7 +1139,7 @@ Rectangle {
 
                         ShortcutList {
                             width: parent.width
-                            accentColor: tab4Content.accent
+                            accentColor: Theme.textPrimary
                             columns: parent.width >= 640 ? 2 : 1
                         }
                     }
@@ -1198,6 +1154,12 @@ Rectangle {
                         anchors.top: parent.top
                         spacing: 14
                         visible: root.currentTab === 0
+
+                Text {
+                    text: I18n.tr("Dịch vụ kết nối", "Connected services")
+                    font: AppFonts.textFont("subheading", 17, Font.Bold)
+                    color: Theme.textPrimary
+                }
 
                 // Compact User Profile Row (When Logged In - Frameless)
                 Item {
@@ -1285,7 +1247,7 @@ Rectangle {
                             width: parent.width - 60
 
                             Text {
-                                text: root.accountName ? root.accountName : I18n.tr("Tài khoản Google", "Google Account")
+                                text: I18n.tr("Google", "Google")
                                 font.family: Theme.fontFamily
                                 font.pixelSize: 15
                                 font.bold: true
@@ -1295,7 +1257,7 @@ Rectangle {
                             }
 
                             Text {
-                                text: root.accountEmail ? root.accountEmail : I18n.tr("Đã kết nối đám mây", "Connected to Cloud")
+                                text: root.accountName.trim() || I18n.tr("Đã kết nối", "Connected")
                                 font.family: Theme.fontFamily
                                 font.pixelSize: 12
                                 color: Theme.textSecondary
@@ -1348,80 +1310,19 @@ Rectangle {
                     spacing: 8
                     visible: !root.isLoggedIn
 
-                    // 1-Click Native Browser Login Card
-                    Rectangle {
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: 44
-                        radius: 12
-                        color: root.isProcessing ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.35) : (browserLoginMouse.containsMouse ? Qt.lighter(root.accentColor, 1.12) : root.accentColor)
-                        border.color: Qt.rgba(255, 255, 255, 0.16)
-                        border.width: 1
-                        Behavior on color { ColorAnimation { duration: 120 } }
-
-                        RowLayout {
-                            anchors.fill: parent
-                            anchors.leftMargin: 16
-                            anchors.rightMargin: 12
-                            spacing: 8
-
-                            AppIcon {
-                                source: root.isProcessing ? "../assets/icons/process-working-symbolic.svg" : "../assets/icons/arrow-outward-symbolic.svg"
-                                iconSize: 14
-                                color: "#000000"
+                    ServiceRow {
+                        provider: I18n.tr("Google", "Google")
+                        icon: "../assets/icons/system-users-symbolic.svg"
+                        accent: root.accentColor
+                        waiting: root.isProcessing
+                        onActivate: {
+                            if (!waiting) {
+                                root.startBrowserLoginFlow()
+                                return
                             }
-
-                            Text {
-                                Layout.fillWidth: true
-                                text: root.isProcessing ? I18n.tr("Đang chờ đăng nhập trên trình duyệt...", "Waiting for browser login...") : I18n.tr("Đăng nhập Google qua Trình duyệt (1-Chạm)", "Sign in with Google via Browser (1-Click)")
-                                font.family: Theme.fontFamily
-                                font.pixelSize: 13
-                                font.bold: true
-                                color: "#000000"
-                                elide: Text.ElideRight
-                            }
-
-                            // Quick Cancel Button when process is waiting
-                            Rectangle {
-                                Layout.preferredWidth: 64
-                                Layout.preferredHeight: 28
-                                radius: 6
-                                visible: root.isProcessing
-                                color: cancelWaitMouse.containsMouse ? Qt.rgba(244, 63, 94, 0.35) : Qt.rgba(244, 63, 94, 0.20)
-                                border.color: Qt.rgba(244, 63, 94, 0.40)
-                                border.width: 1
-
-                                Text {
-                                    anchors.centerIn: parent
-                                    text: I18n.tr("Hủy", "Cancel")
-                                    font.family: Theme.fontFamily
-                                    font.pixelSize: 11
-                                    font.bold: true
-                                    color: "#ffffff"
-                                }
-
-                                MouseArea {
-                                    id: cancelWaitMouse
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: {
-                                        root.cancelBrowserLoginRequested();
-                                        root.isProcessing = false;
-                                        root.statusMessage = I18n.tr("Đã hủy chờ đăng nhập.", "Login cancelled.");
-                                    }
-                                }
-                            }
-                        }
-
-                        MouseArea {
-                            id: browserLoginMouse
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: root.isProcessing ? Qt.ArrowCursor : Qt.PointingHandCursor
-                            enabled: !root.isProcessing
-                            onClicked: {
-                                root.startBrowserLoginFlow();
-                            }
+                            root.cancelBrowserLoginRequested()
+                            root.isProcessing = false
+                            root.statusMessage = I18n.tr("Đã hủy chờ đăng nhập.", "Login cancelled.")
                         }
                     }
 
@@ -1501,7 +1402,7 @@ Rectangle {
                             width: parent.width - 60
 
                             Text {
-                                text: I18n.tr("Tài khoản Spotify", "Spotify Account")
+                                text: I18n.tr("Spotify", "Spotify")
                                 font.family: Theme.fontFamily
                                 font.pixelSize: 15
                                 font.bold: true
@@ -1511,7 +1412,7 @@ Rectangle {
                             }
 
                             Text {
-                                text: I18n.tr("Đã liên kết cookie • Sẵn sàng tải Canvas và Lời bài hát", "Cookie linked • Ready for Canvas & Lyrics")
+                                text: I18n.tr("Đã kết nối", "Connected")
                                 font.family: Theme.fontFamily
                                 font.pixelSize: 12
                                 color: Theme.textSecondary
@@ -1578,93 +1479,19 @@ Rectangle {
                     spacing: 8
                     visible: !(root.spotifySpdc && root.spotifySpdc.length > 10)
 
-                    Rectangle {
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: 44
-                        radius: 12
-                        color: root.spotifyAutoSyncing
-                               ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.35)
-                               : (spotifyBrowserMouse.containsMouse ? Qt.lighter(root.accentColor, 1.12) : root.accentColor)
-                        border.color: Qt.rgba(255, 255, 255, 0.16)
-                        border.width: 1
-                        Behavior on color { ColorAnimation { duration: 120 } }
-
-                        RowLayout {
-                            anchors.fill: parent
-                            anchors.leftMargin: 16
-                            anchors.rightMargin: 12
-                            spacing: 8
-
-                            AppIcon {
-                                source: root.spotifyAutoSyncing
-                                        ? "../assets/icons/process-working-symbolic.svg"
-                                        : "../assets/icons/arrow-outward-symbolic.svg"
-                                iconSize: 14
-                                color: "#000000"
-                                rotation: 0
-                                RotationAnimation on rotation {
-                                    loops: Animation.Infinite
-                                    from: 0
-                                    to: 360
-                                    duration: 900
-                                    running: root.spotifyAutoSyncing
-                                }
+                    ServiceRow {
+                        provider: I18n.tr("Spotify", "Spotify")
+                        icon: "../assets/icons/spotify-symbolic.svg"
+                        accent: root.accentColor
+                        waiting: root.spotifyAutoSyncing
+                        onActivate: {
+                            if (!waiting) {
+                                root.autoSyncSpotifyFromBrowsers()
+                                return
                             }
-
-                            Text {
-                                Layout.fillWidth: true
-                                text: root.spotifyAutoSyncing
-                                      ? I18n.tr("Đang chờ đăng nhập Spotify trên trình duyệt...", "Waiting for Spotify browser login...")
-                                      : I18n.tr("Đăng nhập Spotify qua Trình duyệt (1-Chạm)", "Sign in to Spotify via Browser (1-Click)")
-                                font.family: Theme.fontFamily
-                                font.pixelSize: 13
-                                font.bold: true
-                                color: "#000000"
-                                elide: Text.ElideRight
-                            }
-
-                            // Quick Cancel Button when process is waiting
-                            Rectangle {
-                                Layout.preferredWidth: 64
-                                Layout.preferredHeight: 28
-                                radius: 6
-                                visible: root.spotifyAutoSyncing
-                                color: cancelSpotifyWaitMouse.containsMouse ? Qt.rgba(244, 63, 94, 0.35) : Qt.rgba(244, 63, 94, 0.20)
-                                border.color: Qt.rgba(244, 63, 94, 0.40)
-                                border.width: 1
-
-                                Text {
-                                    anchors.centerIn: parent
-                                    text: I18n.tr("Hủy", "Cancel")
-                                    font.family: Theme.fontFamily
-                                    font.pixelSize: 11
-                                    font.bold: true
-                                    color: "#ffffff"
-                                }
-
-                                MouseArea {
-                                    id: cancelSpotifyWaitMouse
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: {
-                                        root.cancelSpotifyBrowserLoginRequested();
-                                        root.spotifyAutoSyncing = false;
-                                        root.spotifyStatusMessage = I18n.tr("Đã hủy chờ đăng nhập Spotify.", "Spotify login cancelled.");
-                                    }
-                                }
-                            }
-                        }
-
-                        MouseArea {
-                            id: spotifyBrowserMouse
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: root.spotifyAutoSyncing ? Qt.ArrowCursor : Qt.PointingHandCursor
-                            enabled: !root.spotifyAutoSyncing
-                            onClicked: {
-                                root.autoSyncSpotifyFromBrowsers();
-                            }
+                            root.cancelSpotifyBrowserLoginRequested()
+                            root.spotifyAutoSyncing = false
+                            root.spotifyStatusMessage = I18n.tr("Đã hủy chờ đăng nhập Spotify.", "Spotify login cancelled.")
                         }
                     }
 
@@ -1958,21 +1785,20 @@ Rectangle {
                 // =============================================================
                 Item {
                     Layout.fillWidth: true
-                    Layout.preferredHeight: 52
+                    id: syncGroup
+                    Layout.preferredHeight: syncSummary.height + accountSyncButtons.height + 14
                     visible: root.accountSync !== null
 
                     Column {
-                        anchors.left: parent.left
-                        anchors.right: accountSyncButtons.left
-                        anchors.rightMargin: 16
-                        anchors.verticalCenter: parent.verticalCenter
+                        id: syncSummary
+                        width: parent.width
                         spacing: 2
 
                         Text {
                             width: parent.width
                             text: I18n.tr("Đồng bộ giữa các máy", "Sync across devices")
                             font.family: Theme.fontFamily
-                            font.pixelSize: 13
+                            font.pixelSize: 17
                             font.bold: true
                             color: Theme.textPrimary
                             elide: Text.ElideRight
@@ -1992,8 +1818,8 @@ Rectangle {
 
                     Row {
                         id: accountSyncButtons
-                        anchors.right: parent.right
-                        anchors.verticalCenter: parent.verticalCenter
+                        anchors.top: syncSummary.bottom
+                        anchors.topMargin: 12
                         spacing: 8
 
                         BackupPillButton {
@@ -2563,7 +2389,7 @@ Rectangle {
 
                         Text {
                             width: parent.width
-                            text: I18n.tr("Lưu ra file JSON để chuyển sang máy khác hoặc khi cài lại ứng dụng",
+                            text: I18n.tr("Lưu thành tệp JSON để chuyển sang máy khác hoặc khi cài lại ứng dụng",
                                           "Save to a JSON file to move to another computer or after reinstalling")
                             font.family: Theme.fontFamily
                             font.pixelSize: 11
@@ -2581,7 +2407,7 @@ Rectangle {
                         spacing: 8
 
                         BackupPillButton {
-                            label: I18n.tr("Xuất file", "Export")
+                            label: I18n.tr("Xuất tệp", "Export")
                             iconSource: "../assets/icons/arrow-outward-symbolic.svg"
                             busy: root.playlistBackupBusy && root.playlistBackupPending === "export"
                             onActivated: {
@@ -2592,7 +2418,7 @@ Rectangle {
                         }
 
                         BackupPillButton {
-                            label: I18n.tr("Nhập file", "Import")
+                            label: I18n.tr("Nhập tệp", "Import")
                             iconSource: "../assets/icons/download-symbolic.svg"
                             busy: root.playlistBackupBusy && root.playlistBackupPending === "import"
                             onActivated: importPlaylistsDialog.open()
@@ -2625,426 +2451,416 @@ Rectangle {
                         spacing: 14
                         visible: root.currentTab === 2
 
-                // Streaming Audio Quality Row (100% Borderless, Expandable Clean Dropdown Pinned to Right)
-                Item {
-                    id: streamQualityRowItem
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 46
-                    z: menuOpen ? 100 : 2
-
-                    property bool menuOpen: false
-
-                    Column {
-                        anchors.left: parent.left
-                        anchors.right: streamDropdownBtn.left
-                        anchors.rightMargin: 16
-                        anchors.verticalCenter: parent.verticalCenter
-                        spacing: 2
-
-                        Text {
-                            text: I18n.tr("Chất lượng phát trực tuyến", "Streaming Audio Quality")
-                            font.family: Theme.fontFamily
-                            font.pixelSize: 13
-                            font.bold: true
-                            color: Theme.textPrimary
-                        }
-
-                        Text {
-                            text: I18n.tr("Độ phân giải âm thanh khi nghe trực tuyến từ YouTube Music", "Audio stream bitrate when listening online from YouTube Music")
-                            font.family: Theme.fontFamily
-                            font.pixelSize: 11
-                            color: Theme.textSecondary
-                        }
-                    }
-
-                    // Dropdown Trigger (Option 1: Chromatic Ghost Action Button)
-                    Rectangle {
-                        id: streamDropdownBtn
-                        anchors.right: parent.right
-                        anchors.verticalCenter: parent.verticalCenter
-                        height: 28
-                        width: streamBtnRow.implicitWidth + 16
-                        radius: 6
-                        color: (streamBtnMouse.containsMouse || streamQualityRowItem.menuOpen)
-                               ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.16)
-                               : "transparent"
-                        border.width: 0
-
-                        Behavior on color { ColorAnimation { duration: 120 } }
-
-                        Row {
-                            id: streamBtnRow
-                            anchors.centerIn: parent
-                            spacing: 6
-
-                            Text {
-                                text: root.getQualityLabel(root.streamingQuality, false)
-                                font.family: Theme.fontFamily
-                                font.pixelSize: 12
-                                font.bold: true
-                                color: (streamBtnMouse.containsMouse || streamQualityRowItem.menuOpen) ? "#ffffff" : Qt.rgba(255, 255, 255, 0.85)
-                                Behavior on color { ColorAnimation { duration: 120 } }
-                            }
-
-                            AppIcon {
-                                anchors.verticalCenter: parent.verticalCenter
-                                source: "../assets/icons/go-down-symbolic.svg"
-                                iconSize: 10
-                                color: root.accentColor
-                                rotation: streamQualityRowItem.menuOpen ? 180 : 0
-                                Behavior on rotation { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
-                            }
-                        }
-
-                        MouseArea {
-                            id: streamBtnMouse
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: {
-                                var next = !streamQualityRowItem.menuOpen;
-                                root.closeAllDropdowns();
-                                streamQualityRowItem.menuOpen = next;
-                            }
-                        }
-                    }
-
-                    // Chromatic Salience Dropdown Popover Menu (Zero Dull Grey)
-                    Rectangle {
-                        id: streamDropdownMenu
-                        visible: streamQualityRowItem.menuOpen
-                        anchors.top: streamDropdownBtn.bottom
-                        anchors.topMargin: 6
-                        anchors.right: streamDropdownBtn.right
-                        width: 250
-                        height: streamCol.implicitHeight + 10
-                        radius: 10
-                        color: Qt.rgba(0.06 + root.accentColor.r * 0.08, 0.06 + root.accentColor.g * 0.08, 0.08 + root.accentColor.b * 0.12, 0.96)
-                        border.color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.35)
-                        border.width: 1
-                        z: 100
-
-                        Column {
-                            id: streamCol
-                            anchors.top: parent.top
-                            anchors.topMargin: 5
-                            anchors.left: parent.left
-                            anchors.right: parent.right
-                            spacing: 3
-
-                            readonly property var qualityOptions: [
-                                {
-                                    key: "high_opus",
-                                    name: I18n.tr("Cao - Opus (256 kbps)", "High - Opus (256 kbps)"),
-                                    desc: I18n.tr("Chi tiết cao nhất, nén Opus hiện đại", "Highest detail, modern Opus compression")
-                                },
-                                {
-                                    key: "high_aac",
-                                    name: I18n.tr("Cao - AAC (256 kbps)", "High - AAC (256 kbps)"),
-                                    desc: I18n.tr("Âm thanh ấm áp, tương thích tối đa", "Warm sound, maximum compatibility")
-                                },
-                                {
-                                    key: "medium",
-                                    name: I18n.tr("Tiêu chuẩn (129 kbps)", "Standard (129 kbps)"),
-                                    desc: I18n.tr("Cân bằng băng thông và chất lượng", "Balanced data usage and quality")
-                                },
-                                {
-                                    key: "low",
-                                    name: I18n.tr("Tiết kiệm (66 kbps)", "Data Saver (66 kbps)"),
-                                    desc: I18n.tr("Tối ưu khi mạng yếu hoặc 4G", "Optimized for slow network or 4G")
-                                }
-                            ]
-
-                            Repeater {
-                                model: streamCol.qualityOptions
-                                delegate: Rectangle {
-                                    width: streamCol.width - 10
-                                    anchors.horizontalCenter: parent.horizontalCenter
-                                    height: 42
-                                    radius: 7
-                                    color: (root.streamingQuality === modelData.key)
-                                           ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.26)
-                                           : (streamItemMouse.containsMouse ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.14) : "transparent")
-                                    border.color: (root.streamingQuality === modelData.key)
-                                                  ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.45)
-                                                  : (streamItemMouse.containsMouse ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.25) : "transparent")
-                                    border.width: 1
-
-                                    Behavior on color { ColorAnimation { duration: 100 } }
-                                    Behavior on border.color { ColorAnimation { duration: 100 } }
-
-                                    Item {
-                                        anchors.fill: parent
-                                        anchors.leftMargin: 10
-                                        anchors.rightMargin: 10
-
-                                        Column {
-                                            anchors.left: parent.left
-                                            anchors.right: streamCheckIcon.left
-                                            anchors.rightMargin: 8
-                                            anchors.verticalCenter: parent.verticalCenter
-                                            spacing: 1
-
-                                            Text {
-                                                width: parent.width
-                                                text: modelData.name
-                                                font.family: Theme.fontFamily
-                                                font.pixelSize: 12
-                                                font.bold: root.streamingQuality === modelData.key
-                                                color: (root.streamingQuality === modelData.key) ? "#ffffff" : (streamItemMouse.containsMouse ? "#ffffff" : Qt.rgba(255, 255, 255, 0.85))
-                                                elide: Text.ElideRight
-                                            }
-
-                                            MarqueeText {
-                                                width: parent.width
-                                                text: modelData.desc
-                                                font.family: Theme.fontFamily
-                                                font.pixelSize: 10
-                                                color: (root.streamingQuality === modelData.key) ? Qt.rgba(255, 255, 255, 0.80) : Theme.textSecondary
-                                                active: streamQualityRowItem.menuOpen
-                                            }
-                                        }
-
-                                        AppIcon {
-                                            id: streamCheckIcon
-                                            anchors.right: parent.right
-                                            anchors.verticalCenter: parent.verticalCenter
-                                            source: "../assets/icons/emblem-ok-symbolic.svg"
-                                            iconSize: 12
-                                            color: root.accentColor
-                                            visible: root.streamingQuality === modelData.key
-                                        }
-                                    }
-
-                                    MouseArea {
-                                        id: streamItemMouse
-                                        anchors.fill: parent
-                                        hoverEnabled: true
-                                        cursorShape: Qt.PointingHandCursor
-                                        onClicked: {
-                                            root.selectStreamingQualityRequested(modelData.key);
-                                            streamQualityRowItem.menuOpen = false;
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
+                Text {
+                    text: I18n.tr("Chất lượng âm thanh", "Audio quality")
+                    font: AppFonts.textFont("subheading", 17, Font.Bold)
+                    color: Theme.textPrimary
                 }
 
-                // Lossless (Tidal): account, on/off, quality and DAC mode
-                LosslessSettingsSection {
+                GridLayout {
                     Layout.fillWidth: true
-                    host: (typeof win !== "undefined") ? win : null
-                    accentColor: root.accentColor
-                    apiUrl: (typeof win !== "undefined" && win.localApiUrl) ? win.localApiUrl : "http://127.0.0.1:17890"
-                }
+                    columns: width >= 540 ? 2 : 1
+                    columnSpacing: 22
+                    rowSpacing: 12
+                    z: 110
+                    // Streaming Audio Quality Row (100% Borderless, Expandable Clean Dropdown Pinned to Right)
+                    Item {
+                        id: streamQualityRowItem
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 62
+                        Layout.preferredWidth: 1
+                        z: menuOpen ? 100 : 2
 
-                // Download Audio Quality Row (100% Borderless, Expandable Clean Dropdown Pinned to Right)
-                Item {
-                    id: downloadQualityRowItem
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 46
-                    z: menuOpen ? 100 : 1
-
-                    property bool menuOpen: false
-
-                    Column {
-                        anchors.left: parent.left
-                        anchors.right: dlDropdownBtn.left
-                        anchors.rightMargin: 16
-                        anchors.verticalCenter: parent.verticalCenter
-                        spacing: 2
-
-                        Text {
-                            text: I18n.tr("Chất lượng tải nhạc về máy", "Download Audio Quality")
-                            font.family: Theme.fontFamily
-                            font.pixelSize: 13
-                            font.bold: true
-                            color: Theme.textPrimary
-                        }
-
-                        Text {
-                            text: I18n.tr("Định dạng và bitrate khi lưu bài hát về bộ nhớ máy", "Format and bitrate used when saving tracks to local storage")
-                            font.family: Theme.fontFamily
-                            font.pixelSize: 11
-                            color: Theme.textSecondary
-                        }
-                    }
-
-                    // Dropdown Trigger (Option 1: Chromatic Ghost Action Button)
-                    Rectangle {
-                        id: dlDropdownBtn
-                        anchors.right: parent.right
-                        anchors.verticalCenter: parent.verticalCenter
-                        height: 28
-                        width: dlBtnRow.implicitWidth + 16
-                        radius: 6
-                        color: (dlBtnMouse.containsMouse || downloadQualityRowItem.menuOpen)
-                               ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.16)
-                               : "transparent"
-                        border.width: 0
-
-                        Behavior on color { ColorAnimation { duration: 120 } }
-
-                        Row {
-                            id: dlBtnRow
-                            anchors.centerIn: parent
-                            spacing: 6
-
-                            Text {
-                                text: root.getQualityLabel(root.downloadQuality, true)
-                                font.family: Theme.fontFamily
-                                font.pixelSize: 12
-                                font.bold: true
-                                color: (dlBtnMouse.containsMouse || downloadQualityRowItem.menuOpen) ? "#ffffff" : Qt.rgba(255, 255, 255, 0.85)
-                                Behavior on color { ColorAnimation { duration: 120 } }
-                            }
-
-                            AppIcon {
-                                anchors.verticalCenter: parent.verticalCenter
-                                source: "../assets/icons/go-down-symbolic.svg"
-                                iconSize: 10
-                                color: root.accentColor
-                                rotation: downloadQualityRowItem.menuOpen ? 180 : 0
-                                Behavior on rotation { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
-                            }
-                        }
-
-                        MouseArea {
-                            id: dlBtnMouse
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: {
-                                var next = !downloadQualityRowItem.menuOpen;
-                                root.closeAllDropdowns();
-                                downloadQualityRowItem.menuOpen = next;
-                            }
-                        }
-                    }
-
-                    // Chromatic Salience Dropdown Popover Menu (Zero Dull Grey)
-                    Rectangle {
-                        id: dlDropdownMenu
-                        visible: downloadQualityRowItem.menuOpen
-                        anchors.top: dlDropdownBtn.bottom
-                        anchors.topMargin: 6
-                        anchors.right: dlDropdownBtn.right
-                        width: 250
-                        height: dlCol.implicitHeight + 10
-                        radius: 10
-                        color: Qt.rgba(0.06 + root.accentColor.r * 0.08, 0.06 + root.accentColor.g * 0.08, 0.08 + root.accentColor.b * 0.12, 0.96)
-                        border.color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.35)
-                        border.width: 1
-                        z: 100
+                        property bool menuOpen: false
 
                         Column {
-                            id: dlCol
-                            anchors.top: parent.top
-                            anchors.topMargin: 5
-                            anchors.left: parent.left
-                            anchors.right: parent.right
-                            spacing: 3
+                            width: parent.width
+                            Text {
+                                text: I18n.tr("Chất lượng phát trực tuyến", "Streaming Audio Quality")
+                                font.family: Theme.fontFamily
+                                font.pixelSize: 13
+                                font.bold: true
+                                color: Theme.textPrimary
+                            }
 
-                            readonly property var qualityOptions: [
-                                {
-                                    key: "high_opus",
-                                    name: I18n.tr("Cao - Opus (256 kbps)", "High - Opus (256 kbps)"),
-                                    desc: I18n.tr("Trích xuất Opus 256k nguyên gốc, chi tiết cao", "Direct Opus 256k extract, highest detail")
-                                },
-                                {
-                                    key: "high_aac",
-                                    name: I18n.tr("Cao - AAC (256 kbps)", "High - AAC (256 kbps)"),
-                                    desc: I18n.tr("Trích xuất M4A/AAC 256k tương thích mọi nơi", "Direct M4A/AAC 256k, universal compatibility")
-                                },
-                                {
-                                    key: "medium",
-                                    name: I18n.tr("Tiêu chuẩn (128 kbps)", "Standard (128 kbps)"),
-                                    desc: I18n.tr("Dung lượng vừa phải, định dạng M4A chuẩn", "Moderate file size, standard M4A")
-                                },
-                                {
-                                    key: "low",
-                                    name: I18n.tr("Tiết kiệm (64 kbps)", "Data Saver (64 kbps)"),
-                                    desc: I18n.tr("Dung lượng siêu nhẹ cho bộ nhớ máy nhỏ", "Ultra light storage for small disk spaces")
+                        }
+
+                        // Dropdown Trigger (Option 1: Chromatic Ghost Action Button)
+                        Rectangle {
+                            id: streamDropdownBtn
+                            anchors.bottom: parent.bottom
+                            width: parent.width
+                            height: 36
+                            radius: 6
+                            color: (streamBtnMouse.containsMouse || streamQualityRowItem.menuOpen)
+                                   ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.16)
+                                   : "transparent"
+                            border.color: Qt.rgba(1,1,1,0.16)
+
+                            Behavior on color { ColorAnimation { duration: 120 } }
+
+                            Row {
+                                id: streamBtnRow
+                                anchors.centerIn: parent
+                                spacing: 6
+
+                                Text {
+                                    text: root.getQualityLabel(root.streamingQuality, false)
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: 12
+                                    font.bold: true
+                                    color: (streamBtnMouse.containsMouse || streamQualityRowItem.menuOpen) ? "#ffffff" : Qt.rgba(255, 255, 255, 0.85)
+                                    Behavior on color { ColorAnimation { duration: 120 } }
                                 }
-                            ]
 
-                            Repeater {
-                                model: dlCol.qualityOptions
-                                delegate: Rectangle {
-                                    width: dlCol.width - 10
-                                    anchors.horizontalCenter: parent.horizontalCenter
-                                    height: 42
-                                    radius: 7
-                                    color: (root.downloadQuality === modelData.key)
-                                           ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.26)
-                                           : (dlItemMouse.containsMouse ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.14) : "transparent")
-                                    border.color: (root.downloadQuality === modelData.key)
-                                                  ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.45)
-                                                  : (dlItemMouse.containsMouse ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.25) : "transparent")
-                                    border.width: 1
+                                AppIcon {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    source: "../assets/icons/go-down-symbolic.svg"
+                                    iconSize: 10
+                                    color: root.accentColor
+                                    rotation: streamQualityRowItem.menuOpen ? 180 : 0
+                                    Behavior on rotation { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+                                }
+                            }
 
-                                    Behavior on color { ColorAnimation { duration: 100 } }
-                                    Behavior on border.color { ColorAnimation { duration: 100 } }
+                            MouseArea {
+                                id: streamBtnMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    var next = !streamQualityRowItem.menuOpen;
+                                    root.closeAllDropdowns();
+                                    streamQualityRowItem.menuOpen = next;
+                                }
+                            }
+                        }
 
-                                    Item {
-                                        anchors.fill: parent
-                                        anchors.leftMargin: 10
-                                        anchors.rightMargin: 10
+                        // Chromatic Salience Dropdown Popover Menu (Zero Dull Grey)
+                        Rectangle {
+                            id: streamDropdownMenu
+                            visible: streamQualityRowItem.menuOpen
+                            anchors.top: streamDropdownBtn.bottom
+                            anchors.topMargin: 6
+                            anchors.left: streamDropdownBtn.left
+                            width: 250
+                            height: streamCol.implicitHeight + 10
+                            radius: 10
+                            color: Qt.rgba(0.06 + root.accentColor.r * 0.08, 0.06 + root.accentColor.g * 0.08, 0.08 + root.accentColor.b * 0.12, 0.96)
+                            border.color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.35)
+                            border.width: 1
+                            z: 100
 
-                                        Column {
-                                            anchors.left: parent.left
-                                            anchors.right: dlCheckIcon.left
-                                            anchors.rightMargin: 8
-                                            anchors.verticalCenter: parent.verticalCenter
-                                            spacing: 1
+                            Column {
+                                id: streamCol
+                                anchors.top: parent.top
+                                anchors.topMargin: 5
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                spacing: 3
 
-                                            Text {
-                                                width: parent.width
-                                                text: modelData.name
-                                                font.family: Theme.fontFamily
-                                                font.pixelSize: 12
-                                                font.bold: root.downloadQuality === modelData.key
-                                                color: (root.downloadQuality === modelData.key) ? "#ffffff" : (dlItemMouse.containsMouse ? "#ffffff" : Qt.rgba(255, 255, 255, 0.85))
-                                                elide: Text.ElideRight
-                                            }
-
-                                            MarqueeText {
-                                                width: parent.width
-                                                text: modelData.desc
-                                                font.family: Theme.fontFamily
-                                                font.pixelSize: 10
-                                                color: (root.downloadQuality === modelData.key) ? Qt.rgba(255, 255, 255, 0.80) : Theme.textSecondary
-                                                active: downloadQualityRowItem.menuOpen
-                                            }
-                                        }
-
-                                        AppIcon {
-                                            id: dlCheckIcon
-                                            anchors.right: parent.right
-                                            anchors.verticalCenter: parent.verticalCenter
-                                            source: "../assets/icons/emblem-ok-symbolic.svg"
-                                            iconSize: 12
-                                            color: root.accentColor
-                                            visible: root.downloadQuality === modelData.key
-                                        }
+                                readonly property var qualityOptions: [
+                                    {
+                                        key: "high_opus",
+                                        name: I18n.tr("Cao - Opus (256 kbps)", "High - Opus (256 kbps)"),
+                                        desc: I18n.tr("Chi tiết cao nhất, nén Opus hiện đại", "Highest detail, modern Opus compression")
+                                    },
+                                    {
+                                        key: "high_aac",
+                                        name: I18n.tr("Cao - AAC (256 kbps)", "High - AAC (256 kbps)"),
+                                        desc: I18n.tr("Âm thanh ấm áp, tương thích tối đa", "Warm sound, maximum compatibility")
+                                    },
+                                    {
+                                        key: "medium",
+                                        name: I18n.tr("Tiêu chuẩn (129 kbps)", "Standard (129 kbps)"),
+                                        desc: I18n.tr("Cân bằng băng thông và chất lượng", "Balanced data usage and quality")
+                                    },
+                                    {
+                                        key: "low",
+                                        name: I18n.tr("Tiết kiệm (66 kbps)", "Data Saver (66 kbps)"),
+                                        desc: I18n.tr("Tối ưu khi mạng yếu hoặc 4G", "Optimized for slow network or 4G")
                                     }
+                                ]
 
-                                    MouseArea {
-                                        id: dlItemMouse
-                                        anchors.fill: parent
-                                        hoverEnabled: true
-                                        cursorShape: Qt.PointingHandCursor
-                                        onClicked: {
-                                            root.selectDownloadQualityRequested(modelData.key);
-                                            downloadQualityRowItem.menuOpen = false;
+                                Repeater {
+                                    model: streamCol.qualityOptions
+                                    delegate: Rectangle {
+                                        width: streamCol.width - 10
+                                        anchors.horizontalCenter: parent.horizontalCenter
+                                        height: 42
+                                        radius: 7
+                                        color: (root.streamingQuality === modelData.key)
+                                               ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.26)
+                                               : (streamItemMouse.containsMouse ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.14) : "transparent")
+                                        border.color: (root.streamingQuality === modelData.key)
+                                                      ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.45)
+                                                      : (streamItemMouse.containsMouse ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.25) : "transparent")
+                                        border.width: 1
+
+                                        Behavior on color { ColorAnimation { duration: 100 } }
+                                        Behavior on border.color { ColorAnimation { duration: 100 } }
+
+                                        Item {
+                                            anchors.fill: parent
+                                            anchors.leftMargin: 10
+                                            anchors.rightMargin: 10
+
+                                            Column {
+                                                anchors.left: parent.left
+                                                anchors.right: streamCheckIcon.left
+                                                anchors.rightMargin: 8
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                spacing: 1
+
+                                                Text {
+                                                    width: parent.width
+                                                    text: modelData.name
+                                                    font.family: Theme.fontFamily
+                                                    font.pixelSize: 12
+                                                    font.bold: root.streamingQuality === modelData.key
+                                                    color: (root.streamingQuality === modelData.key) ? "#ffffff" : (streamItemMouse.containsMouse ? "#ffffff" : Qt.rgba(255, 255, 255, 0.85))
+                                                    elide: Text.ElideRight
+                                                }
+
+                                                MarqueeText {
+                                                    width: parent.width
+                                                    text: modelData.desc
+                                                    font.family: Theme.fontFamily
+                                                    font.pixelSize: 10
+                                                    color: (root.streamingQuality === modelData.key) ? Qt.rgba(255, 255, 255, 0.80) : Theme.textSecondary
+                                                    active: streamQualityRowItem.menuOpen
+                                                }
+                                            }
+
+                                            AppIcon {
+                                                id: streamCheckIcon
+                                                anchors.right: parent.right
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                source: "../assets/icons/emblem-ok-symbolic.svg"
+                                                iconSize: 12
+                                                color: root.accentColor
+                                                visible: root.streamingQuality === modelData.key
+                                            }
+                                        }
+
+                                        MouseArea {
+                                            id: streamItemMouse
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: {
+                                                root.selectStreamingQualityRequested(modelData.key);
+                                                streamQualityRowItem.menuOpen = false;
+                                            }
                                         }
                                     }
                                 }
                             }
                         }
                     }
+
+                    // Download Audio Quality Row (100% Borderless, Expandable Clean Dropdown Pinned to Right)
+                    Item {
+                        id: downloadQualityRowItem
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 62
+                        Layout.preferredWidth: 1
+                        z: menuOpen ? 100 : 1
+
+                        property bool menuOpen: false
+
+                        Column {
+                            width: parent.width
+                            Text {
+                                text: I18n.tr("Chất lượng tải nhạc về máy", "Download Audio Quality")
+                                font.family: Theme.fontFamily
+                                font.pixelSize: 13
+                                font.bold: true
+                                color: Theme.textPrimary
+                            }
+
+                        }
+
+                        // Dropdown Trigger (Option 1: Chromatic Ghost Action Button)
+                        Rectangle {
+                            id: dlDropdownBtn
+                            anchors.bottom: parent.bottom
+                            width: parent.width
+                            height: 36
+                            radius: 6
+                            color: (dlBtnMouse.containsMouse || downloadQualityRowItem.menuOpen)
+                                   ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.16)
+                                   : "transparent"
+                            border.color: Qt.rgba(1,1,1,0.16)
+
+                            Behavior on color { ColorAnimation { duration: 120 } }
+
+                            Row {
+                                id: dlBtnRow
+                                anchors.centerIn: parent
+                                spacing: 6
+
+                                Text {
+                                    text: root.getQualityLabel(root.downloadQuality, true)
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: 12
+                                    font.bold: true
+                                    color: (dlBtnMouse.containsMouse || downloadQualityRowItem.menuOpen) ? "#ffffff" : Qt.rgba(255, 255, 255, 0.85)
+                                    Behavior on color { ColorAnimation { duration: 120 } }
+                                }
+
+                                AppIcon {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    source: "../assets/icons/go-down-symbolic.svg"
+                                    iconSize: 10
+                                    color: root.accentColor
+                                    rotation: downloadQualityRowItem.menuOpen ? 180 : 0
+                                    Behavior on rotation { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
+                                }
+                            }
+
+                            MouseArea {
+                                id: dlBtnMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    var next = !downloadQualityRowItem.menuOpen;
+                                    root.closeAllDropdowns();
+                                    downloadQualityRowItem.menuOpen = next;
+                                }
+                            }
+                        }
+
+                        // Chromatic Salience Dropdown Popover Menu (Zero Dull Grey)
+                        Rectangle {
+                            id: dlDropdownMenu
+                            visible: downloadQualityRowItem.menuOpen
+                            anchors.top: dlDropdownBtn.bottom
+                            anchors.topMargin: 6
+                            anchors.left: dlDropdownBtn.left
+                            width: 250
+                            height: dlCol.implicitHeight + 10
+                            radius: 10
+                            color: Qt.rgba(0.06 + root.accentColor.r * 0.08, 0.06 + root.accentColor.g * 0.08, 0.08 + root.accentColor.b * 0.12, 0.96)
+                            border.color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.35)
+                            border.width: 1
+                            z: 100
+
+                            Column {
+                                id: dlCol
+                                anchors.top: parent.top
+                                anchors.topMargin: 5
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                spacing: 3
+
+                                readonly property var qualityOptions: [
+                                    {
+                                        key: "high_opus",
+                                        name: I18n.tr("Cao - Opus (256 kbps)", "High - Opus (256 kbps)"),
+                                        desc: I18n.tr("Trích xuất Opus 256k nguyên gốc, chi tiết cao", "Direct Opus 256k extract, highest detail")
+                                    },
+                                    {
+                                        key: "high_aac",
+                                        name: I18n.tr("Cao - AAC (256 kbps)", "High - AAC (256 kbps)"),
+                                        desc: I18n.tr("Trích xuất M4A/AAC 256k tương thích mọi nơi", "Direct M4A/AAC 256k, universal compatibility")
+                                    },
+                                    {
+                                        key: "medium",
+                                        name: I18n.tr("Tiêu chuẩn (128 kbps)", "Standard (128 kbps)"),
+                                        desc: I18n.tr("Dung lượng vừa phải, định dạng M4A chuẩn", "Moderate file size, standard M4A")
+                                    },
+                                    {
+                                        key: "low",
+                                        name: I18n.tr("Tiết kiệm (64 kbps)", "Data Saver (64 kbps)"),
+                                        desc: I18n.tr("Dung lượng siêu nhẹ cho bộ nhớ máy nhỏ", "Ultra light storage for small disk spaces")
+                                    }
+                                ]
+
+                                Repeater {
+                                    model: dlCol.qualityOptions
+                                    delegate: Rectangle {
+                                        width: dlCol.width - 10
+                                        anchors.horizontalCenter: parent.horizontalCenter
+                                        height: 42
+                                        radius: 7
+                                        color: (root.downloadQuality === modelData.key)
+                                               ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.26)
+                                               : (dlItemMouse.containsMouse ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.14) : "transparent")
+                                        border.color: (root.downloadQuality === modelData.key)
+                                                      ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.45)
+                                                      : (dlItemMouse.containsMouse ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.25) : "transparent")
+                                        border.width: 1
+
+                                        Behavior on color { ColorAnimation { duration: 100 } }
+                                        Behavior on border.color { ColorAnimation { duration: 100 } }
+
+                                        Item {
+                                            anchors.fill: parent
+                                            anchors.leftMargin: 10
+                                            anchors.rightMargin: 10
+
+                                            Column {
+                                                anchors.left: parent.left
+                                                anchors.right: dlCheckIcon.left
+                                                anchors.rightMargin: 8
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                spacing: 1
+
+                                                Text {
+                                                    width: parent.width
+                                                    text: modelData.name
+                                                    font.family: Theme.fontFamily
+                                                    font.pixelSize: 12
+                                                    font.bold: root.downloadQuality === modelData.key
+                                                    color: (root.downloadQuality === modelData.key) ? "#ffffff" : (dlItemMouse.containsMouse ? "#ffffff" : Qt.rgba(255, 255, 255, 0.85))
+                                                    elide: Text.ElideRight
+                                                }
+
+                                                MarqueeText {
+                                                    width: parent.width
+                                                    text: modelData.desc
+                                                    font.family: Theme.fontFamily
+                                                    font.pixelSize: 10
+                                                    color: (root.downloadQuality === modelData.key) ? Qt.rgba(255, 255, 255, 0.80) : Theme.textSecondary
+                                                    active: downloadQualityRowItem.menuOpen
+                                                }
+                                            }
+
+                                            AppIcon {
+                                                id: dlCheckIcon
+                                                anchors.right: parent.right
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                source: "../assets/icons/emblem-ok-symbolic.svg"
+                                                iconSize: 12
+                                                color: root.accentColor
+                                                visible: root.downloadQuality === modelData.key
+                                            }
+                                        }
+
+                                        MouseArea {
+                                            id: dlItemMouse
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: {
+                                                root.selectDownloadQualityRequested(modelData.key);
+                                                downloadQualityRowItem.menuOpen = false;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                }
+
+                Text {
+                    text: I18n.tr("Chuyển bài", "Transitions")
+                    font: AppFonts.textFont("subheading", 17, Font.Bold)
+                    color: Theme.textPrimary
                 }
 
                 // =============================================================
@@ -3256,6 +3072,14 @@ Rectangle {
                 }
 
                 // =============================================================
+                // Lossless (Tidal): account, on/off, quality and DAC mode
+                LosslessSettingsSection {
+                    Layout.fillWidth: true
+                    host: (typeof win !== "undefined") ? win : null
+                    accentColor: root.accentColor
+                    apiUrl: (typeof win !== "undefined" && win.localApiUrl) ? win.localApiUrl : "http://127.0.0.1:17890"
+                }
+
                 // Disk cache: usage, size limit and cleanup (cache_manager.py)
                 // =============================================================
                 Item {
@@ -3538,26 +3362,37 @@ Rectangle {
                         spacing: 14
                         visible: root.currentTab === 3
 
-                FontCustomizer {
+                GridLayout {
                     Layout.fillWidth: true
-                    accentColor: root.accentColor
-                    historyUrl: root.fontHistoryUrl
-                    animateSample: settingsFlickable.contentY < 76 && !Theme.scrollLiteMode
-                    onImportRequested: (role, url) => root.importFontRequested(role, url)
-                }
-
-                Loader {
-                    Layout.fillWidth: true
-                    active: root.visible && root.currentTab === 3
-                    visible: active
-                    sourceComponent: AppIconPicker {
+                    columnSpacing: 14
+                    rowSpacing: 14
+                    columns: width >= 620 && !fonts.expanded && !icons.item?.expanded ? 2 : 1
+                    FontCustomizer {
+                        id: fonts
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 1
                         accentColor: root.accentColor
-                        selection: root.appIconChoice
-                        customSource: root.appIconCustomSource
-                        busy: root.appIconBusy
-                        failed: root.appIconFailed
-                        onSelected: choice => root.appIconRequested(choice)
+                        historyUrl: root.fontHistoryUrl
+                        animateSample: settingsFlickable.contentY < 76 && !dialog.reduced
+                        onImportRequested: (role, url) => root.importFontRequested(role, url)
                     }
+
+                    Loader {
+                        id: icons
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 1
+                        active: root.visible && root.currentTab === 3
+                        visible: active
+                        sourceComponent: AppIconPicker {
+                            accentColor: root.accentColor
+                            selection: root.appIconChoice
+                            customSource: root.appIconCustomSource
+                            busy: root.appIconBusy
+                            failed: root.appIconFailed
+                            onSelected: choice => root.appIconRequested(choice)
+                        }
+                    }
+
                 }
 
                 // Language Selection Row (100% Borderless, Expandable Clean Dropdown Pinned to Right)
