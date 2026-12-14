@@ -16,14 +16,12 @@ Item {
     readonly property color ink: lightBackground ? Qt.darker(accent, 1.65)
                                                : accent.hslLightness < 0.27 ? Qt.lighter(accent, 1.6) : accent
 
-    FontLoader { id: face; source: "../assets/fonts/Fraunces-Italic.ttf" }
+    FontLoader { id: face; source: "../assets/fonts/Bevan-Regular.ttf" }
     FontMetrics {
         id: metrics
         font.family: face.name
-        font.italic: true
-        font.weight: Font.Black
-        font.pixelSize: 66
-        font.letterSpacing: -2.5
+        font.pixelSize: 60
+        font.letterSpacing: -1.2
     }
 
     property real time: 0
@@ -143,11 +141,6 @@ Item {
                 scale: root.page ? root.page.factor : 1
                 x: modelData.x
                 y: modelData.y - (baselineOffset-21)*scale + 5*(1-reveal) + (root.gpu ? 0 : 3*Math.sin(phase))
-                // Straighten the italic face around its optical center.
-                transform: Matrix4x4 {
-                    matrix: Qt.matrix4x4(1, 0.17, 0, -8, 0, 1.08, 0, -4,
-                                         0, 0, 1, 0, 0, 0, 0, 1)
-                }
                 rotation: root.gpu ? 0 : 1.3*Math.cos(phase)
                 opacity: reveal*(2-reveal)
             }
