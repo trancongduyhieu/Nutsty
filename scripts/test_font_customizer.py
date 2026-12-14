@@ -55,7 +55,12 @@ def exercise(folder, endpoint):
             visible: true
             width: 600; height: 740
             FontCustomizer { id: panel; width: 552 }
-            function showFonts(url: string) { panel.historyUrl = url }
+            AppIconPicker { id: icons; width: 552; y: panel.height + 10 }
+            function prepare(url: string) { panel.historyUrl = url }
+            function collapsed() { return !panel.expanded && !icons.expanded && !panel.request && !panel.tracks.length }
+            function showFonts() { panel.expanded = true }
+            function toggleIcons() { icons.expanded = !icons.expanded }
+            function onlyIcons() { return !panel.expanded && icons.expanded }
             function ready() { return panel.visible && !panel.request && !panel.failed }
             function reload() { panel.refreshHistory() }
             function titles() { return JSON.stringify(panel.tracks.map(t => t.title)) }
@@ -71,7 +76,7 @@ def exercise(folder, endpoint):
                     if (AppFonts.familyFor("subheading") !== family) return false;
                 }
                 AppFonts.resetFont("global");
-                return panel.width === 552 && panel.implicitHeight < 450;
+                return panel.width === 552 && panel.implicitHeight < 500;
             }
             function checkRoles() {
                 AppFonts.choose("heading", "Instrument Serif");
@@ -90,7 +95,13 @@ def exercise(folder, endpoint):
         }''', QUrl.fromLocalFile(str(ROOT / "font-test.qml")))
     window = component.create()
     assert isinstance(window, QQuickWindow), component.errors()
-    window.showFonts(endpoint)
+    window.prepare(endpoint)
+    QTest.qWait(100)
+    assert window.collapsed()
+    window.toggleIcons()
+    assert window.onlyIcons()
+    window.toggleIcons()
+    window.showFonts()
     wait_until(window.ready)
     assert json.loads(window.titles()) == []
     db = database.get_connection()

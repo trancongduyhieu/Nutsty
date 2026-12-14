@@ -3541,14 +3541,9 @@ Rectangle {
                 FontCustomizer {
                     Layout.fillWidth: true
                     accentColor: root.accentColor
-                    historyUrl: root.visible && root.currentTab === 3 ? root.fontHistoryUrl : ""
+                    historyUrl: root.fontHistoryUrl
+                    animateSample: settingsFlickable.contentY < 76 && !Theme.scrollLiteMode
                     onImportRequested: (role, url) => root.importFontRequested(role, url)
-                }
-
-                Rectangle {
-                    Layout.fillWidth: true
-                    implicitHeight: 1
-                    color: Qt.rgba(1, 1, 1, 0.12)
                 }
 
                 Loader {

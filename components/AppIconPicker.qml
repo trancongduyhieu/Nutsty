@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
@@ -48,7 +49,7 @@ ColumnLayout {
     readonly property bool customTint: /^[0-9a-f]{6}$/.test(chosenTint) && !colors.some(option => option.hex === chosenTint)
 
     // Custom colour: a draft the preview follows until "Use this colour" saves it
-    property bool expanded: true
+    property bool expanded: false
     property bool editing: false
     // Keep the exact slider coordinates even when multiple colours clip to the same HEX.
     property var draftLch: CoverArt.hexToOklch("#c98f5a")
@@ -79,84 +80,19 @@ ColumnLayout {
 
     spacing: 12
 
-    Text {
-        text: I18n.tr("Biểu tượng ứng dụng", "App icon")
-        font: AppFonts.textFont("heading", 20, Font.Bold)
-        color: Theme.textPrimary
-    }
-
-    Button {
-        id: headerBtn
-        Layout.fillWidth: true
-        padding: 0
-        hoverEnabled: true
-        Accessible.role: Accessible.Button
-        Accessible.name: root.selectedOption.label + " · " + (root.expanded
-            ? I18n.tr("Thu gọn", "Collapse") : I18n.tr("Mở rộng", "Expand"))
+    AppearanceHeader {
+        title: I18n.tr("Biểu tượng ứng dụng", "App icon")
+        subtitle: root.busy ? I18n.tr("Đang áp dụng…", "Applying…")
+            : root.editing ? I18n.tr("Đang xem thử", "Previewing") : root.selectedOption.label
+        expanded: root.expanded
+        accentColor: root.accentColor
         onClicked: root.expanded = !root.expanded
-        background: Rectangle {
-            radius: 10
-            color: headerBtn.hovered ? Qt.rgba(1, 1, 1, 0.05) : "transparent"
-            border.width: headerBtn.visualFocus ? 1 : 0
-            border.color: Theme.textPrimary
-        }
-        contentItem: RowLayout {
-            spacing: 16
-
+        preview: Item {
             IconArt {
-                size: 86
+                anchors.centerIn: parent
+                size: 48
                 choice: root.mood
                 tint: root.mascotSelected ? root.shownTint : ""
-            }
-
-            ColumnLayout {
-                Layout.fillWidth: true
-                spacing: 4
-
-                Text {
-                    Layout.fillWidth: true
-                    text: root.selectedOption.label
-                    font: AppFonts.textFont("heading", 20, Font.Bold)
-                    color: Theme.textPrimary
-                }
-
-                Text {
-                    Layout.fillWidth: true
-                    text: root.mascotSelected
-                        ? I18n.tr("Linh vật", "Mascot")
-                        : I18n.tr("Biểu tượng Nutsty", "Nutsty logo")
-                    font.family: Theme.fontFamily
-                    font.pixelSize: 14
-                    color: Theme.textSecondary
-                }
-
-                Text {
-                    visible: root.busy || root.editing
-                    Layout.fillWidth: true
-                    text: root.busy ? I18n.tr("Đang áp dụng…", "Applying…")
-                        : I18n.tr("Đang xem thử", "Previewing")
-                    font.family: Theme.fontFamily
-                    font.pixelSize: 12
-                    color: Theme.textSecondary
-                }
-            }
-
-            Rectangle {
-                implicitWidth: 34
-                implicitHeight: 34
-                radius: 17
-                color: "transparent"
-                border.width: 1
-                border.color: root.accentColor
-
-                AppIcon {
-                    anchors.centerIn: parent
-                    source: "../assets/icons/material/ms-expand_more.svg"
-                    iconSize: 22
-                    color: root.accentColor
-                    rotation: root.expanded ? 180 : 0
-                    Behavior on rotation { NumberAnimation { duration: 180 } }
-                }
             }
         }
     }
@@ -555,8 +491,6 @@ ColumnLayout {
         readonly property real inset: size * 12 / 512
         implicitWidth: size
         implicitHeight: size
-        width: size
-        height: size
 
         Image {
             anchors.fill: parent
