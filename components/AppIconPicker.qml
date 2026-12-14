@@ -5,10 +5,6 @@ import QtQuick.Effects
 import "."
 import "cover_art.js" as CoverArt
 
-// Settings > Appearance > App icon. A preview stage shows the icon as it will sit on a dark and a
-// light taskbar; the right column picks a logo or a mascot, and for a mascot its background:
-// none (a cut-out sticker), the artwork's own, a preset, or any colour from the OKLCH sliders
-// Mochy's cover maker uses. The choice string is "<id>", "<mood>@<rrggbb>" or "<mood>@none".
 ColumnLayout {
     id: root
     property string selection: "default"
@@ -18,6 +14,7 @@ ColumnLayout {
     property color accentColor: Theme.accent
     signal selected(string choice)
 
+    readonly property bool wide: width >= 520
     readonly property string mood: selection.split("@")[0]
     readonly property string chosenTint: selection.split("@")[1] || ""
     readonly property var logos: [
@@ -35,7 +32,9 @@ ColumnLayout {
         { id: "surprised", label: I18n.tr("Giật mình", "Startled") },
         { id: "laughing", label: I18n.tr("Cười lớn", "Laughing") }
     ]
-    readonly property var presets: [
+    readonly property var colors: [
+        { hex: "", label: I18n.tr("Màu gốc", "Original") },
+        { hex: "none", label: I18n.tr("Không màu", "No colour") },
         { hex: "deb06c", label: I18n.tr("Vàng mật ong", "Honey gold") },
         { hex: "f4e6d2", label: I18n.tr("Kem nhạt", "Soft cream") },
         { hex: "eaa18b", label: I18n.tr("Hồng đào", "Peach") },
@@ -46,31 +45,19 @@ ColumnLayout {
     ]
     readonly property bool mascotSelected: mascots.some(option => option.id === mood)
     readonly property var selectedOption: logos.concat(mascots).find(option => option.id === mood) || logos[0]
-    readonly property bool customTint: /^[0-9a-f]{6}$/.test(chosenTint) && !presets.some(p => p.hex === chosenTint)
+    readonly property bool customTint: /^[0-9a-f]{6}$/.test(chosenTint) && !colors.some(option => option.hex === chosenTint)
 
-    // The custom colour editor: a draft the preview follows until "Apply" saves it
+    // Custom colour: a draft the preview follows until "Use this colour" saves it
     property bool editing: false
     property string draft: "c98f5a"
     readonly property var draftLch: CoverArt.hexToOklch("#" + draft)
+    readonly property string shownTint: editing ? draft : chosenTint
     onSelectionChanged: if (!mascotSelected) editing = false
 
-    // What the stage shows: the draft while editing, otherwise the saved choice
-    readonly property string shownTint: editing ? draft : chosenTint
-
-    function bundledArt(choice) {
-        return choice === "default" ? Qt.resolvedUrl("../assets/icons/nutsty.png")
-             : Qt.resolvedUrl("../assets/app-icons/" + choice + ".png");
-    }
-    function portrait(choice) { return Qt.resolvedUrl("../assets/app-icons/portraits/" + choice + ".png"); }
-    function tintLabel(tint) {
-        if (tint === "none") return I18n.tr("Không màu", "No colour");
-        if (!tint) return I18n.tr("Màu gốc", "Original");
-        const preset = presets.find(p => p.hex === tint);
-        return preset ? preset.label : "#" + tint.toUpperCase();
-    }
     function pick(choice) {
         if (choice !== selection || failed) root.selected(choice);
     }
+    function portrait(choice) { return Qt.resolvedUrl("../assets/app-icons/portraits/" + choice + ".png"); }
     function openEditor() {
         if (/^[0-9a-f]{6}$/.test(chosenTint)) draft = chosenTint;
         editing = true;
@@ -78,252 +65,343 @@ ColumnLayout {
     function setDraft(l, c, h) {
         draft = CoverArt.oklchToHex(l, c, h).replace("#", "").toLowerCase();
     }
-
-    spacing: 10
-
-    // Title left, what is in use right: the tiles below carry no captions, so this line names them
-    RowLayout {
-        Layout.fillWidth: true
-        spacing: 8
-        Text {
-            text: I18n.tr("Biểu tượng ứng dụng", "App icon")
-            font.family: Theme.fontFamily
-            font.pixelSize: 13
-            font.weight: Font.DemiBold
-            color: Theme.textPrimary
-        }
-        Item { Layout.fillWidth: true }
-        Text {
-            Layout.maximumWidth: root.width * 0.55
-            elide: Text.ElideRight
-            text: root.busy ? I18n.tr("Đang áp dụng…", "Applying…")
-                : root.selectedOption.label + (root.mascotSelected ? "  ·  " + root.tintLabel(root.shownTint) : "")
-                  + (root.editing ? "  ·  " + I18n.tr("xem thử", "preview") : "")
-            font.family: Theme.fontFamily
-            font.pixelSize: 12
-            color: root.editing ? root.accentColor : Theme.textSecondary
-        }
+    function tintLabel(tint) {
+        const known = colors.find(option => option.hex === tint);
+        return known ? known.label : "#" + tint.toUpperCase();
     }
 
-    RowLayout {
-        Layout.fillWidth: true
-        spacing: 16
+    function bundledArt(choice) {
+        return choice === "default" ? Qt.resolvedUrl("../assets/icons/nutsty.png")
+             : Qt.resolvedUrl("../assets/app-icons/" + choice + ".png");
+    }
 
-        // The icon, then as it reads on a dark and a light taskbar
-        Column {
+    spacing: 12
+
+    Text {
+        text: I18n.tr("Biểu tượng ứng dụng", "App icon")
+        font.family: Theme.fontFamily
+        font.pixelSize: 13
+        font.bold: true
+        color: Theme.textPrimary
+    }
+
+    GridLayout {
+        Layout.fillWidth: true
+        columns: root.wide ? 2 : 1
+        columnSpacing: 18
+        rowSpacing: 12
+
+        ColumnLayout {
+            Layout.fillWidth: !root.wide
+            Layout.preferredWidth: root.wide ? 118 : -1
             Layout.alignment: Qt.AlignTop
             spacing: 6
 
             IconArt {
-                size: 72
+                Layout.alignment: Qt.AlignHCenter
+                size: root.wide ? 96 : 72
                 choice: root.mood
-                tint: root.shownTint
+                tint: root.mascotSelected ? root.shownTint : ""
             }
 
-            Row {
-                spacing: 4
-                Repeater {
-                    model: ["#0e0e10", "#f3f3f3"]
-                    delegate: Rectangle {
-                        required property string modelData
-                        width: 34; height: 26
-                        radius: 6
-                        color: modelData
-                        border.width: 1
-                        border.color: Qt.rgba(1, 1, 1, 0.10)
-                        IconArt {
-                            anchors.centerIn: parent
-                            size: 18
-                            choice: root.mood
-                            tint: root.shownTint
-                        }
-                    }
-                }
+            Text {
+                Layout.fillWidth: true
+                horizontalAlignment: Text.AlignHCenter
+                text: root.selectedOption.label
+                font.family: Theme.fontFamily
+                font.pixelSize: 13
+                font.bold: true
+                color: Theme.textPrimary
+            }
+
+            Text {
+                Layout.fillWidth: true
+                horizontalAlignment: Text.AlignHCenter
+                text: root.busy ? I18n.tr("Đang áp dụng…", "Applying…")
+                    : root.editing ? I18n.tr("Đang xem thử", "Previewing")
+                    : I18n.tr("Đang dùng", "In use")
+                font.family: Theme.fontFamily
+                font.pixelSize: 11
+                color: Theme.textSecondary
             }
         }
 
         ColumnLayout {
             Layout.fillWidth: true
-            Layout.alignment: Qt.AlignTop
             spacing: 10
 
-            // Logos, a hairline, then the mascots: one row, names on hover
-            Flow {
+            IconStrip {
                 Layout.fillWidth: true
-                spacing: 3
-
-                Repeater {
-                    model: root.visible ? root.logos : []
-                    delegate: ChoiceTile { choice: modelData.id; label: modelData.label }
-                }
-                Item {
-                    width: 9; height: 38
-                    Rectangle {
-                        anchors.centerIn: parent
-                        width: 1; height: 22
-                        color: Qt.rgba(1, 1, 1, 0.16)
-                    }
-                }
-                Repeater {
-                    model: root.visible ? root.mascots : []
-                    // a mascot keeps the background you picked when you switch faces
-                    delegate: ChoiceTile {
-                        choice: modelData.id
-                        label: modelData.label
-                        tint: root.mascotSelected ? root.chosenTint : ""
-                    }
-                }
+                title: I18n.tr("Biểu trưng Nutsty", "Nutsty logo")
+                options: root.logos
             }
 
-            Flow {
+            IconStrip {
+                Layout.fillWidth: true
+                title: I18n.tr("Linh vật", "Mascot")
+                options: root.mascots
+            }
+
+            ColumnLayout {
                 Layout.fillWidth: true
                 visible: root.mascotSelected
-                spacing: 6
+                spacing: 4
 
                 Text {
-                    height: 26
-                    rightPadding: 4
-                    verticalAlignment: Text.AlignVCenter
-                    text: I18n.tr("Màu nền", "Background")
+                    text: I18n.tr("Màu nền linh vật", "Mascot background")
+                          + (root.shownTint ? " · " + root.tintLabel(root.shownTint) : "")
                     font.family: Theme.fontFamily
                     font.pixelSize: 11
                     color: Theme.textSecondary
                 }
-                Swatch {
-                    kind: "none"
-                    label: I18n.tr("Không màu", "No colour")
-                    chosen: !root.editing && root.chosenTint === "none"
-                    onPicked: { root.editing = false; root.pick(root.mood + "@none"); }
-                }
-                Swatch {
-                    kind: "original"
-                    label: I18n.tr("Màu gốc", "Original")
-                    chosen: !root.editing && root.chosenTint === ""
-                    onPicked: { root.editing = false; root.pick(root.mood); }
-                }
-                Repeater {
-                    model: root.visible && root.mascotSelected ? root.presets : []
-                    delegate: Swatch {
-                        required property var modelData
-                        kind: "color"
-                        hex: modelData.hex
-                        label: modelData.label
-                        chosen: !root.editing && root.chosenTint === modelData.hex
-                        onPicked: { root.editing = false; root.pick(root.mood + "@" + modelData.hex); }
-                    }
-                }
-                Swatch {
-                    kind: "custom"
-                    hex: root.editing ? root.draft : (root.customTint ? root.chosenTint : "")
-                    label: I18n.tr("Tự chọn màu", "Pick any colour")
-                    chosen: root.editing || root.customTint
-                    onPicked: root.editing ? (root.editing = false) : root.openEditor()
-                }
-            }
 
-            // The custom colour editor, Mochy's three OKLCH sliders plus a colour code
-            ColumnLayout {
-                Layout.fillWidth: true
-                Layout.topMargin: 12
-                visible: root.editing
-                spacing: 8
-
-                GridLayout {
+                Flow {
                     Layout.fillWidth: true
-                    columns: 3
-                    columnSpacing: 12
-                    rowSpacing: 6
+                    Layout.preferredHeight: implicitHeight
+                    spacing: 4
 
-                    SliderLabel { text: I18n.tr("Sắc màu", "Hue") }
-                    ColorSlider {
-                        from: 0; to: 360
-                        value: root.draftLch.h
-                        stops: [0, 1, 2, 3, 4, 5, 6].map(i => CoverArt.oklchToHex(Math.max(root.draftLch.l, 0.6),
-                                                                                  Math.max(root.draftLch.c, 0.12), i * 60))
-                        onMoved: root.setDraft(root.draftLch.l, Math.max(root.draftLch.c, 0.02), value)
-                    }
-                    SliderValue { text: Math.round(root.draftLch.h) + "°" }
+                    Repeater {
+                        model: root.visible && root.mascotSelected ? root.colors : []
 
-                    SliderLabel { text: I18n.tr("Độ đậm", "Saturation") }
-                    ColorSlider {
-                        from: 0; to: 0.32
-                        value: root.draftLch.c
-                        stops: [0, 1, 2, 3, 4, 5, 6].map(i => CoverArt.oklchToHex(root.draftLch.l, 0.32 * i / 6, root.draftLch.h))
-                        onMoved: root.setDraft(root.draftLch.l, value, root.draftLch.h)
-                    }
-                    SliderValue { text: Math.round(root.draftLch.c / 0.32 * 100) + "%" }
+                        delegate: Button {
+                            id: swatch
+                            required property var modelData
+                            readonly property bool original: !modelData.hex
+                            readonly property bool clear: modelData.hex === "none"
+                            readonly property bool selected: !root.editing && modelData.hex === root.chosenTint
+                            width: original ? 62 : 32
+                            height: 34
+                            text: original ? modelData.label : ""
+                            enabled: !root.busy
+                            hoverEnabled: true
+                            Accessible.role: Accessible.RadioButton
+                            Accessible.name: modelData.label
+                            Accessible.checkable: true
+                            Accessible.checked: selected
+                            onClicked: {
+                                root.editing = false;
+                                if (!selected || root.failed)
+                                    root.selected(root.mood + (original ? "" : "@" + modelData.hex));
+                            }
 
-                    SliderLabel { text: I18n.tr("Độ sáng", "Lightness") }
-                    ColorSlider {
-                        from: 0.12; to: 0.97
-                        value: root.draftLch.l
-                        stops: [0, 1, 2, 3, 4, 5, 6].map(i => CoverArt.oklchToHex(0.12 + 0.85 * i / 6, root.draftLch.c, root.draftLch.h))
-                        onMoved: root.setDraft(value, root.draftLch.c, root.draftLch.h)
-                    }
-                    SliderValue { text: Math.round(root.draftLch.l * 100) + "%" }
-                }
+                            PickerTip {
+                                visible: !swatch.original && (swatch.hovered || swatch.visualFocus)
+                                text: swatch.modelData.label
+                            }
 
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 8
+                            background: Rectangle {
+                                radius: 7
+                                color: "transparent"
+                                border.width: 1
+                                border.color: swatch.visualFocus ? Theme.textPrimary : swatch.selected ? root.accentColor
+                                            : swatch.hovered ? Qt.rgba(1, 1, 1, 0.35) : Qt.rgba(1, 1, 1, 0.16)
+                            }
 
-                    Rectangle {
-                        Layout.preferredWidth: 104
-                        Layout.preferredHeight: 32
-                        radius: 8
-                        color: "transparent"
-                        border.width: 1
-                        border.color: hexInput.activeFocus ? root.accentColor : Qt.rgba(1, 1, 1, 0.16)
-
-                        Text {
-                            anchors.left: parent.left
-                            anchors.leftMargin: 10
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: "#"
-                            font.family: Theme.fontFamily
-                            font.pixelSize: 12
-                            color: Theme.textSecondary
-                        }
-                        TextField {
-                            id: hexInput
-                            anchors.fill: parent
-                            anchors.leftMargin: 22
-                            anchors.rightMargin: 8
-                            verticalAlignment: TextInput.AlignVCenter
-                            background: null
-                            color: Theme.textPrimary
-                            selectionColor: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.45)
-                            selectedTextColor: "#14100a"
-                            font.family: Theme.fontFamily
-                            font.pixelSize: 12
-                            font.features: { "tnum": 1 }
-                            font.capitalization: Font.AllUppercase
-                            maximumLength: 7
-                            selectByMouse: true
-                            Accessible.name: I18n.tr("Mã màu", "Colour code")
-                            text: root.draft
-                            onEditingFinished: {
-                                const v = text.trim().replace("#", "").toLowerCase();
-                                if (/^[0-9a-f]{6}$/.test(v)) root.draft = v;
-                                text = Qt.binding(() => root.draft);
+                            contentItem: Item {
+                                Text {
+                                    anchors.centerIn: parent
+                                    visible: swatch.original
+                                    text: swatch.text
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: 11
+                                    color: swatch.selected ? root.accentColor : Theme.textPrimary
+                                }
+                                Rectangle {
+                                    anchors.centerIn: parent
+                                    visible: !swatch.original && !swatch.clear
+                                    width: 20; height: 20
+                                    radius: 4
+                                    color: swatch.original || swatch.clear ? "transparent" : "#" + swatch.modelData.hex
+                                    border.width: 1
+                                    border.color: Qt.rgba(1, 1, 1, 0.14)
+                                }
+                                // "no colour": the checkerboard everyone reads as transparent
+                                Canvas {
+                                    anchors.centerIn: parent
+                                    visible: swatch.clear
+                                    width: 20; height: 20
+                                    onPaint: {
+                                        const ctx = getContext("2d");
+                                        ctx.reset();
+                                        ctx.beginPath();
+                                        ctx.roundedRect(0, 0, width, height, 4, 4);
+                                        ctx.clip();
+                                        for (let y = 0; y < height; y += 5)
+                                            for (let x = 0; x < width; x += 5) {
+                                                ctx.fillStyle = ((x + y) / 5) % 2 === 0 ? "#d9d9dc" : "#8e8e94";
+                                                ctx.fillRect(x, y, 5, 5);
+                                            }
+                                    }
+                                }
                             }
                         }
                     }
 
-                    Item { Layout.fillWidth: true }
-
-                    PickerAction {
-                        label: I18n.tr("Hủy", "Cancel")
-                        onClicked: root.editing = false
-                    }
-                    PickerAction {
-                        label: I18n.tr("Áp dụng màu", "Use this colour")
-                        primary: true
+                    // Any colour: a hue wheel until one is picked, then that colour with a pen
+                    Button {
+                        id: customSwatch
+                        readonly property string hex: root.editing ? root.draft : (root.customTint ? root.chosenTint : "")
+                        width: 32
+                        height: 34
                         enabled: !root.busy
-                        onClicked: {
-                            const tint = root.draft;
-                            root.editing = false;
-                            root.pick(root.mood + "@" + tint);
+                        hoverEnabled: true
+                        Accessible.role: Accessible.RadioButton
+                        Accessible.name: I18n.tr("Tự chọn màu", "Pick any colour")
+                        Accessible.checkable: true
+                        Accessible.checked: root.editing || root.customTint
+                        onClicked: root.editing ? (root.editing = false) : root.openEditor()
+
+                        PickerTip {
+                            visible: customSwatch.hovered || customSwatch.visualFocus
+                            text: I18n.tr("Tự chọn màu", "Pick any colour")
+                        }
+
+                        background: Rectangle {
+                            radius: 7
+                            color: "transparent"
+                            border.width: 1
+                            border.color: customSwatch.visualFocus ? Theme.textPrimary
+                                        : root.editing || root.customTint ? root.accentColor
+                                        : customSwatch.hovered ? Qt.rgba(1, 1, 1, 0.35) : Qt.rgba(1, 1, 1, 0.16)
+                        }
+
+                        contentItem: Item {
+                            Canvas {
+                                id: wheel
+                                anchors.centerIn: parent
+                                width: 20; height: 20
+                                property string hex: customSwatch.hex
+                                onHexChanged: requestPaint()
+                                onPaint: {
+                                    const ctx = getContext("2d");
+                                    ctx.reset();
+                                    ctx.beginPath();
+                                    ctx.roundedRect(0, 0, width, height, 4, 4);
+                                    ctx.clip();
+                                    if (hex) {
+                                        ctx.fillStyle = "#" + hex;
+                                    } else {
+                                        const g = ctx.createConicalGradient(width / 2, height / 2, 0);
+                                        for (let i = 0; i <= 6; i++) g.addColorStop(i / 6, Qt.hsla(i / 6, 0.62, 0.62, 1));
+                                        ctx.fillStyle = g;
+                                    }
+                                    ctx.fillRect(0, 0, width, height);
+                                }
+                            }
+                            AppIcon {
+                                anchors.centerIn: parent
+                                iconSize: 12
+                                source: customSwatch.hex ? "../assets/icons/material/ms-tune.svg" : "../assets/icons/material/ms-add.svg"
+                                color: !customSwatch.hex || CoverArt.hexToOklch("#" + customSwatch.hex).l > 0.62 ? "#14100a" : "#ffffff"
+                            }
+                        }
+                    }
+                }
+
+                // The custom colour editor, Mochy's three OKLCH sliders plus a colour code
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    Layout.topMargin: 12
+                    visible: root.editing
+                    spacing: 8
+
+                    GridLayout {
+                        Layout.fillWidth: true
+                        columns: 3
+                        columnSpacing: 12
+                        rowSpacing: 6
+
+                        SliderLabel { text: I18n.tr("Sắc màu", "Hue") }
+                        ColorSlider {
+                            from: 0; to: 360
+                            value: root.draftLch.h
+                            stops: [0, 1, 2, 3, 4, 5, 6].map(i => CoverArt.oklchToHex(Math.max(root.draftLch.l, 0.6),
+                                                                                      Math.max(root.draftLch.c, 0.12), i * 60))
+                            onMoved: root.setDraft(root.draftLch.l, Math.max(root.draftLch.c, 0.02), value)
+                        }
+                        SliderValue { text: Math.round(root.draftLch.h) + "°" }
+
+                        SliderLabel { text: I18n.tr("Độ đậm", "Saturation") }
+                        ColorSlider {
+                            from: 0; to: 0.32
+                            value: root.draftLch.c
+                            stops: [0, 1, 2, 3, 4, 5, 6].map(i => CoverArt.oklchToHex(root.draftLch.l, 0.32 * i / 6, root.draftLch.h))
+                            onMoved: root.setDraft(root.draftLch.l, value, root.draftLch.h)
+                        }
+                        SliderValue { text: Math.round(root.draftLch.c / 0.32 * 100) + "%" }
+
+                        SliderLabel { text: I18n.tr("Độ sáng", "Lightness") }
+                        ColorSlider {
+                            from: 0.12; to: 0.97
+                            value: root.draftLch.l
+                            stops: [0, 1, 2, 3, 4, 5, 6].map(i => CoverArt.oklchToHex(0.12 + 0.85 * i / 6, root.draftLch.c, root.draftLch.h))
+                            onMoved: root.setDraft(value, root.draftLch.c, root.draftLch.h)
+                        }
+                        SliderValue { text: Math.round(root.draftLch.l * 100) + "%" }
+                    }
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+
+                        Rectangle {
+                            Layout.preferredWidth: 104
+                            Layout.preferredHeight: 32
+                            radius: 8
+                            color: "transparent"
+                            border.width: 1
+                            border.color: hexInput.activeFocus ? root.accentColor : Qt.rgba(1, 1, 1, 0.16)
+
+                            Text {
+                                anchors.left: parent.left
+                                anchors.leftMargin: 10
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: "#"
+                                font.family: Theme.fontFamily
+                                font.pixelSize: 12
+                                color: Theme.textSecondary
+                            }
+                            TextField {
+                                id: hexInput
+                                anchors.fill: parent
+                                anchors.leftMargin: 22
+                                anchors.rightMargin: 8
+                                verticalAlignment: TextInput.AlignVCenter
+                                background: null
+                                color: Theme.textPrimary
+                                selectionColor: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.45)
+                                selectedTextColor: "#14100a"
+                                font.family: Theme.fontFamily
+                                font.pixelSize: 12
+                                font.features: { "tnum": 1 }
+                                font.capitalization: Font.AllUppercase
+                                maximumLength: 7
+                                selectByMouse: true
+                                Accessible.name: I18n.tr("Mã màu", "Colour code")
+                                text: root.draft
+                                onEditingFinished: {
+                                    const v = text.trim().replace("#", "").toLowerCase();
+                                    if (/^[0-9a-f]{6}$/.test(v)) root.draft = v;
+                                    text = Qt.binding(() => root.draft);
+                                }
+                            }
+                        }
+
+                        Item { Layout.fillWidth: true }
+
+                        PickerAction {
+                            label: I18n.tr("Hủy", "Cancel")
+                            onClicked: root.editing = false
+                        }
+                        PickerAction {
+                            label: I18n.tr("Áp dụng màu", "Use this colour")
+                            primary: true
+                            enabled: !root.busy
+                            onClicked: {
+                                const tint = root.draft;
+                                root.editing = false;
+                                root.pick(root.mood + "@" + tint);
+                            }
                         }
                     }
                 }
@@ -331,17 +409,87 @@ ColumnLayout {
         }
     }
 
-    Text {
-        visible: root.failed
-        Layout.fillWidth: true
-        wrapMode: Text.WordWrap
-        text: I18n.tr("Chưa lưu được biểu tượng. Hãy thử lại.", "Couldn't save the icon. Try again.")
-        font.family: Theme.fontFamily
-        font.pixelSize: 11
-        color: "#fda4af"
-    }
+    component IconStrip: ColumnLayout {
+        id: strip
+        property string title
+        property var options
+        spacing: 4
 
-    // ---- Pieces --------------------------------------------------------------------------------
+        Text {
+            text: strip.title
+            font.family: Theme.fontFamily
+            font.pixelSize: 11
+            color: Theme.textSecondary
+        }
+
+        GridLayout {
+            Layout.fillWidth: true
+            columnSpacing: 4
+            rowSpacing: 4
+            columns: width >= strip.options.length * 64 + (strip.options.length - 1) * columnSpacing
+                     ? strip.options.length : 3
+
+            Repeater {
+                model: root.visible ? strip.options : []
+
+                delegate: Button {
+                    id: tile
+                    required property var modelData
+                    readonly property bool selected: root.mood === modelData.id
+                    text: modelData.label
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: 1
+                    implicitHeight: 61
+                    padding: 2
+                    enabled: !root.busy
+                    hoverEnabled: true
+                    Accessible.role: Accessible.RadioButton
+                    Accessible.name: text
+                    Accessible.checkable: true
+                    Accessible.checked: selected
+                    onClicked: if (!selected || root.failed)
+                        root.selected(selected ? root.selection : modelData.id)
+
+                    PickerTip {
+                        visible: tile.hovered && tileLabel.truncated
+                        text: tile.text
+                    }
+
+                    background: Rectangle {
+                        radius: 8
+                        color: "transparent"
+                        border.width: 1
+                        border.color: tile.visualFocus ? Theme.textPrimary : tile.selected ? root.accentColor
+                                      : tile.hovered ? Qt.rgba(1, 1, 1, 0.22) : "transparent"
+                    }
+
+                    contentItem: Column {
+                        spacing: 3
+
+                        Image {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            width: 36; height: 36
+                            sourceSize: Qt.size(72, 72)
+                            fillMode: Image.PreserveAspectFit
+                            asynchronous: true
+                            source: tile.selected && root.customSource ? root.customSource : root.bundledArt(tile.modelData.id)
+                        }
+
+                        Text {
+                            id: tileLabel
+                            width: parent.width
+                            horizontalAlignment: Text.AlignHCenter
+                            elide: Text.ElideRight
+                            text: tile.text
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 11
+                            color: tile.selected ? root.accentColor : Theme.textPrimary
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     // The icon as the platform will draw it. Mascots with a background colour are composed here
     // the way backend/app_icons.py composes the file: the portrait on a rounded tile, masked.
@@ -406,150 +554,6 @@ ColumnLayout {
                 asynchronous: true
                 source: art.composed ? root.portrait(art.choice) : ""
             }
-        }
-    }
-
-    // A logo or mascot: the art alone, a ring when chosen, its name on hover (the header names the choice)
-    component ChoiceTile: AbstractButton {
-        id: tile
-        property string choice
-        property string label
-        property string tint: ""
-        readonly property bool chosen: root.mood === choice
-        width: 38
-        height: 38
-        enabled: !root.busy
-        hoverEnabled: true
-        focusPolicy: Qt.StrongFocus
-        Accessible.role: Accessible.RadioButton
-        Accessible.name: label
-        Accessible.checkable: true
-        Accessible.checked: chosen
-        onClicked: root.pick(tint && tint !== "" ? choice + "@" + tint : choice)
-
-        Rectangle {
-            anchors.fill: parent
-            radius: 10
-            color: "transparent"
-            border.width: tile.chosen || tile.visualFocus ? 2 : 1
-            border.color: tile.visualFocus ? Theme.textPrimary
-                        : tile.chosen ? root.accentColor
-                        : tile.hovered ? Qt.rgba(1, 1, 1, 0.28) : "transparent"
-            Behavior on border.color { ColorAnimation { duration: 140 } }
-        }
-
-        IconArt {
-            anchors.centerIn: parent
-            size: 30
-            choice: tile.choice
-            tint: tile.tint
-            scale: tile.pressed ? 0.92 : (tile.hovered && !tile.chosen ? 1.08 : 1.0)
-            Behavior on scale { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
-        }
-
-        PickerTip {
-            visible: tile.hovered || tile.visualFocus
-            text: tile.label
-        }
-    }
-
-    // A background swatch: none (checkerboard), the artwork's own colours, a colour, or the
-    // custom colour wheel. Chosen draws a ring outside it, as Mochy's cover tiles do.
-    component Swatch: AbstractButton {
-        id: sw
-        property string kind: "color"
-        property string hex: ""
-        property string label: ""
-        property bool chosen: false
-        signal picked()
-        width: 26; height: 26
-        enabled: !root.busy
-        hoverEnabled: true
-        focusPolicy: Qt.StrongFocus
-        Accessible.role: Accessible.RadioButton
-        Accessible.name: label
-        Accessible.checkable: true
-        Accessible.checked: chosen
-        onClicked: sw.picked()
-
-        Rectangle {
-            x: -3; y: -3
-            width: sw.width + 6; height: sw.height + 6
-            radius: 9
-            color: "transparent"
-            border.width: 2
-            border.color: sw.visualFocus ? Theme.textPrimary
-                        : sw.chosen ? root.accentColor
-                        : sw.hovered ? Qt.rgba(1, 1, 1, 0.28) : "transparent"
-            Behavior on border.color { ColorAnimation { duration: 140 } }
-        }
-
-        Canvas {
-            id: face
-            anchors.fill: parent
-            property string kind: sw.kind
-            property string hex: sw.hex
-            onKindChanged: requestPaint()
-            onHexChanged: requestPaint()
-            onWidthChanged: requestPaint()
-            onPaint: {
-                const ctx = getContext("2d");
-                const w = width, h = height, r = 6;
-                ctx.reset();
-                ctx.beginPath();
-                ctx.roundedRect(0.5, 0.5, w - 1, h - 1, r, r);
-                ctx.closePath();
-                ctx.save();
-                ctx.clip();
-                if (kind === "none") {
-                    // the universal sign for "transparent": a light and dark checkerboard
-                    const cell = 5;
-                    for (let y = 0; y < h; y += cell)
-                        for (let x = 0; x < w; x += cell) {
-                            ctx.fillStyle = ((x + y) / cell) % 2 === 0 ? "#d9d9dc" : "#8e8e94";
-                            ctx.fillRect(x, y, cell, cell);
-                        }
-                } else if (kind === "custom" && !hex) {
-                    // no custom colour yet: a hue wheel says "any colour"
-                    const g = ctx.createConicalGradient(w / 2, h / 2, 0);
-                    for (let i = 0; i <= 6; i++)
-                        g.addColorStop(i / 6, Qt.hsla(i / 6, 0.62, 0.62, 1));
-                    ctx.fillStyle = g;
-                    ctx.fillRect(0, 0, w, h);
-                } else if (kind === "color" || kind === "custom") {
-                    ctx.fillStyle = "#" + hex;
-                    ctx.fillRect(0, 0, w, h);
-                }
-                ctx.restore();
-                ctx.lineWidth = 1;
-                ctx.strokeStyle = "rgba(255,255,255,0.16)";
-                ctx.stroke();
-            }
-        }
-
-        // the artwork's own background, shown by the artwork itself
-        Image {
-            anchors.fill: parent
-            anchors.margins: 1
-            visible: sw.kind === "original"
-            sourceSize: Qt.size(60, 60)
-            fillMode: Image.PreserveAspectCrop
-            asynchronous: true
-            source: sw.kind === "original" ? root.bundledArt(root.mood) : ""
-        }
-
-        // a custom colour already picked keeps a small pen so it still reads as "edit"
-        AppIcon {
-            anchors.centerIn: parent
-            visible: sw.kind === "custom"
-            iconSize: 14
-            source: sw.hex ? "../assets/icons/material/ms-tune.svg" : "../assets/icons/material/ms-add.svg"
-            color: !sw.hex || CoverArt.hexToOklch("#" + sw.hex).l > 0.62 ? "#14100a" : "#ffffff"
-        }
-
-        PickerTip {
-            visible: sw.hovered || sw.visualFocus
-            text: sw.label
         }
     }
 
@@ -653,5 +657,15 @@ ColumnLayout {
                            0.08 + root.accentColor.b * 0.12, 0.96)
             border.color: Qt.rgba(1, 1, 1, 0.16)
         }
+    }
+
+    Text {
+        visible: root.failed
+        Layout.fillWidth: true
+        wrapMode: Text.WordWrap
+        text: I18n.tr("Chưa lưu được biểu tượng. Hãy thử lại.", "Couldn't save the icon. Try again.")
+        font.family: Theme.fontFamily
+        font.pixelSize: 11
+        color: "#fda4af"
     }
 }
