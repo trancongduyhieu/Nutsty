@@ -742,6 +742,96 @@ Rectangle {
         else
             headerRoot.notificationsClicked(pt.x, pt.y, false);
     }
+    readonly property bool navMotion: notchMode && !liteMode && visible && navCluster.enabled
+    property real navDip: 0
+    NumberAnimation { id: dip; target: headerRoot; property: "navDip"; from: 2; to: 0; duration: 340; easing.type: Easing.OutCubic }
+
+    // Draw at double resolution so the slim strokes stay smooth at fractional scaling.
+    component NavGlyph: Item {
+        id: glyph
+        required property string kind
+        required property bool hovered
+        property bool selected: false
+        property bool checked: false
+        property real amount: -1
+        property real slide: hovered && headerRoot.navMotion ? 1 : 0
+        Behavior on slide { NumberAnimation { duration: 210; easing.type: Easing.OutCubic } }
+        anchors.centerIn: parent
+        width: 19
+        height: 19
+        opacity: hovered || selected || checked ? 1 : 0.82
+        Behavior on opacity { NumberAnimation { duration: 110 } }
+        Canvas {
+            id: art
+            width: 38; height: 38
+            anchors.centerIn: parent
+            scale: 0.5
+            property color ink: headerRoot.accentColor
+            onInkChanged: requestPaint()
+            onPaint: {
+                const c = getContext("2d")
+                c.reset()
+                c.scale(width / 24, height / 24)
+                c.lineWidth = 2
+                c.lineCap = "round"
+                c.lineJoin = "round"
+                c.strokeStyle = ink
+                function line(x,y,u,v) {
+                    c.beginPath(); c.moveTo(x,y); c.lineTo(u,v); c.stroke()
+                }
+                function arc(x,y,r,a,b) {
+                    c.beginPath(); c.arc(x,y,r,a,b); c.stroke()
+                }
+                const s = glyph.slide
+                const pi = Math.PI
+                switch (glyph.kind) {
+                case "search":
+                    arc(10,10,7+s,0,2*pi)
+                    line(15,15,21,21)
+                    break
+                case "record":
+                    c.translate(-s,0)
+                    c.roundedRect(2,3,13,18,2,2)
+                    c.stroke()
+                    arc(8.5,12,2.6,0,2*pi)
+                    const angle = Math.acos((1-3*s) / 7)
+                    arc(14+3*s,12,7,-angle,angle)
+                    break
+                case "settings":
+                    for (let i=0; i<3; ++i) {
+                        const x = i === 1 ? 16-8*s : 8+8*s
+                        const y = 5+i*7
+                        line(2,y,x-2.5,y); line(x+2.5,y,22,y)
+                        arc(x,y,2.5,0,2*pi)
+                    }
+                    break
+                case "bell":
+                    c.beginPath()
+                    c.moveTo(4,17); c.quadraticCurveTo(6,14,6,10)
+                    c.bezierCurveTo(6,1,18,1,18,10)
+                    c.quadraticCurveTo(18,14,20,17); c.closePath(); c.stroke()
+                    line(12,2,12,3)
+                    arc(12,18.5,2.5,0.25*pi,0.75*pi)
+                    break
+                case "download":
+                    if (glyph.checked) {
+                        line(4,12,10,18); line(10,18,21,6)
+                    } else {
+                        line(12,3+s,12,15+s)
+                        line(6,9+s,12,15+s); line(12,15+s,18,9+s)
+                        if (glyph.amount >= 0) c.globalAlpha = 0.3
+                        line(3,20,21,20)
+                        c.globalAlpha = 1
+                        if (glyph.amount > 0) line(3,20,3+18*glyph.amount,20)
+                    }
+                }
+            }
+        }
+        onSlideChanged: art.requestPaint()
+        onCheckedChanged: art.requestPaint()
+        onAmountChanged: art.requestPaint()
+    }
+
     property int unreadNotificationsCount: 0
 
     // Mood Bar Integration in Top Header
@@ -906,7 +996,7 @@ Rectangle {
                                                (headerRoot.lyrStripH + 4) * Math.max(0, headerRoot.lyrMorph),
                                                38 * Math.max(0, headerRoot.dropOpen),
                                                (headerRoot.upPaneH + 2) * Math.max(0, headerRoot.upMorph)))
-            + notchBass.depth + Math.round(8 * Math.max(0, headerRoot.dropGulp))
+            + notchBass.depth + headerRoot.navDip + Math.round(8 * Math.max(0, headerRoot.dropGulp))
         // with the glass the smoke lives in the glass layer (glass + 0.5 smoke + fill 0.35 ~ 0.68 dark);
         // without a backdrop source it falls back to a near solid black island
         centerTint: notchGlass.active ? 0 : 0.92 * Math.min(1, Math.max(0, headerRoot.islandMorph))
@@ -1852,7 +1942,7 @@ Rectangle {
                     color: "transparent"
                     border.width: 1.5
                     border.color: Qt.rgba(headerRoot.accentColor.r, headerRoot.accentColor.g, headerRoot.accentColor.b, 0.7)
-                    opacity: friendsPerch.stayingCount > 0 ? 1 : 0
+                    opacity: friendsPerch.stayingCount > 0 ? 1 : (headerRoot.navMotion ? notchBass.depth * 0.18 : 0)
                     Behavior on opacity { NumberAnimation { duration: 260 } }
                 }
                 Row {
@@ -2016,7 +2106,14 @@ Rectangle {
                 Layout.preferredWidth: headerRoot.navBox
                 Layout.preferredHeight: headerRoot.navBox
 
+                NavGlyph {
+                    visible: headerRoot.notchMode
+                    kind: "search"
+                    hovered: searchNavM.containsMouse
+                    selected: headerRoot.currentView === "search"
+                }
                 AppIcon {
+                    visible: !headerRoot.notchMode
                     anchors.centerIn: parent
                     source: "../assets/icons/system-search-symbolic.svg"
                     iconSize: 17
@@ -2052,7 +2149,14 @@ Rectangle {
 
                 readonly property bool isLibActive: headerRoot.currentView === "library" || headerRoot.currentView === "custom_playlist_detail" || (headerRoot.currentView === "playlist" && typeof win !== "undefined" && win.previousView === "library")
 
+                NavGlyph {
+                    visible: headerRoot.notchMode
+                    kind: "record"
+                    hovered: libMouse.containsMouse
+                    selected: libBtn.isLibActive
+                }
                 AppIcon {
+                    visible: !headerRoot.notchMode
                     anchors.centerIn: parent
                     source: "../assets/icons/folder-music-symbolic.svg"
                     iconSize: 17
@@ -2102,6 +2206,12 @@ Rectangle {
                 // mid-morph); a slight press-in shows the island is open instead
                 Text {
                     id: moodNotchTxt
+                    onTextChanged: if (headerRoot.navMotion && visible) moodSlide.restart()
+                    NumberAnimation on anchors.verticalCenterOffset {
+                        id: moodSlide
+                        running: false
+                        from: 5; to: 0; duration: 240; easing.type: Easing.OutBack
+                    }
                     anchors.centerIn: parent
                     anchors.horizontalCenterOffset: headerRoot.navGap / 2
                     text: headerRoot.formatMoodTitle(headerRoot.selectedMood)
@@ -2142,16 +2252,50 @@ Rectangle {
 
                 CircularSpinner {
                     anchors.centerIn: parent
-                    visible: downloadQueueBtn.hasActive
-                    running: downloadQueueBtn.hasActive
+                    visible: !headerRoot.notchMode && downloadQueueBtn.hasActive
+                    running: visible && downloadQueueBtn.hasActive
                     color: headerRoot.accentColor
                     size: 16
                     strokeWidth: 2
                 }
 
+                NavGlyph {
+                    visible: headerRoot.notchMode
+                    kind: "download"
+                    hovered: dlMouse.containsMouse
+                    id: arrow
+                    amount: headerRoot.downloadProgress
+                    selected: downloadQueueBtn.hasActive
+                    checked: done.running && !downloadQueueBtn.hasActive
+                    property real fall: 0
+                    anchors.verticalCenterOffset: fall
+                    Rectangle {
+                        visible: arrow.amount > 0 && headerRoot.islandMorph < 0.01 && headerRoot.lyrMorph < 0.01
+                        x: (arrow.width - 28) / 2
+                        y: arrow.height / 2 + Frame.H / 2 + notchBass.depth - 1
+                        width: 28 * Math.max(0, arrow.amount)
+                        height: 1.5
+                        radius: 0.75
+                        color: headerRoot.accentColor
+                    }
+                    Timer { id: done; interval: 850 }
+                    Connections {
+                        target: typeof downloadManager !== "undefined" ? downloadManager : null
+                        function onTaskCompleted() {
+                            if (!headerRoot.navMotion || downloadQueueBtn.hasActive) return
+                            land.restart()
+                        }
+                    }
+                    SequentialAnimation {
+                        id: land
+                        NumberAnimation { target: arrow; property: "fall"; to: 4; duration: 110; easing.type: Easing.InQuad }
+                        ScriptAction { script: { done.restart(); dip.restart() } }
+                        NumberAnimation { target: arrow; property: "fall"; to: 0; duration: 200; easing.type: Easing.OutCubic }
+                    }
+                }
                 AppIcon {
                     anchors.centerIn: parent
-                    visible: !downloadQueueBtn.hasActive
+                    visible: !headerRoot.notchMode && !downloadQueueBtn.hasActive
                     source: "../assets/icons/download-symbolic.svg"
                     iconSize: 17
                     color: headerRoot.accentColor
@@ -2341,7 +2485,13 @@ Rectangle {
                 Layout.preferredWidth: headerRoot.navBox
                 Layout.preferredHeight: headerRoot.navBox
 
+                NavGlyph {
+                    visible: headerRoot.notchMode
+                    kind: "settings"
+                    hovered: setMouse.containsMouse
+                }
                 AppIcon {
+                    visible: !headerRoot.notchMode
                     anchors.centerIn: parent
                     source: "../assets/icons/preferences-system-symbolic.svg"
                     iconSize: 17
@@ -2375,7 +2525,36 @@ Rectangle {
                 Layout.preferredWidth: headerRoot.navBox
                 Layout.preferredHeight: headerRoot.navBox
 
+                NavGlyph {
+                    visible: headerRoot.notchMode
+                    kind: "bell"
+                    hovered: notifMouse.containsMouse
+                    id: bellMotion
+                    selected: headerRoot.unreadNotificationsCount > 0
+                    transformOrigin: Item.Top
+                    property int previous: 0
+                    Component.onCompleted: previous = headerRoot.unreadNotificationsCount
+                    Connections {
+                        target: headerRoot
+                        function onUnreadNotificationsCountChanged() {
+                            if (headerRoot.navMotion && headerRoot.unreadNotificationsCount > bellMotion.previous) {
+                                ring.restart()
+                                dip.restart()
+                            }
+                            bellMotion.previous = headerRoot.unreadNotificationsCount
+                        }
+                    }
+                    SequentialAnimation on rotation {
+                        id: ring
+                        running: false
+                        NumberAnimation { to: -15; duration: 85; easing.type: Easing.OutSine }
+                        NumberAnimation { to: 11; duration: 120; easing.type: Easing.InOutSine }
+                        NumberAnimation { to: -5; duration: 100; easing.type: Easing.InOutSine }
+                        NumberAnimation { to: 0; duration: 125; easing.type: Easing.OutSine }
+                    }
+                }
                 AppIcon {
+                    visible: !headerRoot.notchMode
                     id: bellIcon
                     anchors.centerIn: parent
                     source: "../assets/icons/notifications-symbolic.svg"
@@ -2391,9 +2570,9 @@ Rectangle {
                 Rectangle {
                     id: notifBadge
                     visible: headerRoot.unreadNotificationsCount > 0
-                    anchors.top: bellIcon.top
+                    anchors.top: headerRoot.notchMode ? bellMotion.top : bellIcon.top
                     anchors.topMargin: -2
-                    anchors.right: bellIcon.right
+                    anchors.right: headerRoot.notchMode ? bellMotion.right : bellIcon.right
                     anchors.rightMargin: -4
                     width: Math.max(14, badgeText.implicitWidth + 6)
                     height: 14
