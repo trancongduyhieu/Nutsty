@@ -14,7 +14,7 @@ Item {
     readonly property bool gpu: GraphicsInfo.api !== GraphicsInfo.Software
     readonly property color paper: lightBackground ? "#211b21" : "#fff0d7"
     readonly property color ink: lightBackground ? Qt.darker(accent, 1.65)
-                                               : accent.hslLightness < 0.4 ? Qt.lighter(accent, 1.6) : accent
+                                               : accent.hslLightness < 0.27 ? Qt.lighter(accent, 1.6) : accent
 
     FontLoader { id: face; source: "../assets/fonts/Fraunces-Italic.ttf" }
     FontMetrics {
@@ -23,7 +23,7 @@ Item {
         font.italic: true
         font.weight: Font.Black
         font.pixelSize: 66
-        font.letterSpacing: -1.8
+        font.letterSpacing: -2.5
     }
 
     property real time: 0
@@ -70,21 +70,23 @@ Item {
             let left = 0, best = total
             for (let i = 1; i < groups.length; ++i) {
                 left += widths[i-1]
-                const diff = Math.abs(total*0.54-left)
+                // Favour a balanced word count and let short endings sit together.
+                const imbalance = Math.abs(i - Math.ceil(groups.length/2))
+                const diff = Math.abs(total*0.5-left) + imbalance*total*(groups.length <= 5 ? 0.21 : 0.085)
                 if (diff < best) { split = i; best = diff }
             }
         }
         const rows = [widths.slice(0,split).reduce((a,b) => a+b,0), widths.slice(split).reduce((a,b) => a+b,0)]
-        const factor = Math.min(1.13, 604/Math.max(...rows))
+        const factor = Math.min(1.04, 585/Math.max(...rows))
         const items = []
         let x = 0
         for (let i = 0; i < groups.length; ++i) {
             const row = i >= split ? 1 : 0
             if (!i || i === split) x = 340 - (rows[row]-14)*factor/2
-            const y = 130 + (rows[1] ? (row-0.5)*76*factor : 0)
+            const y = 130 + (rows[1] ? (row-0.5)*69*factor : 0)
             let prefix = ""
             for (const w of groups[i].parts) {
-                items.push({text:w.w, start:w.s, x:x+metrics.advanceWidth(prefix)*factor, y,
+                items.push({text:w.w, start:w.s, row, advance:metrics.advanceWidth(w.w)*factor, x:x+metrics.advanceWidth(prefix)*factor, y,
                             center:x+(widths[i]-14)*factor/2})
                 prefix += w.w
             }
@@ -97,10 +99,18 @@ Item {
             if (time >= pages[i].start) return pages[i]
         return null
     }
-    readonly property var current: {
-        if (page) for (let i = page.items.length-1; i >= 0; --i)
-            if (time >= page.items[i].start) return page.items[i]
-        return null
+    // A soft leading edge crosses the word instead of fading it in as a block.
+    function leadingEdge(row) {
+        if (!page) return 700
+        for (let i = page.items.length-1; i >= 0; --i) {
+            const w = page.items[i]
+            if (w.row !== row || time < w.start) continue
+            const next = page.items[i+1]
+            const duration = next ? Math.min(0.28, next.start-w.start) : 0.28
+            const t = Math.min(1, (time-w.start)/Math.max(0.06, duration))
+            return w.x + t*(w.advance + 60)
+        }
+        return -80
     }
 
     Item {
@@ -112,9 +122,9 @@ Item {
         layer.effect: ShaderEffect {
             property variant source
             readonly property real seconds: root.time
-            readonly property real age: root.current ? root.time-root.current.start : 0
-            readonly property point origin: root.current ? Qt.point(root.current.center,root.current.y) : Qt.point(0,0)
-            readonly property color tint: root.ink
+            readonly property point reveal: Qt.point(root.leadingEdge(0),root.leadingEdge(1))
+            readonly property real splitY: root.page && root.page.items[0].y < 130 ? 130 : 260
+            readonly property color tint: root.line%2 ? root.paper : root.ink
             fragmentShader: Qt.resolvedUrl("../assets/shaders/lyric_ripple.frag.qsb")
         }
         Repeater {
@@ -133,6 +143,11 @@ Item {
                 scale: root.page ? root.page.factor : 1
                 x: modelData.x
                 y: modelData.y - (baselineOffset-21)*scale + 5*(1-reveal) + (root.gpu ? 0 : 3*Math.sin(phase))
+                // Straighten the italic face around its optical center.
+                transform: Matrix4x4 {
+                    matrix: Qt.matrix4x4(1, 0.17, 0, -8, 0, 1.08, 0, -4,
+                                         0, 0, 1, 0, 0, 0, 0, 1)
+                }
                 rotation: root.gpu ? 0 : 1.3*Math.cos(phase)
                 opacity: reveal*(2-reveal)
             }

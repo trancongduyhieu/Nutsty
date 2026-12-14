@@ -5,8 +5,8 @@ layout(std140, binding = 0) uniform buf {
     mat4 qt_Matrix;
     float qt_Opacity;
     float seconds;
-    float age;
-    vec2 origin;
+    vec2 reveal;
+    float splitY;
     vec4 tint;
 };
 layout(binding = 1) uniform sampler2D source;
@@ -20,33 +20,49 @@ float hash(vec2 p) {
 void main() {
     vec2 size = vec2(680.,260.);
     vec2 p = qt_TexCoord0 * size;
-    vec2 d = p - origin;
-    float r = length(d);
-    float wave = r - age * 210.;
-    float pulse = sin(wave * .19) * exp(-abs(wave)*.032) * exp(-age*1.9);
-    // Long, narrow caustics stretch small sections of the letters.
-    float u = p.x + 3.*sin(p.y*.069 + seconds*2.4);
-    float phase = u*.057 - seconds*3. + .9*sin(.035*u + seconds);
-    float seam = sin(phase);
-    float ridge = exp(-abs(seam)*9.);
-    float line = p.y + 2.*sin(p.x*.045 + seconds*3.);
-    float across = sin(line*.083 + seconds*1.7);
-    vec2 offset = 3.2*pulse*d/max(r,1.);
-    offset.y += 2.3*sin(p.x*.022 - seconds*2.9) + 8.*ridge*sin(phase*13.)*(.6+.4*sin(p.x*.024+seconds*2.));
-    offset.x += 6.*exp(-abs(across)*13.)*sin(across*15.)*smoothstep(.25,.95,sin(p.x*.018+seconds*3.));
+    // A thin moving meniscus folds the image just above the falling front.
+    // Work in logical pixels so the speed stays constant across screen scales.
+    float t = seconds;
+    float y = p.y + 4.*sin(p.x*.013 + t*3.) + 1.4*sin(p.x*.028 - t*2.);
+    float front = mod(p.y + .18*(y-p.y) - 49.1*t + 117. + 103., 206.) - 103.;
+    float lip = exp(-abs(front)*1.3);
+    float fold = smoothstep(-21.,-1.,front)*(1.-smoothstep(-.65,.2,front));
+    vec2 offset = vec2(0., y-p.y);
+    offset.x += 13.*fold - 36.*lip + 2.*sin(y*.052-t*2.);
+    offset.y += 4.*fold - 2.*lip;
+
+    // Uneven rivulets slide down separate lanes. Their tapered tails refract
+    // a sliver of the glyph below, including where the backdrop is transparent.
+    float lane = floor(p.x/54.);
+    float seed = hash(vec2(lane,3.));
+    float travel = p.y - t*(78.+seed*66.) + seed*407.;
+    float along = mod(travel, 327.) - 230.;
+    float center = 11.+seed*32. + 1.9*sin(p.y*.056 + seed*42. + t);
+    float dx = mod(p.x,54.) - center;
+    float tail = smoothstep(-122.,-8.,along)*(1.-smoothstep(0.,14.,along));
+    float width = .34 + 1.05*tail*tail;
+    float ridge = exp(-abs(dx)/width)*tail;
+    offset.y += 8.*ridge;
+    offset.x += 5.*ridge*sign(dx);
     vec2 uv = (p + offset)/size;
-    vec4 ink = texture(source, uv);
+    vec4 ink = texture(source,uv);
+    float endX = uv.y*size.y < splitY ? reveal.x : reveal.y;
+    ink *= 1.-smoothstep(endX-48., endX+35., uv.x*size.x);
     float grain = hash(floor(p));
-    ink *= 1. - .30*smoothstep(.93,1.,grain);
-    // Break a few streaks into reflected droplets, sampled only near real ink.
+    ink *= 1. - .55*smoothstep(.91,1.,grain);
+    // Thin vertical refraction inside the trail. Stretch existing ink along
+    // the path of the drop, rather than painting spikes on every letter.
+    float film = smoothstep(-145., -50., along)*(1.-smoothstep(-6., 8., along));
+    float strand = (1.-smoothstep(.25, 1.18, abs(dx))) * film;
+    float streak = texture(source, (p+vec2(-2., -26.))/size).a;
+    float glint = texture(source, (p+vec2(2., 23.))/size).a;
+    ink = mix(ink, texture(source,uv+vec2(.009, .023)), strand*.86);
+    glint = max(streak,glint)*strand;
     vec2 cell = floor(p/vec2(3.,2.));
-    float seed = hash(cell);
-    vec2 trail = vec2((seed-.5)*42., 14.+seed*28.);
-    float fleck = texture(source, uv - trail/size).a * smoothstep(.90,.99,seed)
-                * (.28+.22*sin(5.*seconds+seed*400.)) * grain;
-    // A narrow refracted sliver can peek above or below a stroke.
-    float glint = texture(source, uv + vec2(0., .068*sin(phase*7. + seconds))).a;
-    float thread = exp(-abs(seam)*26.) * smoothstep(.15,.95,sin(u*.04-seconds*2.));
-    vec4 drop = tint*min(1., fleck + glint*thread*.86);
+    float dust = hash(cell);
+    vec2 trail = vec2((hash(cell.yx)-.5)*83., 13.+dust*32.);
+    float fleck = texture(source,uv-trail/size).a * smoothstep(.89,1.,dust)
+                * (.54+.22*sin(t*4.+dust*500.))*grain;
+    vec4 drop = tint*min(1.,fleck+glint*.87)*(1.-smoothstep(endX,endX+38.,p.x));
     fragColor = (ink + drop*(1.-ink.a))*qt_Opacity;
 }
