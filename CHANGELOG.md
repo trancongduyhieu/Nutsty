@@ -9,6 +9,18 @@ Số phiên bản có dạng `A.B.C`, ví dụ `1.2.0`:
 
 ## [Unreleased]
 
+### Added
+- **Tùy chỉnh phông chữ**. Chọn phông riêng cho tiêu đề, tiêu đề phụ và phần chữ còn lại. Bạn có thể xem thử ngay trên những bài vừa nghe, với ba phông mới hỗ trợ tiếng Việt là Be Vietnam Pro, Lora và Nunito.
+- **Linh vật ngồi trên loa**. Trong Cài đặt, bé Nutsty đung đưa chân trên chiếc loa gỗ. Màng loa nảy theo tiếng trầm của bài đang phát và đứng yên khi bạn tạm dừng.
+
+### Changed
+- **Cài đặt có thanh bên**. Bạn có thể chuyển giữa sáu mục trong cùng một cửa sổ. Phần chọn biểu tượng và phông chữ chỉ mở rộng khi bạn bấm vào.
+- **Chọn biểu tượng ngay trong mục Giao diện**. Bấm vào một kiểu biểu tượng hoặc ô màu có sẵn để dùng ngay. Khi tự pha màu cho linh vật, bạn có thể xem thử trước khi bấm “Áp dụng màu”.
+- **Biểu tượng trên tai thỏ phản hồi khi rê chuột và bấm**. Đĩa vinyl xoay ở nút Thư viện, các thanh chỉnh âm trượt ở nút Cài đặt và chuông rung khi có thông báo mới. Nút Tải xuống hiện tiến độ ngay dưới mũi tên rồi chuyển thành dấu tích khi tải xong.
+
+### Fixed
+- **Kéo thanh màu ổn định hơn**. Khi bạn chỉnh sắc màu, độ đậm hoặc độ sáng của nền linh vật, hai thanh còn lại giữ nguyên vị trí.
+
 ## [3.5.0] - 2026-12-14
 
 ### Added
