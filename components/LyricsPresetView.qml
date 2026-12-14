@@ -177,6 +177,7 @@ Item {
             activeLyrics: root.activeLyrics
             currentTime: root.currentTime
             isPlaying: root.isPlaying
+            lightBackground: root.isLightArea
             ink: root.isLightArea ? root.colActiveText : "#fff8ea"
         }
     }

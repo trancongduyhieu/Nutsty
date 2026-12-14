@@ -9,19 +9,33 @@ Item {
     property real currentTime: 0
     property bool isPlaying: false
     property color ink: "#fff8ea"
+    property bool lightBackground: false
     implicitWidth: 440
     implicitHeight: 300
 
     FontLoader { id: heavy; source: "../assets/fonts/Montserrat-Black.ttf" }
     readonly property bool gpu: GraphicsInfo.api !== GraphicsInfo.Software
+    // Late position samples must not replay the entrance of an already sung word.
+    // Hold the displayed time until the sample catches up, but honor real seeks.
+    property real sample: 0
     property real elapsed: 0
-    onCurrentTimeChanged: elapsed = 0
-    onActiveLyricsChanged: elapsed = 0
+    property real time: 0
+    function sync(reset) {
+        const rewind = currentTime < sample - 0.12
+        sample = currentTime
+        elapsed = 0
+        time = reset || rewind || !isPlaying ? sample : Math.max(time, sample)
+    }
+    onCurrentTimeChanged: sync(false)
+    onActiveLyricsChanged: sync(true)
+    Component.onCompleted: sync(true)
     FrameAnimation {
         running: root.visible && root.isPlaying && root.elapsed < 0.5
-        onTriggered: root.elapsed = Math.min(0.5, root.elapsed + frameTime)
+        onTriggered: {
+            root.elapsed = Math.min(0.5, root.elapsed + frameTime)
+            root.time = Math.max(root.time, root.sample + root.elapsed)
+        }
     }
-    readonly property real time: currentTime + elapsed
 
     // Balance long lines across pages. Never move an earlier row as a word arrives.
     function paginate(lines) {
@@ -68,9 +82,9 @@ Item {
         layer.enabled: root.gpu && root.page !== null
         layer.effect: MultiEffect {
             shadowEnabled: true
-            shadowColor: "#b0000000"
-            shadowVerticalOffset: 3
-            shadowBlur: 0.55
+            shadowColor: !root.lightBackground ? "#9affdeb1" : "#ac06060b"
+            shadowVerticalOffset: 0
+            shadowBlur: 0.42
         }
         Repeater {
             model: root.page ? root.page.rows : null
@@ -84,20 +98,26 @@ Item {
                 readonly property real progress: Math.min(1,Math.max(0,(root.time-modelData.start)/0.117))
                 readonly property rect bounds: metrics.tightBoundingRect
                 readonly property real ratio: bounds.width / Math.max(1,bounds.height)
-                readonly property real inkH: Math.min(root.gpu ? [39,56,64,60][tier] : 38, 342/Math.max(1,ratio))
-                readonly property real inkW: Math.min(342, Math.max(32, inkH*ratio*[1.27,1.19,0.89,1][tier]))
+                // A broad crown, tighter middle and flared base. Preserve the
+                // font's proportions on short words and compress long ones gradually.
+                readonly property bool accented: /[\u0300-\u036f]/u.test(modelData.text.normalize("NFD"))
+                readonly property real inkH: Math.min(root.gpu ? [42,53,64,58][tier] : 39, accented ? 49 : 64, 480/Math.max(1,ratio))
+                readonly property real targetW: [211,211,209,280][tier]
+                readonly property real naturalW: inkH*ratio*[1.18,1.21,1.12,1.04][tier]
+                readonly property real inkW: Math.min(338,Math.max(32, naturalW < targetW
+                    ? naturalW + Math.min(naturalW*0.13,(targetW-naturalW)*0.35)
+                    : targetW + (naturalW-targetW)*0.12))
                 width: inkW*1.14
                 height: inkH*2
                 x: 220-width/2
-                y: 135 + (slot-1.5)*54 + (slot === 0 ? 10 : slot === 1 ? -2 : slot === 3 ? 5 : 0) - height/2
+                y: (count === 4 ? [65,108,164,216][index] : 145+(slot-1.5)*56) - height/2
                 opacity: progress*(2-progress)
                 scale: 1-0.24*Math.pow(1-progress,2)
                 visible: progress > 0
                 layer.enabled: root.gpu && visible
                 layer.effect: ShaderEffect {
                     property variant source
-                    readonly property real bend: 1 - row.slot/1.5
-                    readonly property real mirror: row.index === row.count-1 ? 1 : 0
+                    readonly property real bend: [1.0,0.78,-0.12,-1.0][row.tier]
                     fragmentShader: Qt.resolvedUrl("../assets/shaders/stacked.frag.qsb")
                 }
                 TextMetrics { id: metrics; text: label.text; font: label.font }
