@@ -22,7 +22,8 @@ ColumnLayout {
         { id: "gold", label: I18n.tr("Viền vàng", "Gold") },
         { id: "mono", label: I18n.tr("Đơn sắc", "Mono") },
         { id: "pixel", label: I18n.tr("Điểm ảnh", "Pixel") },
-        { id: "glass", label: I18n.tr("Kính lỏng", "Glass") }
+        { id: "glass", label: I18n.tr("Kính lỏng", "Glass") },
+        { id: "clay", label: I18n.tr("Đất nặn", "Clay") }
     ]
     readonly property var mascots: [
         { id: "honey", label: I18n.tr("Mật ong", "Honey") },

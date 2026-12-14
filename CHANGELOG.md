@@ -12,6 +12,7 @@ Số phiên bản có dạng `A.B.C`, ví dụ `1.2.0`:
 ## [3.5.0] - 2026-12-14
 
 ### Added
+- **Biểu tượng Đất nặn**. Thêm một kiểu biểu tượng Nutsty thứ sáu: ba vạch nặn bằng đất sét cam trên nền hồng.
 - **Tự chọn màu nền cho linh vật**. Trong Cài đặt → Giao diện → Biểu tượng ứng dụng, ô cầu vồng mở ba thanh Sắc màu, Độ đậm, Độ sáng và ô mã màu để bạn pha bất kỳ màu nào. Biểu tượng lớn bên trái đổi ngay khi bạn kéo, và chỉ được dùng khi bạn bấm “Áp dụng màu”.
 - **Linh vật không màu nền**. Chọn ô ca-rô để biểu tượng chỉ còn hình linh vật, không có khung vuông phía sau.
 - **Chọn nhanh vị trí lời bài hát**. Bạn có thể đặt lời bên trái, ở giữa hoặc bên phải màn hình. Bạn vẫn có thể kéo lời đến vị trí tùy ý hoặc chọn “Mặc định” để đặt lại.
