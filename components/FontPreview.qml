@@ -3,72 +3,84 @@ import QtQuick
 import QtQuick.Layouts
 import "."
 
-ColumnLayout {
+GridLayout {
     id: preview
     property var tracks: []
     property bool loading: false
     property bool failed: false
-    spacing: 2
-    Text {
-        Layout.fillWidth: true
-        text: I18n.tr("Xin chào", "Hello")
-        font: AppFonts.textFont("heading", 34, Font.Bold)
-        color: Theme.textPrimary
-        elide: Text.ElideRight
+    required property color accentColor
+    columns: width >= 450 ? 2 : 1
+    columnSpacing: 20
+    rowSpacing: 8
+    ColumnLayout {
+        Layout.preferredWidth: preview.columns === 2 ? 180 : -1
+        Layout.fillWidth: preview.columns === 1
+        Layout.minimumWidth: 0
+        spacing: 4
+        Text {
+            Layout.fillWidth: true
+            text: I18n.tr("Xin chào", "Hello")
+            font: AppFonts.textFont("heading", 32, Font.Bold)
+            color: preview.accentColor
+            elide: Text.ElideRight
+        }
+        Text {
+            Layout.fillWidth: true
+            text: I18n.tr("Đã phát gần đây", "Recently played")
+            font: AppFonts.textFont("subheading", 17, Font.DemiBold)
+            color: Theme.textPrimary
+            elide: Text.ElideRight
+        }
     }
-    Text {
+    ColumnLayout {
         Layout.fillWidth: true
-        text: I18n.tr("Đã phát gần đây", "Recently played")
-        font: AppFonts.textFont("subheading", 19, Font.DemiBold)
-        color: Theme.textPrimary
-        elide: Text.ElideRight
-    }
-    Text {
-        Layout.fillWidth: true
-        Layout.topMargin: 10
-        visible: !preview.tracks.length
-        text: preview.loading ? I18n.tr("Đang tải…", "Loading…")
-            : preview.failed ? I18n.tr("Không tải được lịch sử nghe.", "Could not load listening history.")
-            : I18n.tr("Bài bạn nghe sẽ hiện ở đây.", "Songs you play will appear here.")
-        font: AppFonts.textFont("global", 14)
-        color: Theme.textSecondary
-        wrapMode: Text.Wrap
-    }
-    Row {
-        id: covers
-        visible: preview.tracks.length > 0
-        Layout.topMargin: 10
-        Layout.fillWidth: true
-        spacing: 12
+        Layout.minimumWidth: 0
+        Layout.preferredWidth: 260
+        spacing: 8
+        Text {
+            Layout.fillWidth: true
+            visible: !preview.tracks.length
+            text: preview.loading ? I18n.tr("Đang tải…", "Loading…")
+                : preview.failed ? I18n.tr("Không tải được lịch sử nghe.", "Could not load listening history.")
+                : I18n.tr("Bài bạn nghe sẽ hiện ở đây.", "Songs you play will appear here.")
+            font: AppFonts.textFont("global", 13)
+            color: Theme.textSecondary
+            wrapMode: Text.Wrap
+        }
         Repeater {
             model: preview.tracks
-            delegate: ColumnLayout {
-                id: item
+            delegate: RowLayout {
+                id: song
                 required property var modelData
-                width: Math.floor((covers.width - 2 * covers.spacing) / 3)
-                spacing: 2
+                Layout.fillWidth: true
+                spacing: 10
                 RoundedImage {
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: width
-                    radius: 14
-                    source: item.modelData.cover_url || ""
-                    sourceSize: Qt.size(320, 320)
-                    initialsText: item.modelData.title || ""
+                    Layout.preferredWidth: 38
+                    Layout.preferredHeight: 38
+                    radius: 8
+                    source: song.modelData.cover_url || ""
+                    sourceSize: Qt.size(96, 96)
+                    initialsText: song.modelData.title || ""
                 }
-                Text {
-                    Layout.topMargin: 4
+                ColumnLayout {
                     Layout.fillWidth: true
-                    text: item.modelData.title || ""
-                    font: AppFonts.textFont("global", 13, Font.DemiBold)
-                    elide: Text.ElideRight
-                    color: Theme.textPrimary
-                }
-                Text {
-                    Layout.fillWidth: true
-                    text: item.modelData.artist || ""
-                    font: AppFonts.textFont("global", 12)
-                    elide: Text.ElideRight
-                    color: Theme.textSecondary
+                    spacing: 1
+                    Text {
+                        Layout.fillWidth: true
+                        text: song.modelData.title || ""
+                        textFormat: Text.PlainText
+                        font: AppFonts.textFont("global", 14, Font.DemiBold)
+                        elide: Text.ElideRight
+                        color: Theme.textPrimary
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        text: song.modelData.artist || ""
+                        textFormat: Text.PlainText
+                        font: AppFonts.textFont("global", 12)
+                        elide: Text.ElideRight
+                        color: Theme.textSecondary
+                    }
                 }
             }
         }

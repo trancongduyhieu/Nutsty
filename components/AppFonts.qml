@@ -6,11 +6,21 @@ import "."
 QtObject {
     id: fonts
 
-    readonly property var builtins: ["Inter", "Instrument Serif", "Playfair Display", "Patrick Hand"]
+    readonly property var builtins: ["Inter", "Be Vietnam Pro", "Nunito", "Lora", "Playfair Display", "Instrument Serif", "Patrick Hand"]
     readonly property FontLoader serif: FontLoader { source: "../assets/fonts/InstrumentSerif-Regular.ttf" }
     readonly property FontLoader serifItalic: FontLoader { source: "../assets/fonts/InstrumentSerif-Italic.ttf" }
     readonly property FontLoader playfair: FontLoader { source: "../assets/fonts/PlayfairDisplay.ttf" }
     readonly property FontLoader hand: FontLoader { source: "../assets/fonts/PatrickHand-Regular.ttf" }
+
+    readonly property Instantiator additionalFaces: Instantiator {
+        model: ["BeVietnamPro-Regular", "BeVietnamPro-Italic", "BeVietnamPro-Light", "BeVietnamPro-LightItalic",
+                "BeVietnamPro-SemiBold", "BeVietnamPro-Bold", "BeVietnamPro-BoldItalic",
+                "Lora", "Lora-Italic", "Nunito", "Nunito-Italic"]
+        delegate: FontLoader {
+            required property string modelData
+            source: "../assets/fonts/" + modelData + ".ttf"
+        }
+    }
 
     // Missing role fields inherit the global choice. An explicit normal weight overrides it.
     property var roles: ({})
@@ -82,7 +92,7 @@ QtObject {
         if (family === "Instrument Serif") return style === "italic";
         if (family === "Patrick Hand") return false;
         if (family === "Playfair Display") return style === "bold";
-        return family === "Inter" || style !== "light";
+        return ["Inter", "Be Vietnam Pro", "Nunito"].includes(family) || style !== "light";
     }
     function styleOn(role, style) {
         if (!canStyle(role, style)) return false;

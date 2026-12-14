@@ -1,113 +1,40 @@
 pragma ComponentBehavior: Bound
-
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls.Basic
 import "."
 
-Rectangle {
+GridLayout {
     id: root
-
     required property string roleKey
     required property string label
-
-    property bool compact: false
-    property color accentColor: Theme.accent
-    signal choose()
-
-    implicitHeight: cardCol.implicitHeight + (compact ? 20 : 28)
-    radius: 20
-    color: "#101015"
-    border.width: 1
-    border.color: Qt.rgba(1, 1, 1, 0.1)
-
-    ColumnLayout {
-        id: cardCol
-        anchors.fill: parent
-        anchors.margins: root.compact ? 10 : 14
-        spacing: root.compact ? 5 : 9
-
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: 8
-
-            Text {
-                Layout.fillWidth: true
-                text: root.label
-                color: "#ffffff"
-                font: AppFonts.textFont("global", 16, Font.Bold)
-                elide: Text.ElideRight
-            }
-
-            Button {
-                id: resetBtn
-                padding: 2
-                implicitWidth: 26
-                implicitHeight: 26
-                focusPolicy: Qt.StrongFocus
-                Accessible.name: I18n.tr("Đặt lại phông chữ", "Reset font")
-                onClicked: AppFonts.resetFont(root.roleKey)
-
-                background: Rectangle {
-                    radius: 8
-                    color: resetBtn.pressed ? Qt.rgba(1, 1, 1, 0.14)
-                         : resetBtn.hovered ? Qt.rgba(1, 1, 1, 0.08)
-                         : "transparent"
-                    border.width: resetBtn.activeFocus ? 1 : 0
-                    border.color: Qt.rgba(1, 1, 1, 0.45)
-                }
-
-                contentItem: AppIcon {
-                    source: "../assets/icons/view-refresh-symbolic.svg"
-                    iconSize: 16
-                    color: "#ffffff"
-                }
-            }
-        }
-
-        Button {
-            id: chooseBtn
-            leftPadding: 12
-            rightPadding: 10
-            Layout.fillWidth: true
-            implicitHeight: root.compact ? 36 : 38
-            focusPolicy: Qt.StrongFocus
-            Accessible.name: I18n.tr("Chọn phông chữ", "Choose font")
-            onClicked: root.choose()
-
-            background: Rectangle {
-                radius: 10
-                color: chooseBtn.pressed ? Qt.rgba(1, 1, 1, 0.08)
-                     : chooseBtn.hovered ? Qt.rgba(1, 1, 1, 0.04)
-                     : "transparent"
-                border.width: 1
-                border.color: chooseBtn.activeFocus ? Qt.rgba(1, 1, 1, 0.5) : Qt.rgba(1, 1, 1, 0.14)
-            }
-
-            contentItem: RowLayout {
-                spacing: 8
-
-                Text {
-                    Layout.fillWidth: true
-                    text: AppFonts.fontLabel(root.roleKey)
-                    color: "#ffffff"
-                    font: AppFonts.textFont(root.roleKey, 15)
-                    elide: Text.ElideRight
-                    verticalAlignment: Text.AlignVCenter
-                }
-
-                AppIcon {
-                    source: "../assets/icons/material/ms-expand_more.svg"
-                    iconSize: 18
-                    color: Qt.rgba(1, 1, 1, 0.7)
-                }
-            }
-        }
-
-        RowLayout {
-            Layout.alignment: Qt.AlignLeft
+    required property color accentColor
+    signal importRequested()
+    readonly property bool narrow: width < 452
+    columns: narrow ? 2 : 4
+    columnSpacing: 10
+    rowSpacing: 4
+    Text {
+        Layout.preferredWidth: 104
+        text: root.label
+        font.family: "Inter"
+        font.pixelSize: 14
+        font.weight: Font.Medium
+        color: Theme.textPrimary
+    }
+    FontPicker {
+        Layout.fillWidth: true
+        Layout.minimumWidth: 100
+        roleKey: root.roleKey
+        accentColor: root.accentColor
+        Accessible.name: root.label
+        onImportRequested: root.importRequested()
+    }
+    Item {
+        implicitWidth: 102
+        implicitHeight: 30
+        Row {
             spacing: 6
-
             Repeater {
                 model: [
                     { style: "bold", glyph: "B", vi: "Đậm", en: "Bold" },
@@ -121,8 +48,8 @@ Rectangle {
                     readonly property bool active: AppFonts.styleOn(root.roleKey, modelData.style)
 
                     visible: AppFonts.canStyle(root.roleKey, modelData.style)
-                    implicitWidth: 32
-                    implicitHeight: 32
+                    implicitWidth: 30
+                    implicitHeight: 30
                     focusPolicy: Qt.StrongFocus
                     Accessible.checkable: true
                     Accessible.role: Accessible.CheckBox
@@ -137,7 +64,7 @@ Rectangle {
                         color: chip.active ? root.accentColor : "transparent"
                         border.width: 1
                         border.color: chip.active ? root.accentColor
-                                    : chip.activeFocus ? Qt.rgba(1, 1, 1, 0.5)
+                                    : chip.visualFocus || chip.hovered ? Qt.rgba(1, 1, 1, 0.5)
                                     : Qt.rgba(1, 1, 1, 0.14)
                     }
 
@@ -155,6 +82,27 @@ Rectangle {
                     }
                 }
             }
+        }
+    }
+    Button {
+        id: reset
+        Layout.alignment: Qt.AlignRight
+        implicitWidth: 30
+        implicitHeight: 30
+        padding: 5
+        Accessible.name: I18n.tr("Đặt lại", "Reset") + " · " + root.label
+        ToolTip.visible: hovered || visualFocus
+        ToolTip.text: Accessible.name
+        onClicked: AppFonts.resetFont(root.roleKey)
+        background: Rectangle {
+            color: "transparent"
+            radius: 8
+            border.width: reset.visualFocus ? 1 : 0
+            border.color: root.accentColor
+        }
+        contentItem: AppIcon {
+            source: "../assets/icons/view-refresh-symbolic.svg"
+            color: reset.hovered || reset.visualFocus ? root.accentColor : Theme.textSecondary
         }
     }
 }

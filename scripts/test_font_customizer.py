@@ -17,7 +17,7 @@ os.environ.setdefault("QT_QUICK_BACKEND", "software")
 import database
 from font_store import store_font
 from PySide6.QtCore import QUrl
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtGui import QGuiApplication, QFontDatabase
 from PySide6.QtQml import QQmlComponent, QQmlEngine
 from PySide6.QtQuick import QQuickWindow
 from PySide6.QtTest import QTest
@@ -54,8 +54,8 @@ def exercise(folder, endpoint):
         Window {
             visible: true
             width: 600; height: 740
-            FontCustomizer { id: panel }
-            function showFonts(url: string) { panel.historyUrl = url; panel.open() }
+            FontCustomizer { id: panel; width: 552 }
+            function showFonts(url: string) { panel.historyUrl = url }
             function ready() { return panel.visible && !panel.request && !panel.failed }
             function reload() { panel.refreshHistory() }
             function titles() { return JSON.stringify(panel.tracks.map(t => t.title)) }
@@ -63,6 +63,16 @@ def exercise(folder, endpoint):
             function family() { return Theme.fontFamily }
             function save() { return JSON.stringify(AppFonts.settings) }
             function restore(data: string) { AppFonts.restore(JSON.parse(data)) }
+            function checkDesktopPicker() {
+                const choices = ["Be Vietnam Pro", "Lora", "Nunito"];
+                for (const family of choices) {
+                    if (!AppFonts.builtins.includes(family)) return false;
+                    AppFonts.choose("global", family);
+                    if (AppFonts.familyFor("subheading") !== family) return false;
+                }
+                AppFonts.resetFont("global");
+                return panel.width === 552 && panel.implicitHeight < 450;
+            }
             function checkRoles() {
                 AppFonts.choose("heading", "Instrument Serif");
                 AppFonts.toggleStyle("global", "bold");
@@ -95,6 +105,9 @@ def exercise(folder, endpoint):
         assert json.loads(window.titles()) == ["B", "D", "C"]
     finally:
         db.close()
+    QTest.qWait(60)
+    assert {"Be Vietnam Pro", "Lora", "Nunito"}.issubset(QFontDatabase.families())
+    assert window.checkDesktopPicker()
     assert window.checkRoles()
     original = folder / "My font.ttf"
     original.write_bytes((ROOT / "assets/fonts/BadScript-Regular.ttf").read_bytes())

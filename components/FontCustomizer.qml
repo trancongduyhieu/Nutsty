@@ -3,18 +3,21 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls.Basic
+import QtQuick.Dialogs
 import "."
 
-Popup {
+ColumnLayout {
     id: root
 
     property color accentColor: Theme.accent
-    readonly property bool compact: height < 830
+    spacing: 10
     property string historyUrl: ""
     property var tracks: []
     property var request: null
     property bool failed: false
-    readonly property bool pinned: height >= 570
+    property bool importing: false
+    property bool importFailed: false
+    property string importRole: "global"
 
     // The profile endpoint already sorts newest first and groups stream/cache duplicates.
     function refreshHistory() {
@@ -44,11 +47,8 @@ Popup {
         request = null;
         if (previous) previous.abort();
     }
-    onAboutToShow: {
-        roleFlickable.contentY = 0;
-        refreshHistory();
-    }
-    onHistoryUrlChanged: if (visible) refreshHistory()
+    Component.onDestruction: cancelHistory()
+    onHistoryUrlChanged: refreshHistory()
     Timer {
         running: root.request !== null
         interval: 6000
@@ -58,139 +58,94 @@ Popup {
         }
     }
     signal importRequested(string roleKey, string url)
-    function chooseFont(roleKey) {
-        picker.roleKey = roleKey;
-        picker.open();
-    }
-    FontPicker {
-        id: picker
-        accentColor: root.accentColor
-        onImportRequested: (role, url) => root.importRequested(role, url)
-    }
-    onClosed: {
-        picker.close();
-        cancelHistory();
-        tracks = [];
-    }
-    Component {
-        id: preview
-        FontPreview {
-            tracks: root.tracks
-            loading: root.request !== null
-            failed: root.failed
+    Connections {
+        target: AppFonts
+        function onImportFinished(success) {
+            root.importing = false;
+            root.importFailed = !success;
         }
     }
-    Overlay.modal: Rectangle { color: Qt.rgba(0,0,0,0.62) }
-
-    modal: true
-    focus: true
-    closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-    x: parent ? Math.round((parent.width - width) / 2) : 0
-    y: parent ? Math.round((parent.height - height) / 2) : 0
-    width: parent ? Math.min(480, parent.width - 32) : 480
-    height: parent ? Math.min(tracks.length || request ? 844 : 680, parent.height - 30) : 640
-    padding: compact ? 16 : 20
-
-    background: Rectangle {
-        color: "#0b0b0e"
-        radius: 24
-        border.width: 1
-        border.color: Qt.rgba(1, 1, 1, 0.1)
+    FileDialog {
+        id: dialog
+        title: I18n.tr("Nhập phông chữ", "Import font")
+        nameFilters: [I18n.tr("Phông chữ", "Fonts") + " (*.ttf *.otf *.TTF *.OTF)"]
+        onAccepted: {
+            root.importing = true;
+            root.importRequested(root.importRole, selectedFile.toString());
+        }
     }
 
-    contentItem: ColumnLayout {
-        spacing: root.compact ? 8 : 12
-
-        Rectangle {
-            Layout.alignment: Qt.AlignHCenter
-            Layout.preferredWidth: 36
-            Layout.preferredHeight: 4
-            radius: 2
-            color: Qt.rgba(1, 1, 1, 0.28)
-        }
-
-        Loader {
+    RowLayout {
+        Layout.fillWidth: true
+        Text {
             Layout.fillWidth: true
-            visible: active
-            active: root.visible && root.pinned
-            sourceComponent: preview
+            text: I18n.tr("Phông chữ", "Fonts")
+            font.family: "Inter"
+            font.pixelSize: 19
+            font.weight: Font.Bold
+            color: Theme.textPrimary
         }
-
-        Flickable {
-            id: roleFlickable
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            Layout.minimumHeight: 100
-            clip: true
-            contentWidth: width
-            contentHeight: roleColumn.implicitHeight
-            boundsBehavior: Flickable.StopAtBounds
-
-            ScrollBar.vertical: ScrollBar {
-                policy: ScrollBar.AsNeeded
-            }
-
-            ColumnLayout {
-                id: roleColumn
-                width: roleFlickable.width
-                spacing: root.compact ? 8 : 12
-
-                Loader {
-                    Layout.fillWidth: true
-                    visible: active
-                    active: root.visible && !root.pinned
-                    sourceComponent: preview
-                }
-
-                FontRoleCard {
-                    compact: root.compact
-                    accentColor: root.accentColor
-                    Layout.fillWidth: true
-                    roleKey: "heading"
-                    label: I18n.tr("Tiêu đề", "Heading")
-                    onChoose: root.chooseFont(roleKey)
-                }
-
-                FontRoleCard {
-                    compact: root.compact
-                    accentColor: root.accentColor
-                    Layout.fillWidth: true
-                    roleKey: "subheading"
-                    label: I18n.tr("Tiêu đề phụ", "Subheading")
-                    onChoose: root.chooseFont(roleKey)
-                }
-
-                FontRoleCard {
-                    compact: root.compact
-                    accentColor: root.accentColor
-                    Layout.fillWidth: true
-                    roleKey: "global"
-                    label: I18n.tr("Phông chữ chung", "Global font")
-                    onChoose: root.chooseFont(roleKey)
-                }
-            }
-        }
-
         Button {
-            id: doneButton
-            Layout.fillWidth: true
-            Layout.preferredHeight: root.compact ? 42 : 48
-            text: I18n.tr("Xong", "Done")
-            onClicked: root.close()
-
-            background: Rectangle {
-                radius: 24
-                color: doneButton.pressed ? "#d4d4d8" : "#ffffff"
+            id: add
+            text: I18n.tr("Nhập phông", "Import font")
+            enabled: !root.importing
+            onClicked: {
+                root.importRole = "global";
+                dialog.open();
             }
-
-            contentItem: Text {
-                text: doneButton.text
-                font.family: Theme.fontFamily
-                font.pixelSize: 15
-                font.weight: Font.DemiBold
-                color: "#0b0b0e"
-                horizontalAlignment: Text.AlignHCenter
-                verticalAlignment: Text.AlignVCenter
+            ToolTip.visible: hovered || visualFocus
+            ToolTip.text: I18n.tr("Nhập và dùng làm phông chung", "Import and use as the global font")
+            background: Rectangle {
+                radius: 9
+                color: "transparent"
+                border.color: add.hovered || add.visualFocus ? root.accentColor : Qt.rgba(1,1,1,0.16)
+            }
+            contentItem: Row {
+                spacing: 5
+                AppIcon {
+                    source: "../assets/icons/material/ms-add.svg"
+                    color: root.accentColor
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+                Text {
+                    text: add.text
+                    color: Theme.textPrimary
+                    font.family: "Inter"
+                    font.pixelSize: 13
+                    anchors.verticalCenter: parent.verticalCenter
+                }
+            }
+        }
+    }
+    Text {
+        visible: root.importFailed
+        Layout.fillWidth: true
+        wrapMode: Text.Wrap
+        text: I18n.tr("Không thể nhập phông. Hãy chọn tệp TTF hoặc OTF hợp lệ tối đa 16 MB.",
+                      "Could not import font. Choose a valid TTF or OTF up to 16 MB.")
+        color: "#ffa0a8"
+        font.pixelSize: 13
+    }
+    FontPreview {
+        Layout.fillWidth: true
+        tracks: root.tracks
+        loading: root.request !== null
+        failed: root.failed
+        accentColor: root.accentColor
+    }
+    Repeater {
+        model: ["global", "heading", "subheading"]
+        delegate: FontRoleCard {
+            required property string modelData
+            Layout.fillWidth: true
+            roleKey: modelData
+            label: roleKey === "global" ? I18n.tr("Phông chung", "Global font")
+                 : roleKey === "heading" ? I18n.tr("Tiêu đề", "Heading") : I18n.tr("Tiêu đề phụ", "Subheading")
+            accentColor: root.accentColor
+            enabled: !root.importing
+            onImportRequested: {
+                root.importRole = roleKey;
+                dialog.open();
             }
         }
     }
