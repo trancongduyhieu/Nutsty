@@ -13,11 +13,18 @@ Item {
     implicitWidth: 190 * unit
     implicitHeight: 206
 
+    // Only entering the character wakes her. Pointer updates elsewhere in the
+    // settings window must not keep restarting the sleep countdown.
+    HoverHandler {
+        onHoveredChanged: if (hovered) stage.activity()
+    }
+
     function activity() {
         if (!running || phase === 5) return
         phase = phase >= 3 ? 5 : 0
         clock.restart()
     }
+    Component.onCompleted: if (running) clock.restart()
     onRunningChanged: {
         phase = 0
         if (running) clock.restart()

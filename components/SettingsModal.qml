@@ -864,11 +864,6 @@ Rectangle {
             onClicked: root.closeAllDropdowns()
         }
 
-        HoverHandler {
-            id: idlePointer
-            readonly property point location: point.position
-            onLocationChanged: companion.activity()
-        }
         TapHandler { onPressedChanged: if (pressed) companion.activity() }
         WheelHandler { blocking: false; onWheel: companion.activity() }
         Keys.onPressed: event => { companion.activity(); event.accepted = false }

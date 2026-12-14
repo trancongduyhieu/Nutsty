@@ -1,4 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="240" height="160" viewBox="0 0 240 160">
-<path fill="#ffd6c2" d="M47 94 Q83 68 122 80 L107 107 Q81 132 59 119Z M166 63 Q184 32 225 32 L224 66 Q206 86 181 82Z"/>
-<path fill="#361a14" d="M50 97 Q78 118 112 94 Q80 127 50 106 L42 97Z M178 70 Q207 73 226 43 L232 39 L226 54 Q209 84 178 70Z"/>
+  <!-- Replace both open eyes, including their outer lashes over the hair. -->
+  <path fill="#904e3e" d="M26 94Q39 93 47 83L59 106 45 116Q33 114 24 109Z"/>
+  <path fill="#955243" d="M200 20Q224 21 231 14L240 27 240 49 222 54Z"/>
+  <path fill="#ffccba" d="M45 86Q87 58 128 82L116 111Q88 127 62 122L49 111Z"/>
+  <path fill="#ffccba" d="M162 57Q185 21 217 30L224 37 219 71Q191 90 178 80Z"/>
+  <path fill="#361a14" d="M37 101L53 104Q85 113 114 87Q99 115 61 113L47 116 51 111Q43 109 37 101ZM174 66Q200 76 221 46L232 39 227 52 232 52 219 58Q195 87 174 66Z"/>
 </svg>

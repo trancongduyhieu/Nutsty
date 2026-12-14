@@ -99,43 +99,37 @@ Item {
                 source: "../assets/mascot/awake.png"
                 smooth: true; mipmap: true
             }
-        Image { sourceSize.width: Math.ceil(width * mascot.texScale); asynchronous: true;
-            id: mascotLids
-            source: Qt.resolvedUrl("../assets/mascot/eyelids.svg")
-            x: 138 * mascot.k; y: 134 * mascot.k
-            width: 145 * mascot.k; height: 93 * mascot.k
-            smooth: true; mipmap: true
-            opacity: 0
-        }
+            Image {
+                id: mascotLids
+                source: "../assets/mascot/eyelids.svg"
+                x: parent.width * (390 - 162) / 694
+                y: parent.height * 230 / 952
+                width: parent.width * 240 / 694
+                height: parent.height * 160 / 952
+                mipmap: true
+                visible: mascot.moving && blinkAnim.running && blinkAnim.closed
+            }
         }
     }
 
-    // chớp mắt: phần lớn là chớp nhanh, đôi khi chớp hai lần, đôi khi nhắm mắt tận hưởng một lúc
+    // Swap drawings on a single frame so irises never bleed through the lids.
     SequentialAnimation {
         id: blinkAnim
-        property int hold: 90
-        NumberAnimation { target: mascotLids; property: "opacity"; to: 1; duration: 70; easing.type: Easing.InQuad }
+        property bool closed: false
+        property int hold: 125
+        PropertyAction { target: blinkAnim; property: "closed"; value: true }
         PauseAnimation { duration: blinkAnim.hold }
-        NumberAnimation { target: mascotLids; property: "opacity"; to: 0; duration: 150; easing.type: Easing.OutQuad }
-    }
-    SequentialAnimation {
-        id: doubleBlink
-        NumberAnimation { target: mascotLids; property: "opacity"; to: 1; duration: 60; easing.type: Easing.InQuad }
-        PauseAnimation { duration: 60 }
-        NumberAnimation { target: mascotLids; property: "opacity"; to: 0; duration: 110 }
-        PauseAnimation { duration: 120 }
-        NumberAnimation { target: mascotLids; property: "opacity"; to: 1; duration: 60; easing.type: Easing.InQuad }
-        PauseAnimation { duration: 70 }
-        NumberAnimation { target: mascotLids; property: "opacity"; to: 0; duration: 150; easing.type: Easing.OutQuad }
+        PropertyAction { target: blinkAnim; property: "closed"; value: false }
+        PauseAnimation { duration: 125 }
     }
     Timer {
         running: mascot.moving; repeat: true
         interval: 3200
         onTriggered: {
-            var r = Math.random();
-            if (r < 0.18) { blinkAnim.hold = 1300 + Math.random() * 900; blinkAnim.restart(); }
-            else if (r < 0.33) doubleBlink.restart();
-            else { blinkAnim.hold = 90; blinkAnim.restart(); }
+            const r = Math.random()
+            blinkAnim.loops = r >= 0.18 && r < 0.33 ? 2 : 1
+            blinkAnim.hold = r < 0.18 ? 1300 + Math.random() * 900 : 125
+            blinkAnim.restart()
             interval = 2400 + Math.random() * 3600;
         }
     }
