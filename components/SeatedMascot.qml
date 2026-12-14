@@ -2,11 +2,10 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Effects
 
-// Shared 420 × 915 rig. Joint positions are in the source artwork's coordinates.
+// Shared 420 × 915 rig. Crop coordinates use the 1024 × 1536 neutral artwork.
 Item {
     id: mascot
     property bool animate: true
-    property bool neutralTone: false
     property real lift: 0
     property real texScale: 2
     readonly property bool moving: visible && animate
@@ -50,24 +49,24 @@ Item {
 
     Item {
         anchors.fill: parent
-        layer.enabled: mascot.moving || mascot.neutralTone
+        layer.enabled: mascot.moving && GraphicsInfo.api !== GraphicsInfo.Software
         layer.effect: MultiEffect {
-            saturation: mascot.neutralTone ? -0.10 : 0
             shadowEnabled: mascot.moving
-            shadowColor: mascot.neutralTone ? "#000000" : "#2a1608"
+            shadowColor: "#000000"
             shadowOpacity: 0.32
             shadowBlur: 0.45; shadowHorizontalOffset: 3; shadowVerticalOffset: 2
         }
         Repeater {
             model: [
-                { side: "l", box: [70, 538, 191, 908], pivot: [79.5, 18], off: 0 },
-                { side: "r", box: [191, 538, 360, 913], pivot: [70, 18], off: Math.PI }
+                { side: "l", box: [79, 536, 210, 915], pivot: [91, 20], crop: Qt.rect(292, 923, 217, 570) },
+                { side: "r", box: [210, 536, 341, 915], pivot: [40, 20], crop: Qt.rect(509, 923, 217, 570) }
             ]
-            Image { sourceSize.width: Math.ceil(width * mascot.texScale); asynchronous: true;
+            Image {
                 id: leg
+                sourceClipRect: leg.modelData.crop
                 required property var modelData
                 readonly property real kick: mascot.kick(leg.modelData.side) * (1 + 0.8 * mascot.lift)
-                source: Qt.resolvedUrl("../assets/mascot/mascot_leg_" + leg.modelData.side + ".png")
+                source: "../assets/mascot/awake.png"
                 x: leg.modelData.box[0] * mascot.k; y: leg.modelData.box[1] * mascot.k
                 width: (leg.modelData.box[2] - leg.modelData.box[0]) * mascot.k
                 height: (leg.modelData.box[3] - leg.modelData.box[1]) * mascot.k
@@ -94,16 +93,17 @@ Item {
                 Rotation { origin.x: 210 * mascot.k; origin.y: 540 * mascot.k; angle: mascot.lean },
                 Translate { y: -mascot.bob }
             ]
-            Image { sourceSize.width: Math.ceil(width * mascot.texScale); asynchronous: true;
+            Image {
                 anchors.fill: parent
-                source: Qt.resolvedUrl("../assets/mascot/mascot_body.png")
+                sourceClipRect: Qt.rect(162, 0, 694, 952)
+                source: "../assets/mascot/awake.png"
                 smooth: true; mipmap: true
             }
         Image { sourceSize.width: Math.ceil(width * mascot.texScale); asynchronous: true;
             id: mascotLids
-            source: Qt.resolvedUrl("../assets/mascot/mascot_face_closed.png")
-            x: 130 * mascot.k; y: 106 * mascot.k
-            width: 154 * mascot.k; height: 104 * mascot.k
+            source: Qt.resolvedUrl("../assets/mascot/eyelids.svg")
+            x: 138 * mascot.k; y: 134 * mascot.k
+            width: 145 * mascot.k; height: 93 * mascot.k
             smooth: true; mipmap: true
             opacity: 0
         }

@@ -864,6 +864,15 @@ Rectangle {
             onClicked: root.closeAllDropdowns()
         }
 
+        HoverHandler {
+            id: idlePointer
+            readonly property point location: point.position
+            onLocationChanged: companion.activity()
+        }
+        TapHandler { onPressedChanged: if (pressed) companion.activity() }
+        WheelHandler { blocking: false; onWheel: companion.activity() }
+        Keys.onPressed: event => { companion.activity(); event.accepted = false }
+
         readonly property bool compact: width < 720
         readonly property bool reduced: Theme.scrollLiteMode || root.liteMode === "on" || (root.liteMode === "auto" && root.liteModeAutoActive)
         readonly property var tabs: [
@@ -945,13 +954,14 @@ Rectangle {
                     }
                 }
             }
-            SeatedMascot {
+            SettingsMascot {
+                id: companion
                 anchors.horizontalCenter: parent.horizontalCenter
                 anchors.bottom: parent.bottom
                 anchors.bottomMargin: 58
-                height: Math.min(196, Math.max(0, rail.height - navigation.y - navigation.height - 78))
+                height: Math.min(206, rail.width * 206 / 190, Math.max(0, rail.height - navigation.y - navigation.height - 78))
                 visible: !dialog.compact && height >= 88
-                neutralTone: true
+                accentColor: root.accentColor
                 animate: !dialog.reduced && root.visible
             }
             Text {

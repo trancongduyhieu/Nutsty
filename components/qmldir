@@ -88,6 +88,7 @@ PreviewPane 1.0 PreviewPane.qml
 RoundedImage 1.0 RoundedImage.qml
 SeatedMascot 1.0 SeatedMascot.qml
 SettingsChoice 1.0 SettingsChoice.qml
+SettingsMascot 1.0 SettingsMascot.qml
 SettingsModal 1.0 SettingsModal.qml
 AppearanceHeader 1.0 AppearanceHeader.qml
 AppIconPicker 1.0 AppIconPicker.qml
