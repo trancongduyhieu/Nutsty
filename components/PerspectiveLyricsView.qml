@@ -10,8 +10,8 @@ Item {
     property bool isPlaying: false
     property real horizontalPosition: 0
     property color ink: "#f5f5f5"
-    implicitWidth: 560
-    implicitHeight: 340
+    implicitWidth: 780
+    implicitHeight: Math.round(Math.min(540, width * 0.695))
     clip: true
     layer.enabled: GraphicsInfo.api === GraphicsInfo.Software
 
@@ -75,7 +75,7 @@ Item {
         for (let i = 0; i < words.length; ++i) {
             const w = words[i]
             const advance = metrics.advanceWidth(w.text) + 4
-            if (!row || words.length <= 3 || row.width + advance > (words.length > 5 ? 620 : 476) || row.wordCount >= (words.length > 5 ? 2 : 3)) {
+            if (!row || words.length === 3 || row.width + advance > (words.length > 5 ? 620 : 476) || row.wordCount >= (words.length > 5 ? 2 : 3)) {
                 row = {items: [], width: 0, wordCount: 0}
                 rows.push(row)
             }
@@ -85,7 +85,8 @@ Item {
                 const text = part.w.toUpperCase()
                 row.items.push({
                     text, start: part.s, x: row.width + metrics.advanceWidth(prefix),
-                    outline: (rows.length - 1 + row.items.length) % 2 === 1,
+                    outline: w.parts.length > 1 ? prefix.length > 0
+                           : rows.length === 3 ? false : (rows.length - 1 + row.items.length) % 2 === 1,
                     top: metrics.tightBoundingRect(text).y
                 })
                 prefix += text
@@ -96,7 +97,9 @@ Item {
         let span = 0
         const items = []
         for (let r = 0; r < rows.length; ++r) {
-            const offset = r * 44
+            const offset = r === 3 && rows[r].wordCount === 1 ? 174
+                         : r === 3 ? 24 : r === 2 && rows.length === 3 ? 112 : r * 44
+            rows[r].offset = offset
             span = Math.max(span, offset + rows[r].width - 17)
             for (const item of rows[r].items) {
                 item.row = r
@@ -104,7 +107,7 @@ Item {
             }
         }
         const dots = words.length === 1 && /^[.…]+$/.test(words[0].text)
-        return {items, span, rows, dots, start:words[0].start, h:rows.length * 88}
+        return {items, span, rows, dots, start:words[0].start, h:rows.length * 82}
     }
     readonly property int pageIndex: {
         for (let i = pages.length-1; i >= 0; --i)
@@ -114,21 +117,28 @@ Item {
     readonly property var page: pageIndex < 0 ? null : pages[pageIndex]
     readonly property real age: page && page.dots ? 1 : page ? Math.max(0, clock-page.start) : 0
     readonly property real side: Math.max(-1, Math.min(1, (0.5-horizontalPosition)*2.6))
-    readonly property real fit: page ? Math.min(1.15, width*0.88/page.span, height*0.84/page.h) : 1
+    readonly property real fit: page ? Math.min(page.dots ? 1.05 : 1.36,
+                                                  width*0.985/page.span, height*0.84/page.h) : 1
+    // Leave space for the near edge of the projected text and the floating motion.
+    readonly property real margin: (width - block.width*fit)/2
+    readonly property real bias: !page ? 0 : page.dots ? -width*0.12
+        : page.rows.length === 1 ? -margin*0.74
+        : Math.max(width*0.052-margin, -margin*0.40)
+    readonly property real rise: page && page.rows.length >= 4 ? 1.47 : 1.22
 
     Item {
         id: block
         width: root.page ? root.page.span : 0
         height: root.page ? root.page.h : 0
-        x: (root.width-width)/2 + 2.4*Math.sin(root.clock*3.2)
-        y: (root.height-height)/2 + 4*Math.sin(root.clock*5.3)
-           + (root.height+height*root.fit)*0.46*Math.pow(Math.max(0, 1-root.age/0.9), 4)
+        x: (root.width-width)/2 + 4*Math.sin(root.clock*3.2) + root.side * (root.bias + (root.page && root.page.rows.length === 4 ? 0.24*root.margin : 0))
+        y: (root.height-height)/2 + 6*Math.sin(root.clock*5.3)
+           + (root.height+height*root.fit)*0.46*Math.pow(Math.max(0, 1-root.age/root.rise), 3)
         scale: root.fit
         transform: Rotation {
             origin.x: block.width/2
             origin.y: block.height/2
             axis { x: 0; y: 1; z: 0 }
-            angle: root.side * 24
+            angle: root.side * 21
         }
         Repeater {
             model: root.page ? root.page.items : []
@@ -140,8 +150,8 @@ Item {
                 readonly property real spread: 24 * Math.pow(1-progress, 2)
                 readonly property real slack: root.page ? block.width-root.page.rows[modelData.row].width+17 : 0
                 visible: progress > 0
-                x: modelData.x + slack/2 + root.side * (44*modelData.row-slack/2)
-                y: modelData.row*88 + 74 + modelData.top
+                x: modelData.x + slack/2 + root.side * ((root.page ? root.page.rows[modelData.row].offset : 0)-slack/2)
+                y: modelData.row*82 + (root.page && root.page.dots ? 46 : 72) + modelData.top
                 opacity: Math.min(1,progress*1.6)
                 // Only the entering word needs horizontal motion trails.
                 Repeater {
@@ -155,7 +165,7 @@ Item {
                         preferredRendererType: Shape.CurveRenderer
                         ShapePath {
                             strokeColor: root.ink
-                            strokeWidth: word.modelData.outline ? 1.55 : -1
+                            strokeWidth: word.modelData.outline ? 1.8 : -1
                             fillColor: word.modelData.outline ? "transparent" : root.ink
                             joinStyle: ShapePath.RoundJoin
                             PathText { text: word.modelData.text; font: metrics.font }
