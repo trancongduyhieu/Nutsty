@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Effects
 import "notch_lyrics.js" as Lyrics
+import "stacked_phrases.js" as Phrases
 
 Item {
     id: root
@@ -14,6 +15,7 @@ Item {
     implicitHeight: 300
 
     FontLoader { id: heavy; source: "../assets/fonts/Barlow-Black.ttf" }
+    FontLoader { id: serif; source: "../assets/fonts/InstrumentSerif-Italic.ttf" }
     readonly property bool gpu: GraphicsInfo.api !== GraphicsInfo.Software
     // Late position samples must not replay the entrance of an already sung word.
     // Hold the displayed time until the sample catches up, but honor real seeks.
@@ -45,24 +47,22 @@ Item {
             if (!Lyrics.hasText(line)) continue
             const next = i+1 < lines.length ? Number(lines[i+1].time) : Number(line.time)+8
             const words = Lyrics.wordsOf(line, next)
-            const units = []
-            for (let j = 0; j < words.length; ++j) {
-                const word = words[j]
-                if (j && !words[j-1].space)
-                    units[units.length-1].text += word.w
-                else units.push({ text: word.w, start: word.s })
+            const duet = Phrases.duet(line.text, words)
+            const units = duet || []
+            if (!duet) {
+                for (let j = 0; j < words.length; ++j) {
+                    const word = words[j]
+                    if (j && !words[j-1].space)
+                        units[units.length-1].text += word.w
+                    else units.push({ text: word.w, start: word.s })
+                }
             }
-            // Prefer complete 4/5-word groups. Six ends on a solo beat,
-            // seven and eleven need one trio. Never leave a two-word page.
-            for (let first = 0; first < units.length;) {
-                const left = units.length - first
-                const groups = Math.ceil(left / 5)
-                const size = left === 2 ? 1 : left === 6 ? 5 : Math.ceil(left / groups)
-                const last = first + size
-                const end = last < units.length ? units[last].start
+            const groups = Phrases.groups(units)
+            for (let n = 0; n < groups.length; ++n) {
+                const rows = groups[n]
+                const end = n+1 < groups.length ? groups[n+1][0].start
                     : Math.min(next, Lyrics.lineEnd(line, next) + 0.55)
-                pages.push({ start: units[first].start, end: end, rows: units.slice(first,last) })
-                first = last
+                pages.push({ start: rows[0].start, end, rows })
             }
         }
         return pages
@@ -111,11 +111,20 @@ Item {
     function arrange(rows) {
         let cursor = 0
         const result = []
-        for (let i=0; i<rows.length; ++i) {
-            const word = rows[i]
-            const solo = rows.length === 1
-            const five = rows.length === 5
-            const tier = solo ? 2 : Math.round(i * 3 / (rows.length-1))
+        const count = rows.filter(r => !r.backing).length
+        let lead = 0
+        for (const word of rows) {
+            if (word.backing) {
+                const height = rows.length === 1 ? 84 : 62
+                result.push({text:word.text, start:word.start, backing:true,
+                             center:cursor+height/2, h:height})
+                cursor += height + 8
+                continue
+            }
+            const i = lead++
+            const solo = count === 1
+            const five = count === 5
+            const tier = solo ? 2 : Math.round(i * 3 / (count-1))
             const bend = solo ? 0.14 : five ? [1,0.65,0,-0.55,-1][i] : [1,0.78,-0.12,-1][tier]
             const bounds = face.tightBoundingRect(word.text)
             const ratio = bounds.width / Math.max(1,bounds.height)
@@ -128,12 +137,18 @@ Item {
                 : target + (natural-target)*0.12))
             const limits = solo ? [-0.5,0.5] : edges(word.text,bounds,bend)
             const center = cursor - h*limits[0]
-            result.push({text: word.text, start: word.start, center, h, w, bend, bounds})
+            result.push({text: word.text, start: word.start, center, h, w, bend, bounds, solo,
+                         offset: count === 4 && rows.length === 5 ? [-8,-12,13,7][i] : 0})
             const gap = 8
             const descender = bounds.y + bounds.height > 6
             cursor = center + h*limits[1] + gap - (gpu && descender ? 1 : 0)
         }
-        for (const row of result) row.center += (rows.length === 1 ? 150 : 145) - (cursor-8)/2
+        const fit = Math.min(1, 276/Math.max(1,cursor-8))
+        for (const row of result) {
+            row.center = (rows.length === 1 ? 150 : 145) + (row.center-(cursor-8)/2)*fit
+            row.h *= fit
+            if (!row.backing) row.w *= fit
+        }
         return result
     }
     readonly property var layoutRows: page && (face.font.family === heavy.name || heavy.status === FontLoader.Error) ? arrange(page.rows) : []
@@ -150,7 +165,7 @@ Item {
             shadowBlur: 0.42
         }
         Repeater {
-            model: root.layoutRows
+            model: root.layoutRows.filter(r => !r.backing)
             delegate: Item {
                 id: row
                 required property var modelData
@@ -160,7 +175,7 @@ Item {
                 readonly property real inkW: modelData.w
                 width: inkW*1.14
                 height: inkH*2
-                x: 220-width/2
+                x: 220+modelData.offset-width/2
                 y: modelData.center - height/2
                 opacity: progress*(2-progress)
                 scale: 1-0.24*Math.pow(1-progress,2)
@@ -169,7 +184,7 @@ Item {
                 layer.effect: ShaderEffect {
                     property variant source
                     readonly property real bend: row.modelData.bend
-                    readonly property real curvature: root.layoutRows.length === 1 ? 0.12 : 1
+                    readonly property real curvature: row.modelData.solo ? 0.12 : 1
                     fragmentShader: Qt.resolvedUrl("../assets/shaders/stacked.frag.qsb")
                 }
                 Text {
@@ -185,6 +200,39 @@ Item {
                     transform: Scale { xScale: label.horizontal; yScale: label.factor }
                     style: root.gpu ? Text.Normal : Text.Raised
                     styleColor: "#99000000"
+                }
+            }
+        }
+        Repeater {
+            model: root.layoutRows.filter(r => r.backing)
+            delegate: Item {
+                id: reply
+                required property var modelData
+                readonly property real progress: Math.max(0, Math.min(1,(root.time-modelData.start)/0.30))
+                readonly property real remaining: Math.pow(1-progress,3)
+                width: phrase.implicitWidth + 24
+                height: phrase.implicitHeight + 12
+                scale: Math.min(1, 380/width)
+                x: 220-width/2-12*remaining
+                y: modelData.center-height/2+5*remaining
+                rotation: -3-3*remaining
+                opacity: Math.min(1, progress*3.5)
+                visible: progress > 0
+                Item {
+                    width: reply.width*(1-reply.remaining)
+                    height: reply.height
+                    clip: true
+                    Text {
+                        id: phrase
+                        anchors.verticalCenter: parent.verticalCenter
+                        x: 12
+                        text: reply.modelData.text
+                        textFormat: Text.PlainText
+                        font.family: serif.name
+                        font.italic: true
+                        font.pixelSize: Math.round(reply.modelData.h*0.88)
+                        color: root.lightBackground ? "#853b15" : "#ffc190"
+                    }
                 }
             }
         }
