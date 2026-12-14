@@ -35,6 +35,11 @@ Rectangle {
     // "auto" | "on" | "off"; liteModeAutoActive says whether Auto currently resolves to on (no GPU)
     property string liteMode: "auto"
     property string closeBehavior: "widget"
+    property string appIconChoice: "default"
+    property string appIconCustomSource: ""
+    property bool appIconBusy: false
+    property bool appIconFailed: false
+    signal appIconRequested(string choice)
     property int sidebarStyle: 2
     property bool liteModeAutoActive: false
     property int crossfadeSeconds: 6
@@ -3532,6 +3537,20 @@ Rectangle {
                         anchors.top: parent.top
                         spacing: 14
                         visible: root.currentTab === 3
+
+                Loader {
+                    Layout.fillWidth: true
+                    active: root.visible && root.currentTab === 3
+                    visible: active
+                    sourceComponent: AppIconPicker {
+                        accentColor: root.accentColor
+                        selection: root.appIconChoice
+                        customSource: root.appIconCustomSource
+                        busy: root.appIconBusy
+                        failed: root.appIconFailed
+                        onSelected: choice => root.appIconRequested(choice)
+                    }
+                }
 
                 // Language Selection Row (100% Borderless, Expandable Clean Dropdown Pinned to Right)
                 Item {

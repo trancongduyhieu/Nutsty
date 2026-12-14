@@ -172,6 +172,7 @@ if os.path.exists(bin_dir) and bin_dir not in os.environ.get("PATH", ""):
 sys.path.insert(0, os.path.join(APP_ROOT, "backend"))
 
 import platform_compat as pc
+import app_icons
 pc.configure_windows_ssl()
 
 # The backend now runs inside this console-less GUI process, so every console program it
@@ -625,6 +626,13 @@ def panel_box_covered(hwnd):
         gdi.DeleteObject(target)
 
 
+def _load_windows_app_icon(choice: str) -> QIcon:
+    path = (app_icons.prepare_windows_icon(Path(APP_ROOT), pc.get_config_path(), choice)
+            if "@" in choice else app_icons.icon_path(Path(APP_ROOT), choice))
+    icon = QIcon(str(path.with_suffix(".ico")))
+    return QIcon(str(path)) if icon.isNull() else icon
+
+
 class NutstyBridge(QObject):
     processFinished = Signal(int, str, str, int)
     # Long-lived helpers QML talks to over stdin (compat Process with stdinEnabled)
@@ -662,6 +670,37 @@ class NutstyBridge(QObject):
             WALLPAPER_WATCH.set()
         else:
             WALLPAPER_WATCH.clear()
+
+    @Slot(result=str)
+    def appIconChoice(self) -> str:
+        try:
+            return app_icons.read_windows_choice(Path(APP_ROOT), pc.get_config_path())
+        except OSError:
+            return app_icons.DEFAULT
+
+    @Slot(str, result=str)
+    def appIconCustomSource(self, choice: str) -> str:
+        try:
+            return app_icons.custom_icon_url(pc.get_config_path(), choice)
+        except OSError:
+            return ""
+
+    @Slot(str, result=bool)
+    def selectAppIcon(self, choice: str) -> bool:
+        try:
+            icon = _load_windows_app_icon(choice)
+            if icon.isNull():
+                return False
+            app_icons.save_windows_choice(pc.get_config_path(), choice)
+        except (OSError, ValueError, ImportError) as error:
+            sys.stderr.write(f"Application icon could not be saved: {error}\n")
+            return False
+
+        app = QGuiApplication.instance()
+        app.setWindowIcon(icon)
+        if tray_icon_ref[0] is not None:
+            tray_icon_ref[0].setIcon(icon)
+        return True
 
     @Slot(int)
     def openSettings(self, tab: int = 0):
@@ -1734,41 +1773,6 @@ def start_daemons():
     threading.Thread(target=_palette_runner, daemon=True).start()
     threading.Thread(target=_library_runner, daemon=True).start()
 
-def _create_nutsty_app_icon(icon_save_path: str) -> QIcon:
-    """Create a crisp Dark Glass + Equalizer wave icon for Nutsty taskbar & Windows System Tray."""
-    try:
-        from PySide6.QtGui import QPixmap, QPainter, QColor, QPen, QBrush
-        from PySide6.QtCore import Qt, QRectF
-        pix = QPixmap(64, 64)
-        pix.fill(Qt.GlobalColor.transparent)
-        painter = QPainter(pix)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-
-        # Outer Dark Glass Rounded Square (R=16)
-        bg_rect = QRectF(2, 2, 60, 60)
-        painter.setPen(QPen(QColor(222, 176, 108, 210), 2.5))
-        painter.setBrush(QBrush(QColor(16, 18, 24, 248)))
-        painter.drawRoundedRect(bg_rect, 16, 16)
-
-        # 3 Warm Gold Equalizer Bars (Nutsty signature soundwave)
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QBrush(QColor(222, 176, 108, 255)))
-        painter.drawRoundedRect(QRectF(16, 24, 6, 18), 3, 3)
-        painter.drawRoundedRect(QRectF(29, 15, 6, 34), 3, 3)
-        painter.drawRoundedRect(QRectF(42, 21, 6, 24), 3, 3)
-        painter.end()
-
-        if icon_save_path and not os.path.exists(icon_save_path):
-            try:
-                os.makedirs(os.path.dirname(icon_save_path), exist_ok=True)
-                pix.save(icon_save_path, "PNG")
-            except Exception:
-                pass
-        return QIcon(pix)
-    except Exception:
-        return QIcon()
-
-
 def _detect_software_rhi() -> bool:
     """
     True when Qt Quick would rasterize on the CPU. Display-only adapters (QEMU QXL, no GPU driver)
@@ -2339,10 +2343,12 @@ def main():
     app.setApplicationName("Nutsty")
     app.setOrganizationName("Nutsty")
 
-    icon_path = os.path.join(APP_ROOT, "assets", "icons", "nutsty.png")
-    app_icon = _create_nutsty_app_icon(icon_path)
-    if os.path.exists(icon_path) and app_icon.isNull():
-        app_icon = QIcon(icon_path)
+    try:
+        app_icon = _load_windows_app_icon(bridge.appIconChoice())
+    except (OSError, ValueError, ImportError):
+        app_icon = QIcon()
+    if app_icon.isNull():
+        app_icon = _load_windows_app_icon(app_icons.DEFAULT)
     if not app_icon.isNull():
         app.setWindowIcon(app_icon)
 

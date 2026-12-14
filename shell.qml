@@ -71,6 +71,51 @@ Scope {
         // Settings > "When you close the window": "widget" shows the 216x216 desktop widget,
         // "background" shows nothing but the taskbar and tray icons while the music plays on
         property string closeBehavior: "widget"
+        property string appIconChoice: Qt.platform.os === "windows" && typeof __NutstyBridge !== "undefined"
+                                       ? __NutstyBridge.appIconChoice() : "default"
+        property string linuxCustomAppIconSource: ""
+        readonly property string appIconCustomSource: Qt.platform.os === "windows" && typeof __NutstyBridge !== "undefined"
+                                                      ? __NutstyBridge.appIconCustomSource(win.appIconChoice) : win.linuxCustomAppIconSource
+        property bool appIconFailed: false
+
+        function selectAppIcon(choice) {
+            win.appIconFailed = false;
+            if (Qt.platform.os === "windows") {
+                if (typeof __NutstyBridge !== "undefined" && __NutstyBridge.selectAppIcon(choice))
+                    win.appIconChoice = choice;
+                else
+                    win.appIconFailed = true;
+            } else {
+                appIconProcess.run(choice);
+            }
+        }
+
+        Process {
+            id: appIconProcess
+            property string result: ""
+            property bool saving: false
+
+            function run(choice) {
+                if (running) return;
+                result = "";
+                saving = !!choice;
+                command = ["python3", win.appDir + "/backend/app_icons.py"];
+                if (choice) command = command.concat([choice]);
+                running = true;
+            }
+
+            Component.onCompleted: if (Qt.platform.os === "linux") Qt.callLater(run, "")
+            stdout: SplitParser { onRead: data => appIconProcess.result = data.trim() }
+            onExited: (code, status) => {
+                if (code === 0 && status === 0 && result) {
+                    const state = JSON.parse(result);
+                    win.linuxCustomAppIconSource = state.customSource;
+                    win.appIconChoice = state.choice;
+                } else if (saving) {
+                    win.appIconFailed = true;
+                }
+            }
+        }
         // The widget's own X hid it for this background stretch; reset when the window comes back
         // (a hidden sign-in launch counts as dismissed: no widget pops onto the desktop at login)
         property bool widgetDismissed: win.startHidden
@@ -3509,6 +3554,8 @@ Scope {
             TopHeaderBar {
                 id: topHeader
                 Layout.fillWidth: true
+                appIconChoice: win.appIconChoice
+                appIconCustomSource: win.appIconCustomSource
                 // cards answered in (or timed out of) the notch go back to their owners
                 onFriendPeekAction: (peek, actionId) => win.openFriendPeek(peek, actionId)
                 onNotchAction: (key, actionId) => {
@@ -4641,6 +4688,11 @@ Scope {
             liteMode: win.liteModePreference
             liteModeAutoActive: win.softwareRendering
             closeBehavior: win.closeBehavior
+            appIconChoice: win.appIconChoice
+            appIconCustomSource: win.appIconCustomSource
+            appIconBusy: appIconProcess.running
+            appIconFailed: win.appIconFailed
+            onAppIconRequested: choice => win.selectAppIcon(choice)
             autoMixEnabled: win.autoMixEnabled
             bassPulseEnabled: win.bassPulseEnabled
             cacheLimitMb: win.cacheLimitMb

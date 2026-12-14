@@ -19,6 +19,8 @@ Rectangle {
     z: 100
 
     property bool notchMode: false
+    property string appIconChoice: "default"
+    property string appIconCustomSource: ""
     // full window height: the frame is drawn from this item, which sits at the window's top-left
     property real frameHeight: 0
     readonly property real navBox: notchMode ? 26 : 32
@@ -1165,8 +1167,7 @@ Rectangle {
         onDoubleClicked: headerRoot.maximizeWindowRequested()
     }
 
-    // Left notch, first: the Nutsty mark in white (as on the update screen) is the home button,
-    // where liner keeps its logo
+    // The left notch shows the selected app icon on the Home button.
     Rectangle {
         id: logoNotchBtn
         visible: headerRoot.notchMode
@@ -1181,15 +1182,32 @@ Rectangle {
         ToolTip.visible: logoH.hovered
         ToolTip.text: I18n.tr("Trang chủ", "Home")
         ToolTip.delay: 400
-        AppIcon {
+        Item {
             anchors.centerIn: parent
-            source: "../assets/icons/nutsty-outline-symbolic.svg"
-            iconSize: 32
-            color: "#ffffff"
+            width: 32; height: 32
             opacity: logoH.hovered || (headerRoot.currentView === "home" && !headerRoot.isNowPlayingOpen) ? 1.0 : 0.8
             scale: logoMouse.pressed ? 0.9 : (logoH.hovered ? 1.06 : 1.0)
             Behavior on opacity { NumberAnimation { duration: 140 } }
             Behavior on scale { NumberAnimation { duration: 120 } }
+
+            AppIcon {
+                anchors.centerIn: parent
+                visible: chosenHomeIcon.status !== Image.Ready
+                source: "../assets/icons/nutsty-outline-symbolic.svg"
+                iconSize: 32
+                color: "#ffffff"
+            }
+
+            Image {
+                id: chosenHomeIcon
+                anchors.fill: parent
+                visible: status === Image.Ready
+                source: headerRoot.appIconCustomSource || (headerRoot.appIconChoice === "default"
+                        ? "" : "../assets/app-icons/" + headerRoot.appIconChoice.split("@")[0] + ".png")
+                sourceSize: Qt.size(64, 64)
+                fillMode: Image.PreserveAspectFit
+                asynchronous: true
+            }
         }
         MouseArea { id: logoMouse; anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: headerRoot.homeClicked() }
     }
