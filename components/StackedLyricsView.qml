@@ -52,13 +52,17 @@ Item {
                     units[units.length-1].text += word.w
                 else units.push({ text: word.w, start: word.s })
             }
-            const count = Math.ceil(units.length / 4)
-            for (let n = 0; n < count; ++n) {
-                const first = Math.round(n * units.length / count)
-                const last = Math.round((n+1) * units.length / count)
+            // Prefer complete 4/5-word groups. Six ends on a solo beat,
+            // seven and eleven need one trio. Never leave a two-word page.
+            for (let first = 0; first < units.length;) {
+                const left = units.length - first
+                const groups = Math.ceil(left / 5)
+                const size = left === 2 ? 1 : left === 6 ? 5 : Math.ceil(left / groups)
+                const last = first + size
                 const end = last < units.length ? units[last].start
                     : Math.min(next, Lyrics.lineEnd(line, next) + 0.55)
                 pages.push({ start: units[first].start, end: end, rows: units.slice(first,last) })
+                first = last
             }
         }
         return pages
@@ -109,24 +113,27 @@ Item {
         const result = []
         for (let i=0; i<rows.length; ++i) {
             const word = rows[i]
-            const tier = Math.round(i + (4-rows.length)/2)
-            const bend = [1,0.78,-0.12,-1][tier]
+            const solo = rows.length === 1
+            const five = rows.length === 5
+            const tier = solo ? 2 : Math.round(i * 3 / (rows.length-1))
+            const bend = solo ? 0.14 : five ? [1,0.65,0,-0.55,-1][i] : [1,0.78,-0.12,-1][tier]
             const bounds = face.tightBoundingRect(word.text)
             const ratio = bounds.width / Math.max(1,bounds.height)
-            const h = Math.min([43,54,63,58][tier], 480/Math.max(1,ratio))
-            const target = [211,211,209,280][tier]
-            const natural = h*ratio*[1.3,1.34,1.35,1.18][tier]
+            const maxHeight = solo ? 92 : five ? [36,43,49,47,43][i] : [43,54,63,58][tier]
+            const h = Math.min(maxHeight, 480/Math.max(1,ratio))
+            const target = solo ? 310 : [211,211,209,280][tier]
+            const natural = h*ratio*(solo ? 1 : [1.3,1.34,1.35,1.18][tier])
             const w = Math.min(338,Math.max(32, natural < target
                 ? natural + Math.min(natural*0.13,(target-natural)*0.35)
                 : target + (natural-target)*0.12))
-            const limits = edges(word.text,bounds,bend)
+            const limits = solo ? [-0.5,0.5] : edges(word.text,bounds,bend)
             const center = cursor - h*limits[0]
             result.push({text: word.text, start: word.start, center, h, w, bend, bounds})
             const gap = 8
             const descender = bounds.y + bounds.height > 6
             cursor = center + h*limits[1] + gap - (gpu && descender ? 1 : 0)
         }
-        for (const row of result) row.center += 145 - (cursor-8)/2
+        for (const row of result) row.center += (rows.length === 1 ? 150 : 145) - (cursor-8)/2
         return result
     }
     readonly property var layoutRows: page && (face.font.family === heavy.name || heavy.status === FontLoader.Error) ? arrange(page.rows) : []
@@ -162,6 +169,7 @@ Item {
                 layer.effect: ShaderEffect {
                     property variant source
                     readonly property real bend: row.modelData.bend
+                    readonly property real curvature: root.layoutRows.length === 1 ? 0.12 : 1
                     fragmentShader: Qt.resolvedUrl("../assets/shaders/stacked.frag.qsb")
                 }
                 Text {

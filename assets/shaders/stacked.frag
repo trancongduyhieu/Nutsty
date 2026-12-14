@@ -5,6 +5,7 @@ layout(std140, binding = 0) uniform buf {
     mat4 qt_Matrix;
     float qt_Opacity;
     float bend;
+    float curvature;
 };
 layout(binding = 1) uniform sampler2D source;
 void main() {
@@ -13,7 +14,7 @@ void main() {
     float x = p.x - .065 * bend * (.5 - p.y);
     float edge = x*x;
     float arc = bend * .38 * (edge - .25);
-    float y = .5 + (p.y - .5 - arc + .048*x) / (.88 - .22*edge);
-    vec2 uv = vec2(.5 + .5*x*(1. + .18*edge), .25 + .5*y);
+    float y = .5 + (p.y - .5 - arc + .048*x*curvature) / (.88 - .22*edge*curvature);
+    vec2 uv = vec2(.5 + .5*x*(1. + .18*edge*curvature), .25 + .5*y);
     fragColor = texture(source, uv) * qt_Opacity;
 }
