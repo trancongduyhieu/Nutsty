@@ -759,21 +759,21 @@ Rectangle {
             target: glyph
             property: "phase"
             from: 0; to: 1
-            duration: glyph.kind === "search" ? 220 : 400
+            duration: glyph.kind === "record" ? 1000 : glyph.kind === "bell" ? 900
+                    : glyph.kind === "download" ? 600 : 800
         }
+        function replay() {
+            if (visible && headerRoot.navMotion) gesture.restart()
+        }
+        onHoveredChanged: if (hovered && !button.pressed) replay()
         Connections {
             target: glyph.button
-            function onPressedChanged() {
-                if (glyph.button.pressed && glyph.visible && headerRoot.navMotion)
-                    gesture.restart()
-            }
+            function onPressedChanged() { if (glyph.button.pressed) glyph.replay() }
         }
         onPhaseChanged: art.requestPaint()
         property bool selected: false
         property bool checked: false
         property real amount: -1
-        property real slide: hovered && headerRoot.navMotion ? 1 : 0
-        Behavior on slide { NumberAnimation { duration: 210; easing.type: Easing.OutCubic } }
         anchors.centerIn: parent
         width: 19
         height: 19
@@ -800,39 +800,41 @@ Rectangle {
                 function arc(x,y,r,a,b) {
                     c.beginPath(); c.arc(x,y,r,a,b); c.stroke()
                 }
-                const s = glyph.slide
                 const pi = Math.PI
                 const t = glyph.phase
-                const beat = Math.sin(pi * t)
+                const beat = 0.5 - 0.5 * Math.cos(2*pi*t)
+                function swing(degrees) {
+                    const u = t * (degrees.length - 1)
+                    const i = Math.min(Math.floor(u), degrees.length - 2)
+                    const f = 0.5 - 0.5 * Math.cos(pi * (u-i))
+                    return (degrees[i] + (degrees[i+1]-degrees[i])*f) * pi / 180
+                }
                 switch (glyph.kind) {
                 case "search":
-                    arc(10,10,7+s-beat,0,2*pi)
-                    if (beat > 0.01) arc(10,10,4,pi*(1+t),pi*(1+t+0.5*beat))
-                    line(15,15,21,21)
+                    c.translate(12,12)
+                    c.rotate(swing([0,17,-10,5,-1,0]))
+                    c.translate(-12,-12)
+                    arc(10.5,10.5,7.5,0,2*pi)
+                    line(16,16,21,21)
                     break
                 case "record":
-                    c.translate(-s + beat,0)
-                    c.roundedRect(2,3,13,18,2,2)
-                    c.stroke()
-                    arc(8.5,12,2.6,0,2*pi)
-                    const center = 14 + 3*s - 3*beat
-                    const angle = Math.acos((15-center) / 7)
-                    arc(center,12,7,-angle,angle)
-                    if (beat > 0.01) arc(8.5,12,4.7,2*pi*t,2*pi*t+beat*1.6)
+                    arc(12,12,10,0,2*pi)
+                    arc(12,12,2,0,2*pi)
+                    const angle = pi * (1-Math.cos(pi*t))
+                    arc(12,12,6,angle,angle+pi/4)
+                    arc(12,12,6,angle+pi,angle+1.25*pi)
                     break
                 case "settings":
                     for (let i=0; i<3; ++i) {
-                        const wave = Math.sin(pi * Math.max(0, Math.min(1, (t-i*0.12)/0.76)))
-                        const pos = s + (0.5-s)*2*wave
-                        const x = i === 1 ? 16-8*pos : 8+8*pos
+                        const x = i === 0 ? 12-6*beat : i === 1 ? 8+10*beat : 14-5*beat
                         const y = 5+i*7
-                        line(2,y,x-2.5,y); line(x+2.5,y,22,y)
-                        arc(x,y,2.5,0,2*pi)
+                        line(2,y,x-2,y); line(x+2,y,22,y)
+                        line(x,y-2,x,y+2)
                     }
                     break
                 case "bell":
                     c.translate(12,3)
-                    c.rotate(0.34 * Math.sin(4*pi*t) * (1-t))
+                    c.rotate(swing([0,20,-10,10,-5,3,0]))
                     c.translate(-12,-3)
                     c.beginPath()
                     c.moveTo(4,17); c.quadraticCurveTo(6,14,6,10)
@@ -845,12 +847,11 @@ Rectangle {
                     if (glyph.checked) {
                         line(4,12,10,18-3*beat); line(10,18-3*beat,21,6)
                     } else {
-                        // The tray is also the only progress bar. Flex it on impact.
-                        const drop = Math.sin(2*pi*t) * (1-t)
-                        const tip = 15 + s + 5*drop
-                        line(12,3+s+7*drop,12,tip)
-                        line(6,tip-6,12,tip); line(12,tip,18,tip-6)
-                        const tray = 20 + 2*Math.max(0,drop)
+                        const tip = 15 + 2*beat
+                        line(12,tip-12,12,tip)
+                        line(7,tip-5,12,tip); line(12,tip,17,tip-5)
+                        const tray = 21
+                        line(3,16,3,tray); line(21,16,21,tray)
                         if (glyph.amount >= 0) c.globalAlpha = 0.3
                         line(3,tray,21,tray)
                         c.globalAlpha = 1
@@ -859,7 +860,6 @@ Rectangle {
                 }
             }
         }
-        onSlideChanged: art.requestPaint()
         onCheckedChanged: art.requestPaint()
         onAmountChanged: art.requestPaint()
     }
@@ -2561,19 +2561,11 @@ Rectangle {
                         target: headerRoot
                         function onUnreadNotificationsCountChanged() {
                             if (headerRoot.navMotion && headerRoot.unreadNotificationsCount > bellMotion.previous) {
-                                ring.restart()
+                                bellMotion.replay()
                                 dip.restart()
                             }
                             bellMotion.previous = headerRoot.unreadNotificationsCount
                         }
-                    }
-                    SequentialAnimation on rotation {
-                        id: ring
-                        running: false
-                        NumberAnimation { to: -15; duration: 85; easing.type: Easing.OutSine }
-                        NumberAnimation { to: 11; duration: 120; easing.type: Easing.InOutSine }
-                        NumberAnimation { to: -5; duration: 100; easing.type: Easing.InOutSine }
-                        NumberAnimation { to: 0; duration: 125; easing.type: Easing.OutSine }
                     }
                 }
                 AppIcon {
