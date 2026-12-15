@@ -14,6 +14,7 @@ import re
 import sys
 
 URL_RE = re.compile(r"tidal\.com/(?:browse/)?(playlist|album|track|mix)/([A-Za-z0-9-]+)", re.I)
+TRACK_RE = re.compile(r"tidal\.com/(?:browse/)?(?:album/[A-Za-z0-9-]+/)?track/([A-Za-z0-9-]+)", re.I)
 PAGE = 100
 MAX_TRACKS = 5000
 
@@ -29,7 +30,11 @@ def _log(msg):
 
 
 def parse_link(url):
-    m = URL_RE.search(str(url or ""))
+    s = str(url or "")
+    m = TRACK_RE.search(s)
+    if m:
+        return ("track", m.group(1))
+    m = URL_RE.search(s)
     return (m.group(1).lower(), m.group(2)) if m else None
 
 
@@ -93,6 +98,7 @@ def fetch(url, profile="", session=None):
     if sess is None:
         raise TidalError("tidal_login")
     warnings = []
+    known = 0
     try:
         if kind == "track":
             t = track_from_obj(sess.track(int(rid)))
@@ -105,7 +111,8 @@ def fetch(url, profile="", session=None):
             title = alb.name or "TIDAL"
             image = _image(alb, 1280) or _image(alb, 640)
             owner = alb.artist.name if getattr(alb, "artist", None) else ""
-            total = int(getattr(alb, "num_tracks", 0) or 0) or MAX_TRACKS
+            known = int(getattr(alb, "num_tracks", 0) or 0)
+            total = known or MAX_TRACKS
             rows = _paged(lambda limit, offset: alb.tracks(limit=limit, offset=offset), total)
         else:
             pl = sess.playlist(rid)
@@ -113,7 +120,8 @@ def fetch(url, profile="", session=None):
             image = _image(pl, 1080) or _image(pl, 750) or _image(pl, 480)
             creator = getattr(pl, "creator", None)
             owner = getattr(creator, "name", "") or ""
-            total = int(getattr(pl, "num_tracks", 0) or 0) or MAX_TRACKS
+            known = int(getattr(pl, "num_tracks", 0) or 0)
+            total = known or MAX_TRACKS
             rows = _paged(lambda limit, offset: pl.tracks(limit=limit, offset=offset), total)
     except TidalError:
         raise
@@ -128,8 +136,10 @@ def fetch(url, profile="", session=None):
         raise TidalError("network", msg)
     tracks = [x for x in (track_from_obj(r, album_title=title if kind == "album" else "",
                                          album_image=image if kind == "album" else "") for r in rows) if x]
-    if len(rows) >= MAX_TRACKS:
+    if known > MAX_TRACKS or (not known and len(rows) >= MAX_TRACKS):
         warnings.append("truncated")
+    elif known and len(rows) < known:
+        warnings.append("partial")
     if not tracks:
         raise TidalError("empty")
     return {"kind": kind, "title": title, "owner": owner, "image": image or tracks[0]["image"],

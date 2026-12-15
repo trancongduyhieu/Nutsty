@@ -192,7 +192,8 @@ class _Api:
         except ValueError:
             return None
 
-    def pages(self, rel, first_items, fallback_album="", fallback_art=""):
+    def pages(self, rel, first_items, fallback_album="", fallback_art="", warnings=None):
+        warn = warnings if warnings is not None else []
         tracks = [t for t in (track_from_api(i, fallback_album, fallback_art) for i in first_items) if t]
         nxt = rel.get("next") if isinstance(rel, dict) else None
         pages = 0
@@ -204,6 +205,10 @@ class _Api:
                 break
             tracks += [t for t in (track_from_api(i, fallback_album, fallback_art) for i in data.get("data") or []) if t]
             nxt = data.get("next")
+        if len(tracks) > MAX_TRACKS or (nxt and len(tracks) >= MAX_TRACKS):
+            warn.append("truncated")
+        elif nxt:
+            warn.append("partial")
         return tracks[:MAX_TRACKS]
 
 
@@ -226,12 +231,14 @@ def fetch_api(sf, kind, rid, api):
     name = (a.get("name") or "").strip() or "Apple Music"
     art = artwork_url((a.get("artwork") or {}).get("url"))
     rel = ((obj.get("relationships") or {}).get("tracks")) or {}
-    tracks = api.pages(rel, rel.get("data") or [], fallback_album=name if kind == "album" else "", fallback_art=art)
+    warnings = []
+    tracks = api.pages(rel, rel.get("data") or [], fallback_album=name if kind == "album" else "", fallback_art=art,
+                       warnings=warnings)
     if not tracks:
         return None
     return {"kind": kind, "title": name, "owner": a.get("curatorName") or a.get("artistName") or "",
             "image": art or tracks[0].get("image", ""), "url": a.get("url") or f"https://music.apple.com/{sf}/{kind}/{rid}",
-            "tracks": tracks, "warnings": []}
+            "tracks": tracks, "warnings": warnings}
 
 
 def parse_page(html, kind):

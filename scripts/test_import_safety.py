@@ -49,6 +49,101 @@ class TransferTests(unittest.TestCase):
             with open(path, encoding="utf-8") as f:
                 self.assertEqual(f.read(), bad)
 
+    def test_hub_cache_per_profile(self):
+        url = "https://www.youtube.com/playlist?list=PLabc"
+        fetch = Mock(side_effect=[dict(self.data, name="A"), dict(self.data, name="B")])
+        with patch("import_youtube.fetch", fetch):
+            a, b = (hub.read_link(url, profile=p)[0] for p in ("a", "b"))
+        self.assertEqual(fetch.call_count, 2)
+        self.assertEqual((a["name"], b["name"]), ("A", "B"))
+
+    def test_hub_cache_yt_logout(self):
+        url = "https://www.youtube.com/playlist?list=PLxyz"
+        auth = os.path.join(pm.CONFIG_DIR, "ytmusic_auth_p.json")
+        with open(auth, "w", encoding="utf-8") as f:
+            f.write("{}")
+        fetch = Mock(side_effect=[dict(self.data, name="A"), dict(self.data, name="B")])
+        with patch.object(hub.pc, "get_config_dir", return_value=pm.CONFIG_DIR), \
+                patch("import_youtube.fetch", fetch):
+            a = hub.read_link(url, profile=" P ")[0]
+            os.remove(auth)
+            b = hub.read_link(url, profile="P")[0]
+        self.assertEqual(fetch.call_count, 2)
+        self.assertEqual((a["name"], b["name"]), ("A", "B"))
+        self.assertEqual(hub.read_link(url, profile="../x"), (None, "invalid_profile"))
+
+    def test_csv_preview_changed(self):
+        path = os.path.join(pm.CONFIG_DIR, "list.csv")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("Title;Artist\nA;B\n")
+        parsed, err = hub.read_link(path, profile="p")
+        self.assertIsNone(err)
+        token = hub.preview(parsed).get("previewToken")
+        self.assertTrue(token)
+        with open(path, "a", encoding="utf-8") as f:
+            f.write("C;D\n")
+        handler = Mock()
+        with patch.object(hub.ImportJob, "start") as start:
+            body = {"url": path, "profile": "p", "previewToken": token}
+            self.assertTrue(hub.handle_http(handler, "POST", "/api/import/start", body, "p"))
+        start.assert_not_called()
+        res = handler._send_json.call_args[0][0]
+        self.assertFalse(res.get("success"))
+        self.assertEqual(res.get("error"), "preview_changed")
+
+    def test_lookalike_host_rejected(self):
+        with patch("import_youtube.fetch") as fetch:
+            for url in ("https://notyoutube.com/playlist?list=PLabc",
+                        "https://youtube.com.evil.example/playlist?list=PLabc"):
+                self.assertNotEqual(hub.detect(url), "youtube")
+                self.assertIsNotNone(hub.read_link(url, profile="")[1])
+        fetch.assert_not_called()
+
+    def test_spotify_ids(self):
+        pid = "37i9dQZF1DXcBWIGoYBM5M"
+        good = [pid, f"spotify:playlist:{pid}", f"https://open.spotify.com/playlist/{pid}?si=x",
+                f"Listen: https://open.spotify.com/intl-de/playlist/{pid} now"]
+        bad = ["37i9dQZF1DX!!", f"https://open.spotify.com.evil.example/playlist/{pid}",
+               f"https://notspotify.com/playlist/{pid}"]
+        details = Mock(return_value={"tracks": [{"name": "A"}]})
+        self.enterContext(patch.object(sp.lyrics_helper, "get_spotify_spdc", return_value=None))
+        self.enterContext(patch.object(sp, "fetch_spotify_playlist_details", details))
+        self.enterContext(patch.object(sp, "match_spotify_track_to_ytmusic", Mock(return_value={"title": "A"})))
+        for value in good:
+            sp.importer._init_state()
+            details.reset_mock()
+            sp.importer.start_import(value)
+            self.finish()
+            self.assertIn(pid, str(details.call_args), value)
+        for value in bad:
+            sp.importer._init_state()
+            details.reset_mock()
+            self.assertTrue(sp.importer.start_import(value).get("error"), value)
+            details.assert_not_called()
+
+    def test_spotify_failed_details_no_stale(self):
+        match = Mock(return_value={"title": "A"})
+        self.start_spotify(match)
+        self.finish()
+        before = pm.load_playlists()
+        match.reset_mock()
+        failed = Mock(return_value={"success": False, "error": "spotify_failed",
+                                    "tracks": [{"name": "Stale"}]})
+        self.start_spotify(match, details=failed)
+        st = self.finish()
+        self.assertTrue(st["error"])
+        self.assertFalse(st["completed"])
+        match.assert_not_called()
+        self.assertEqual(pm.load_playlists(), before)
+
+    def test_spotify_incomplete_total(self):
+        details = Mock(return_value={"total": 3, "trackCount": 3, "tracks": [{"name": "A"}]})
+        self.start_spotify(Mock(return_value={"title": "A"}), details=details)
+        st = self.finish()
+        self.assertTrue(st["error"])
+        self.assertFalse(st["completed"])
+        self.assertFalse(pm.load_playlists())
+
     def test_write_failure(self):
         with patch.object(pm, "save_playlists", return_value=False):
             hub.ImportJob(self.data).start(background=False)

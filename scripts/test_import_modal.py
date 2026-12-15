@@ -1,6 +1,7 @@
 """Exercise actual modal bindings with a delayed loopback service and no real account."""
 import json
 import os
+import re
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -59,6 +60,41 @@ def capture(name):
         view.grabWindow().save(str(Path(os.environ["NUTSTY_TEST_SCREENSHOTS"]) / (name + ".png")))
 
 
+def wait_for(check, seconds):
+    until = time.monotonic() + seconds
+    while time.monotonic() < until:
+        app.processEvents()
+        if check():
+            return True
+        time.sleep(.01)
+    return check()
+
+
+def count_completions(seconds):
+    rises, shown = 0, False
+    until = time.monotonic() + seconds
+    while time.monotonic() < until:
+        app.processEvents()
+        now = bool(js("root.importCompleted"))
+        rises += now and not shown
+        shown = now
+        time.sleep(.02)
+    return rises, shown
+
+
+def close_once():
+    before = js("root.previewGeneration")
+    js("root.closeModal()")
+    wait(.05)
+    after = js("root.previewGeneration")
+    assert after == before + 1, (before, after)
+
+
+shell = (ROOT / "shell.qml").read_text(encoding="utf-8")
+assert not re.search(r"onCloseRequested\s*:\s*\{?\s*spotifyImportModal\.closeModal\(\)", shell), \
+    "shell.qml must not route closeRequested back into closeModal (recursion)"
+
+
 app = QGuiApplication([])
 server = ThreadingHTTPServer(("127.0.0.1", 0), Mock)
 threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -92,20 +128,27 @@ for link in ("https://youtu.be/abcdefghijk", "https://open.spotify.com/playlist/
     assert js("root.resolvedPlaylist === null")
 status.update(jobId="test", active=True, playlistTitle="Nhạc", total=2, current=1,
               currentTrack="A", upcomingTracks=["B"], percent=50)
-js('root.linkSource="csv";root.startImport("file:///list.csv","Nhạc","")')
-wait(1.2)
+sent = len(requests)
+js('root.linkSource="csv";'
+   'root.resolvedPlaylist={id:"list.csv",title:"Nhạc",trackCount:2,previewToken:"tok-csv"};'
+   'root.startImport("file:///list.csv","Nhạc","")')
+assert wait_for(lambda: any(b.get("previewToken") == "tok-csv" for b in requests[sent:]), 1.5), requests[sent:]
+wait_for(lambda: js("root.isImporting && root.importCurrent === 1"), 1.5)
 assert js("root.isImporting && root.importCurrent === 1")
+wait(.7)
 capture("progress")
-js("root.closeModal()")
+close_once()
 status.update(active=False, completed=True, imported=1, importedPlaylistId="saved",
               unmatched=[{"title": "B", "reason": "network"}])
 js("root.openModal()")
-wait(1.4)
-assert js('root.importCompleted && root.importedPlaylistId === "saved" && root.movedCount === 1')
+rises, shown = count_completions(1.4)
+assert shown and rises == 1, (rises, shown)
+assert js('root.importedPlaylistId === "saved" && root.movedCount === 1')
 capture("done")
-js('root.closeModal();root.openModal()')
-wait(.4)
-assert js("!root.importCompleted")
+close_once()
+js("root.openModal()")
+rises, shown = count_completions(.6)
+assert rises == 0 and not shown, (rises, shown)
 js('root.linkSource="csv";root.startImport("file:///next.csv","Next","");root.cancelImport()')
 wait(.6)
 assert requests[-1].get("jobId") == "test"

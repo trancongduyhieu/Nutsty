@@ -30,6 +30,77 @@ except (ImportError, ValueError):
 pc.configure_windows_ssl()
 
 
+_RAW_PLAYLIST_ID_RE = re.compile(r"[A-Za-z0-9]{22}")
+_PLAYLIST_URI_RE = re.compile(
+    r"(?<![A-Za-z0-9:])spotify:(?:user:[^:\s/]+:)?playlist:([A-Za-z0-9]{22})(?![A-Za-z0-9])",
+    re.IGNORECASE,
+)
+_SPOTIFY_URL_CANDIDATE_RE = re.compile(
+    r"(?<![A-Za-z0-9.@/=?&%#_~+-])(?:https?://)?(?:[A-Za-z0-9-]+\.)*spotify\.com(?![A-Za-z0-9-])[^\s<>\"'()\[\]{}]*",
+    re.IGNORECASE,
+)
+_SPOTI_FI_RE = re.compile(
+    r"(?<![A-Za-z0-9.@/=?&%#_~+-])(?:https?://)?spoti\.fi/[A-Za-z0-9_-]+",
+    re.IGNORECASE,
+)
+_INTL_SEGMENT_RE = re.compile(r"intl-[A-Za-z]{2}(?:[-_][A-Za-z0-9]{2,4})?")
+_EMBED_SEGMENTS = ("embed", "embed-legacy")
+
+
+def _playlist_id_from_spotify_url(candidate):
+    candidate = candidate.rstrip(".,;:!?")
+    if not re.match(r"https?://", candidate, re.IGNORECASE):
+        candidate = "https://" + candidate
+    try:
+        parts = urllib.parse.urlsplit(candidate)
+        host = (parts.hostname or "").lower()
+    except ValueError:
+        return ""
+    if parts.username or parts.password:
+        return ""
+    if host != "spotify.com" and not host.endswith(".spotify.com"):
+        return ""
+    segs = [urllib.parse.unquote(s) for s in parts.path.split("/") if s]
+    i = 0
+    seen_intl = seen_embed = False
+    while i < len(segs):
+        low = segs[i].lower()
+        if not seen_intl and _INTL_SEGMENT_RE.fullmatch(low):
+            seen_intl = True
+        elif not seen_embed and low in _EMBED_SEGMENTS:
+            seen_embed = True
+        else:
+            break
+        i += 1
+    if i + 1 < len(segs) and segs[i].lower() == "user":
+        i += 2
+    if (i + 2 == len(segs) and segs[i].lower() == "playlist"
+            and _RAW_PLAYLIST_ID_RE.fullmatch(segs[i + 1])):
+        return segs[i + 1]
+    return ""
+
+
+def _resolve_spotify_short_link(text):
+    match = _SPOTI_FI_RE.search(str(text or ""))
+    if not match:
+        return ""
+    link = match.group(0)
+    if not re.match(r"https?://", link, re.IGNORECASE):
+        link = "https://" + link
+    try:
+        try:
+            from . import import_hub
+        except (ImportError, ValueError):
+            import import_hub
+        resolved = import_hub.resolve_short_link(link)
+    except Exception as e:
+        sys.stderr.write(f"[spotify_importer] Short link resolve failed: {e}\n")
+        return ""
+    if not isinstance(resolved, str):
+        return ""
+    return extract_playlist_id(resolved)
+
+
 def extract_playlist_id(url_or_id):
     """
     Extracts the 22-character Spotify playlist ID from URLs, URIs, or raw strings.
@@ -40,12 +111,16 @@ def extract_playlist_id(url_or_id):
     if not url_or_id:
         return ""
     text = str(url_or_id).strip()
-    match = re.search(r"(?:playlist/|playlist:)([a-zA-Z0-9]{22})", text)
-    if match:
-        return match.group(1)
-    if re.match(r"^[a-zA-Z0-9]{22}$", text):
+    if _RAW_PLAYLIST_ID_RE.fullmatch(text):
         return text
-    return text
+    uri = _PLAYLIST_URI_RE.search(text)
+    if uri:
+        return uri.group(1)
+    for m in _SPOTIFY_URL_CANDIDATE_RE.finditer(text):
+        pid = _playlist_id_from_spotify_url(m.group(0))
+        if pid:
+            return pid
+    return ""
 
 
 def parse_duration_to_seconds(val):
@@ -221,7 +296,6 @@ def fetch_user_spotify_playlists(spdc=None, limit=50):
         return {"success": False, "error": f"Lỗi gọi Spotify API: {err_msg}", "playlists": []}
 
 
-_PLAYLIST_TRACKS_CACHE = {}
 
 
 def fetch_spotify_playlist_from_embed(playlist_id):
@@ -272,7 +346,6 @@ def fetch_spotify_playlist_from_embed(playlist_id):
             "owner": entity.get("subtitle", ""),
             "tracks": tracks
         }
-        _PLAYLIST_TRACKS_CACHE[pid] = tracks
         return res
     except Exception as e:
         sys.stderr.write(f"[spotify_importer] Embed scrape note for {pid}: {e}\n")
@@ -395,7 +468,6 @@ def fetch_spotify_playlist_from_pathfinder(playlist_id, token=None, spdc=None):
             break
 
     if tracks:
-        _PLAYLIST_TRACKS_CACHE[pid] = tracks
         return {
             "success": True,
             "id": pid,
@@ -416,6 +488,8 @@ def fetch_spotify_playlist_details(playlist_id, token=None, spdc=None):
     then falls back to embed scraper, and finally to Web API.
     """
     pid = extract_playlist_id(playlist_id)
+    if not pid:
+        pid = _resolve_spotify_short_link(playlist_id)
     if not pid:
         return {"success": False, "error": "ID playlist không hợp lệ."}
 
@@ -476,19 +550,15 @@ def fetch_spotify_playlist_tracks(playlist_id, token=None, spdc=None):
     Fetches all tracks from a Spotify playlist, handling pagination without any 100-track cap.
     """
     pid = extract_playlist_id(playlist_id)
-    if pid in _PLAYLIST_TRACKS_CACHE and _PLAYLIST_TRACKS_CACHE[pid] and len(_PLAYLIST_TRACKS_CACHE[pid]) > 100:
-        return _PLAYLIST_TRACKS_CACHE[pid]
+    if not pid:
+        return []
 
     # 1. Try Pathfinder GraphQL (complete paginated tracks > 100)
     pf_res = fetch_spotify_playlist_from_pathfinder(pid, token=token, spdc=spdc)
     if pf_res and pf_res.get("tracks"):
         return pf_res["tracks"]
 
-    # 2. Check existing cache
-    if pid in _PLAYLIST_TRACKS_CACHE and _PLAYLIST_TRACKS_CACHE[pid]:
-        return _PLAYLIST_TRACKS_CACHE[pid]
-
-    # 3. Fallback to embed
+    # 2. Fallback to embed
     embed_res = fetch_spotify_playlist_from_embed(pid)
     if embed_res and embed_res.get("tracks"):
         return embed_res["tracks"]
@@ -723,12 +793,17 @@ class SpotifyImportManager:
             token = lyrics_helper.get_spotify_access_token(spdc) if spdc else None
 
             # Fetch details (embed scraper works seamlessly even with zero token)
-            details = fetch_spotify_playlist_details(pid, token=token, spdc=spdc)
+            details = fetch_spotify_playlist_details(pid, token=token, spdc=spdc) or {}
             title = details.get("title") or fallback_title or "Spotify Playlist"
             cover_image = details.get("image") or fallback_cover or ""
             desc = details.get("description") or f"Chuyển giao từ Spotify ({time.strftime('%d/%m/%Y')})"
 
             if self._stop_if_cancelled():
+                return
+            if details.get("success") is False:
+                with self._lock:
+                    self.active = False
+                    self.error = "cancelled" if self.cancel_requested else "failed"
                 return
             with self._lock:
                 self.playlist_title = title
@@ -739,6 +814,18 @@ class SpotifyImportManager:
             sp_tracks = details.get("tracks") or fetch_spotify_playlist_tracks(pid, token=token, spdc=spdc)
             total_tracks = len(sp_tracks)
             if self._stop_if_cancelled():
+                return
+            expected_count = details.get("trackCount")
+            if isinstance(expected_count, bool):
+                expected_count = None
+            try:
+                expected_count = int(expected_count) if expected_count is not None else None
+            except (TypeError, ValueError):
+                expected_count = None
+            if expected_count is not None and expected_count > total_tracks:
+                with self._lock:
+                    self.active = False
+                    self.error = "cancelled" if self.cancel_requested else "incomplete"
                 return
             if total_tracks == 0:
                 with self._lock:

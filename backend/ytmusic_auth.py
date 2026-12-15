@@ -310,11 +310,12 @@ def get_ytmusic_client(session=None):
     return client
 
 
-def _build_ytmusic_client(session):
+def _build_ytmusic_client(session, auth_file=None):
     from ytmusicapi import YTMusic
-    if os.path.exists(AUTH_FILE):
+    auth_file = auth_file or AUTH_FILE
+    if os.path.exists(auth_file):
         try:
-            return YTMusic(AUTH_FILE, requests_session=session)
+            return YTMusic(auth_file, requests_session=session)
         except Exception as e:
             sys.stderr.write(f"[ytmusic auth load error]: {e}\n")
     return YTMusic(requests_session=session)
