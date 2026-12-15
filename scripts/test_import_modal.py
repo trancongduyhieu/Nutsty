@@ -126,6 +126,15 @@ for link in ("https://youtu.be/abcdefghijk", "https://open.spotify.com/playlist/
     assert js("root.resolvedPlaylist.id") == link
     js('linkInput.text="changed again"')
     assert js("root.resolvedPlaylist === null")
+js('root.linkSource="spotify";root.resolvedPlaylist={id:"test",title:"Test",incomplete:true,'
+   'availableCount:100,sourceTotal:200,tracks:[]}')
+assert "100/200" in js("root.spotifyPartialText")
+js('root.startImport("test","Test","")')
+assert js("!root.isImporting")
+wait(.4)
+capture("partial")
+js('root.invalidatePreview();linkInput.text=""')
+assert js("root.resolvedPlaylist === null && !root.isImporting")
 status.update(jobId="test", active=True, playlistTitle="Nhạc", total=2, current=1,
               currentTrack="A", upcomingTracks=["B"], percent=50)
 sent = len(requests)

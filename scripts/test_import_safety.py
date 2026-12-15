@@ -1,10 +1,12 @@
 """Offline regression tests for playlist transfers. All writes go to a temporary directory."""
+import base64
+import json
 import os
 import sys
 import tempfile
 import threading
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "backend"))
 import import_csv as csv
@@ -17,6 +19,8 @@ import spotify_importer as sp
 
 class TransferTests(unittest.TestCase):
     def setUp(self):
+        self.enterContext(pm.profile_scope(""))
+        self.enterContext(patch.object(pm, "PROFILE_NAME", ""))
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         for mod, key, name in [(pm, "CONFIG_DIR", ""), (hub, "STATUS_FILE", "status"),
@@ -136,6 +140,67 @@ class TransferTests(unittest.TestCase):
         match.assert_not_called()
         self.assertEqual(pm.load_playlists(), before)
 
+    def _urlopen(self, body):
+        resp = MagicMock()
+        resp.read.return_value = body.encode()
+        resp.__enter__.return_value = resp
+        resp.status = 200
+        resp.getcode.return_value = 200
+        return patch("urllib.request.urlopen", return_value=resp)
+
+    def _embed_html(self, n):
+        rows = [dict(uri=f"spotify:track:{i:022d}", title=f"T{i}", subtitle="Artist", duration=1000) for i in range(n)]
+        entity = {"type": "playlist", "name": "P", "trackList": rows}
+        data = {"props": {"pageProps": {"state": {"data": {"entity": entity}}}}}
+        return '<html><script id="__NEXT_DATA__" type="application/json">' + json.dumps(data) + "</script></html>"
+
+    def test_spotify_embed_reported_total(self):
+        pid, html = "37i9dQZF1DXcBWIGoYBM5M", self._embed_html(100)
+        for reported, incomplete in ((100, False), (200, True), (None, True)):
+            with self.subTest(reported=reported), self._urlopen(html), patch.object(
+                sp, "_public_playlist_total", return_value=reported
+            ) as total:
+                res = sp.fetch_spotify_playlist_from_embed(pid)
+                total.assert_called_with(pid)
+                self.assertEqual(len(res["tracks"]), 100)
+                self.assertEqual(res["availableCount"], 100)
+                self.assertIs(res["incomplete"], incomplete)
+
+    def test_spotify_incomplete_flag_fails(self):
+        tracks = [{"name": str(i)} for i in range(100)]
+        details = Mock(return_value={"incomplete": True, "total": 100, "trackCount": 100, "tracks": tracks})
+        self.start_spotify(Mock(return_value={"title": "A"}), details=details)
+        st = self.finish()
+        self.assertTrue(st["error"])
+        self.assertFalse(st["completed"])
+        self.assertFalse(pm.load_playlists())
+
+    def test_spotify_details_public_api_fallback(self):
+        pid = "37i9dQZF1DXcBWIGoYBM5M"
+        embed = {"success": True, "sourceTotal": 201, "name": "P", "incomplete": True, "availableCount": 100, "total": 201, "trackCount": 201,
+                 "tracks": [{"name": str(i)} for i in range(100)]}
+        full = [{"name": str(i), "artists": ["A"], "id": str(i)} for i in range(201)]
+        self.enterContext(patch.object(sp.lyrics_helper, "get_spotify_spdc", return_value=None))
+        self.enterContext(patch.object(sp, "fetch_spotify_playlist_from_pathfinder", return_value=None))
+        self.enterContext(patch.object(sp, "fetch_spotify_playlist_from_embed", side_effect=lambda *a, **k: dict(embed)))
+        api = self.enterContext(patch.object(sp, "_public_api_tracks", side_effect=[full, None]))
+        res = sp.fetch_spotify_playlist_details(pid)
+        self.assertEqual(len(res["tracks"]), 201)
+        self.assertFalse(res.get("incomplete"))
+        res = sp.fetch_spotify_playlist_details(pid)
+        self.assertTrue(res["incomplete"])
+        self.assertEqual(len(res["tracks"]), 100)
+        self.assertEqual(api.call_count, 2)
+
+    def test_public_playlist_total_initial_state(self):
+        pid = "37i9dQZF1DXcBWIGoYBM5M"
+        state = {"entities": {"items": {"spotify:playlist:" + pid: {"content": {"totalCount": 200}}}}}
+        b64 = base64.b64encode(json.dumps(state).encode()).decode()
+        html = f'<html><body><script id="initialState" type="text/plain">{b64}</script></body></html>'
+        with self._urlopen(html) as opener:
+            self.assertEqual(sp._public_playlist_total(pid), 200)
+        opener.assert_called()
+
     def test_spotify_incomplete_total(self):
         details = Mock(return_value={"total": 3, "trackCount": 3, "tracks": [{"name": "A"}]})
         self.start_spotify(Mock(return_value={"title": "A"}), details=details)
@@ -143,6 +208,60 @@ class TransferTests(unittest.TestCase):
         self.assertTrue(st["error"])
         self.assertFalse(st["completed"])
         self.assertFalse(pm.load_playlists())
+
+    def _sp_track(self, i):
+        tr = {"type": "track", "name": f"n{i}", "id": f"id{i}", "duration_ms": 1000,
+              "artists": [{"name": "a"}], "album": {"name": "al", "images": [{"url": "u"}]}}
+        return {"item": tr} if i % 2 else {"track": tr}
+
+    def _sp_page(self, off, n, total=201, status=200):
+        return status, {"items": [self._sp_track(i) for i in range(off, off + n)],
+                        "total": total, "offset": off}
+
+    def _sp_run(self, pages, token="fake-token"):
+        it = iter(pages)
+
+        def open_(req, *a, **k):
+            status, body = next(it)
+            resp = Mock(status=status)
+            resp.geturl = Mock(return_value=req.full_url)
+            resp.read = Mock(return_value=json.dumps(body).encode())
+            resp.__enter__ = Mock(return_value=resp)
+            resp.__exit__ = Mock(return_value=False)
+            return resp
+        opener = Mock()
+        opener.open = Mock(side_effect=open_)
+        env = {"NUTSTY_SPOTIFY_APP_TOKEN": token} if token else {}
+        with patch.dict(os.environ, env, clear=not token), \
+                patch.object(sp.urllib.request, "build_opener", return_value=opener):
+            return sp._public_api_tracks("pid", 201), opener.open
+
+    def test_public_api_paginates(self):
+        sizes = [(0, 50), (50, 50), (100, 50), (150, 50), (200, 1)]
+        tracks, op = self._sp_run([self._sp_page(o, n) for o, n in sizes])
+        self.assertEqual(op.call_count, 5)
+        self.assertEqual([t["spotifyId"] for t in tracks], [f"id{i}" for i in range(201)])
+
+    def test_public_api_wrong_offset(self):
+        pages = [self._sp_page(0, 50), self._sp_page(49, 50)]
+        self.assertIsNone(self._sp_run(pages)[0])
+
+    def test_public_api_missing_page(self):
+        pages = [self._sp_page(0, 50), self._sp_page(50, 0)]
+        self.assertIsNone(self._sp_run(pages)[0])
+
+    def test_public_api_rate_limited(self):
+        pages = [self._sp_page(0, 50), self._sp_page(50, 50, status=429)]
+        self.assertIsNone(self._sp_run(pages)[0])
+
+    def test_public_api_changed_total(self):
+        pages = [self._sp_page(0, 50), self._sp_page(50, 50, total=202)]
+        self.assertIsNone(self._sp_run(pages)[0])
+
+    def test_public_api_no_app_token(self):
+        tracks, op = self._sp_run([self._sp_page(0, 50)], token=None)
+        self.assertIsNone(tracks)
+        op.assert_not_called()
 
     def test_write_failure(self):
         with patch.object(pm, "save_playlists", return_value=False):
