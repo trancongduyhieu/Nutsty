@@ -576,7 +576,7 @@ Rectangle {
                     }
 
                     Text {
-                        text: I18n.tr("Từ Spotify, Apple Music, SoundCloud, YouTube, Deezer, TIDAL hoặc file CSV", "From Spotify, Apple Music, SoundCloud, YouTube, Deezer, TIDAL or a CSV file")
+                        text: I18n.tr("Spotify, Apple Music, SoundCloud, YouTube, Deezer, TIDAL", "Spotify, Apple Music, SoundCloud, YouTube, Deezer, TIDAL")
                         color: Theme.textSecondary
                         font.family: Theme.fontFamily
                         font.pixelSize: 11
@@ -1228,7 +1228,7 @@ Rectangle {
                             Text {
                                 anchors.fill: parent
                                 verticalAlignment: Text.AlignVCenter
-                                text: I18n.tr("https://music.apple.com/... hoặc soundcloud.com/...", "https://music.apple.com/... or soundcloud.com/...")
+                                text: I18n.tr("https://...", "https://...")
                                 color: Qt.rgba(255, 255, 255, 0.35)
                                 font.family: Theme.fontFamily
                                 font.pixelSize: 13
