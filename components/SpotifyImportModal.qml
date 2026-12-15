@@ -133,6 +133,15 @@ Rectangle {
     property int statusFailures: 0
     property int networkMisses: 0
     property bool modalOpen: false
+    readonly property bool spotifyIncomplete: root.linkSource === "spotify" && !!root.resolvedPlaylist && root.resolvedPlaylist.incomplete === true
+    readonly property string spotifyPartialText: {
+        if (!root.spotifyIncomplete) return "";
+        var available = Number(root.resolvedPlaylist.availableCount) || 0;
+        var total = root.resolvedPlaylist.sourceTotal;
+        if (typeof total === "number" && isFinite(total) && total > 0)
+            return I18n.tr("Đọc được " + available + "/" + total + " bài", "Read " + available + "/" + total + " tracks");
+        return I18n.tr("Chỉ đọc được " + available + " bài", "Only " + available + " tracks could be read");
+    }
     property bool pendingResult: false
     property int importSession: 0
 
@@ -383,6 +392,7 @@ Rectangle {
 
     function startImport(playlistId, playlistTitle, coverUrl) {
         if (!playlistId || root.isImporting) return;
+        if (root.spotifyIncomplete && playlistId === root.resolvedPlaylist.id) return;
         var generation = ++root.transferGeneration;
         ++root.importSession;
         root.pendingResult = false;
@@ -581,7 +591,7 @@ Rectangle {
     LiquidGlass {
         id: dialogCard
         width: 440
-        height: root.importCompleted ? (304 + (root.importUnmatched > 0 ? 30 + 22 * Math.min(4, root.importUnmatched) : 0) + ((root.linkSource === "soundcloud" && root.importDirect > 0) ? 30 : 0)) : (root.isImporting ? 404 : (root.resolvedPlaylist ? 392 : 262))
+        height: root.importCompleted ? (304 + (root.importUnmatched > 0 ? 30 + 22 * Math.min(4, root.importUnmatched) : 0) + ((root.linkSource === "soundcloud" && root.importDirect > 0) ? 30 : 0)) : (root.isImporting ? 404 : (root.resolvedPlaylist ? (root.spotifyIncomplete ? 454 : 392) : 262))
         anchors.centerIn: parent
         radius: 20
         displacement: 22.0
@@ -1423,7 +1433,7 @@ Rectangle {
                 // Preview Card for resolved playlist
                 Rectangle {
                     Layout.fillWidth: true
-                    Layout.preferredHeight: 114
+                    Layout.preferredHeight: root.spotifyIncomplete ? 176 : 114
                     radius: 12
                     color: "transparent"
                     border.color: Qt.rgba(1, 1, 1, 0.16)
@@ -1462,7 +1472,7 @@ Rectangle {
                                 }
 
                                 Text {
-                                    text: root.resolvedPlaylist ? (root.linkSource === "spotify" ? (root.resolvedPlaylist.trackCount + " " + I18n.tr("bài hát", "tracks")) : root.previewDetailText(root.resolvedPlaylist)) : ""
+                                    text: root.resolvedPlaylist ? (root.linkSource === "spotify" ? (root.spotifyIncomplete ? root.spotifyPartialText : (root.resolvedPlaylist.trackCount + " " + I18n.tr("bài hát", "tracks"))) : root.previewDetailText(root.resolvedPlaylist)) : ""
                                     Layout.fillWidth: true
                                     elide: Text.ElideRight
                                     color: Theme.textSecondary
@@ -1483,9 +1493,23 @@ Rectangle {
                             }
                         }
 
+                        Text {
+                            visible: root.spotifyIncomplete
+                            Layout.fillWidth: true
+                            text: I18n.tr("Không thể xác minh toàn bộ danh sách phát từ Spotify. Hãy chọn tệp CSV đầy đủ, hoặc kết nối Spotify trong Cài đặt rồi thử lại.", "Couldn't verify the full playlist from Spotify. Choose a full CSV file, or connect Spotify in Settings and try again.")
+                            wrapMode: Text.WordWrap
+                            maximumLineCount: 3
+                            elide: Text.ElideRight
+                            lineHeight: 1.15
+                            color: Theme.textSecondary
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 11
+                        }
+
                         Rectangle {
                             Layout.fillWidth: true
                             height: 36
+                            visible: !root.spotifyIncomplete
                             radius: 10
                             color: importLinkMouse.containsMouse ? Qt.lighter(root.accentColor, 1.12) : root.accentColor
                             Behavior on color { ColorAnimation { duration: 150 } }
@@ -1506,9 +1530,80 @@ Rectangle {
                                 cursorShape: root.isImporting ? Qt.ArrowCursor : Qt.PointingHandCursor
                                 onClicked: {
                                     if (root.isImporting) return;
+                                    if (root.spotifyIncomplete) return;
                                     if (root.resolvedPlaylist && root.resolvedPlaylist.id) {
                                         root.startImport(root.resolvedPlaylist.id, root.resolvedPlaylist.title, root.resolvedPlaylist.image);
                                     }
+                                }
+                            }
+                        }
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            visible: root.spotifyIncomplete
+                            spacing: 8
+
+                            Rectangle {
+                                Layout.fillWidth: true
+                                Layout.preferredWidth: 1
+                                height: 36
+                                radius: 10
+                                color: chooseCsvMouse.containsMouse ? Qt.lighter(root.accentColor, 1.12) : root.accentColor
+                                Behavior on color { ColorAnimation { duration: 150 } }
+
+                                Text {
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 8
+                                    anchors.rightMargin: 8
+                                    horizontalAlignment: Text.AlignHCenter
+                                    verticalAlignment: Text.AlignVCenter
+                                    elide: Text.ElideRight
+                                    text: I18n.tr("Chọn tệp CSV", "Choose CSV")
+                                    color: (root.accentColor.r * 0.299 + root.accentColor.g * 0.587 + root.accentColor.b * 0.114) > 0.6 ? "#000000" : "#ffffff"
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: 13
+                                    font.bold: true
+                                }
+
+                                MouseArea {
+                                    id: chooseCsvMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: csvFileDialog.open()
+                                }
+                            }
+
+                            Rectangle {
+                                Layout.fillWidth: true
+                                Layout.preferredWidth: 1
+                                height: 36
+                                radius: 10
+                                color: spotifySignInMouse.containsMouse ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.12) : "transparent"
+                                border.color: Qt.rgba(1, 1, 1, 0.16)
+                                border.width: 1
+                                Behavior on color { ColorAnimation { duration: 150 } }
+
+                                Text {
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 8
+                                    anchors.rightMargin: 8
+                                    horizontalAlignment: Text.AlignHCenter
+                                    verticalAlignment: Text.AlignVCenter
+                                    elide: Text.ElideRight
+                                    text: I18n.tr("Cài đặt Spotify", "Spotify settings")
+                                    color: "#ffffff"
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: 13
+                                    font.bold: true
+                                }
+
+                                MouseArea {
+                                    id: spotifySignInMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: root.openSettingsRequested()
                                 }
                             }
                         }

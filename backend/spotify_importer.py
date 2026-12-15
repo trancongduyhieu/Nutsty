@@ -8,6 +8,7 @@ Follows DRY & SSOT principles by reusing lyrics_helper, playlist_manager, and yt
 import os
 import sys
 import re
+import base64
 import json
 import time
 import threading
@@ -298,10 +299,124 @@ def fetch_user_spotify_playlists(spdc=None, limit=50):
 
 
 
+def _public_playlist_total(pid):
+    """Return verified playlist total from public page initialState, else None."""
+    try:
+        req = urllib.request.Request(
+            f"https://open.spotify.com/playlist/{urllib.parse.quote(pid, safe='')}",
+            headers={"User-Agent": "Mozilla/5.0"},
+        )
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            html = resp.read(3_000_000).decode("utf-8", "replace")
+        m = re.search(r'<script[^>]*\bid=["\']initialState["\'][^>]*>([^<]+)</script>', html)
+        if not m:
+            return None
+        raw = m.group(1).strip()
+        raw += "=" * (-len(raw) % 4)
+        state = json.loads(base64.b64decode(raw).decode("utf-8"))
+        total = state["entities"]["items"]["spotify:playlist:" + pid]["content"]["totalCount"]
+        if isinstance(total, int) and not isinstance(total, bool) and total >= 0:
+            return total
+    except Exception as e:
+        sys.stderr.write(f"[spotify_importer] Public total unavailable for {pid}: {type(e).__name__}\n")
+    return None
+
+
+def _public_api_tracks(pid, expected_total=None):
+    """Fetch all playlist tracks via the Spotify Web API using an operator app token.
+
+    Returns a complete list, or None if no token, on any failure or inconsistency.
+    """
+    token = (os.environ.get("NUTSTY_SPOTIFY_APP_TOKEN") or "").strip()
+    market = (os.environ.get("NUTSTY_SPOTIFY_MARKET") or "VN").strip().upper()
+    if (not token or not re.fullmatch(r"[\x21-\x7e]+", token)
+            or not isinstance(pid, str) or not re.fullmatch(r"[A-Za-z0-9]{1,64}", pid)
+            or not re.fullmatch(r"[A-Z]{2}", market)):
+        return None
+    if expected_total is not None and (type(expected_total) is not int
+                                       or not 0 <= expected_total <= 5000):
+        return None
+
+    class _NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *args, **kwargs):
+            return None  # never forward credentials to another URL
+
+    def _map(entry):
+        if not isinstance(entry, dict) or entry.get("is_local"):
+            return None
+        tr = entry.get("item")
+        if tr is None:
+            tr = entry.get("track")
+        if not isinstance(tr, dict) or tr.get("type") != "track" or tr.get("is_local"):
+            return None
+        name, tid, dur = tr.get("name"), tr.get("id"), tr.get("duration_ms")
+        artists, album = tr.get("artists"), tr.get("album")
+        if not (isinstance(name, str) and name and isinstance(tid, str) and tid
+                and type(dur) is int and dur >= 0 and isinstance(album, dict)
+                and isinstance(artists, list) and artists):
+            return None
+        names = [a.get("name") if isinstance(a, dict) else None for a in artists]
+        if not all(isinstance(n, str) and n for n in names):
+            return None
+        album_name = album.get("name") or ""
+        imgs = album.get("images")
+        image = imgs[0].get("url") if (isinstance(imgs, list) and imgs
+                                      and isinstance(imgs[0], dict)) else None
+        ext = tr.get("external_ids")
+        isrc = ext.get("isrc") if isinstance(ext, dict) else None
+        if not isinstance(album_name, str) or not isinstance(image, (str, type(None))) \
+                or not isinstance(isrc, (str, type(None))):
+            return None
+        return {"name": name, "artist": ", ".join(names), "album": album_name,
+                "duration_ms": dur, "image": image, "spotifyId": tid, "isrc": isrc}
+
+    opener = urllib.request.build_opener(
+        urllib.request.HTTPSHandler(context=pc.get_ssl_context()), _NoRedirect())
+    base = "https://api.spotify.com/v1/playlists/%s/items" % pid
+    tracks, total, offset, seen = [], None, 0, set()
+    while True:
+        if offset in seen:
+            return None
+        seen.add(offset)
+        query = urllib.parse.urlencode({"limit": 50, "offset": offset, "market": market})
+        req = urllib.request.Request(base + "?" + query, headers={
+            "Authorization": "Bearer " + token, "Accept": "application/json"})
+        try:
+            with opener.open(req, timeout=15) as resp:
+                if resp.status != 200 or resp.geturl() != req.full_url:
+                    return None
+                data = json.loads(resp.read(8_000_000))
+        except Exception:
+            return None
+        if not isinstance(data, dict):
+            return None
+        items, t, off = data.get("items"), data.get("total"), data.get("offset")
+        if (not isinstance(items, list) or len(items) > 50 or type(t) is not int
+                or type(off) is not int or off != offset or not 0 <= t <= 5000):
+            return None
+        if total is None:
+            if expected_total is not None and t != expected_total:
+                return None
+            total = t
+        elif t != total:
+            return None
+        for entry in items:
+            track = _map(entry)
+            if track is None:
+                return None
+            tracks.append(track)
+        offset += len(items)
+        if offset == total:
+            break
+        if not items or offset > total:
+            return None
+    return tracks if len(tracks) == total else None
+
+
 def fetch_spotify_playlist_from_embed(playlist_id):
     """
     Scrapes playlist metadata and tracks from Spotify embed page.
-    Immune to Spotify Web API 429 rate limits and requires zero OAuth token.
+    Requires no OAuth token; may still be rate limited by Spotify.
     """
     pid = extract_playlist_id(playlist_id)
     if not pid:
@@ -336,13 +451,22 @@ def fetch_spotify_playlist_from_embed(playlist_id):
         cover_sources = entity.get("coverArt", {}).get("sources", [])
         cover_url = cover_sources[0].get("url", "") if cover_sources else ""
 
+        source_total = None
+        incomplete = False
+        if len(tracks) >= 100:
+            source_total = _public_playlist_total(pid)
+            incomplete = source_total is None or source_total != len(tracks)
+
         res = {
             "success": True,
             "id": pid,
             "title": entity.get("name", "Spotify Playlist"),
             "description": entity.get("subtitle", ""),
             "image": cover_url,
-            "trackCount": len(tracks),
+            "trackCount": source_total if source_total is not None else len(tracks),
+            "availableCount": len(tracks),
+            "sourceTotal": source_total,
+            "incomplete": incomplete,
             "owner": entity.get("subtitle", ""),
             "tracks": tracks
         }
@@ -355,7 +479,7 @@ def fetch_spotify_playlist_from_embed(playlist_id):
 def fetch_spotify_playlist_from_pathfinder(playlist_id, token=None, spdc=None):
     """
     Fetches Spotify playlist metadata and ALL tracks using Spotify Web Partner Pathfinder GraphQL API.
-    Supports seamless automatic pagination without the 100-track limit and immune to Web API 429 rate limits.
+    Supports automatic pagination beyond 100 tracks; may still be rate limited.
     """
     pid = extract_playlist_id(playlist_id)
     if not pid:
@@ -366,8 +490,10 @@ def fetch_spotify_playlist_from_pathfinder(playlist_id, token=None, spdc=None):
             spdc = lyrics_helper.get_spotify_spdc()
         token = lyrics_helper.get_spotify_access_token(spdc) if spdc else ""
 
+    if not token:
+        return None
     client_token = lyrics_helper._spotify_get_client_token()
-    if not token or not client_token:
+    if not client_token:
         return None
 
     headers = {
@@ -484,7 +610,7 @@ def fetch_spotify_playlist_from_pathfinder(playlist_id, token=None, spdc=None):
 def fetch_spotify_playlist_details(playlist_id, token=None, spdc=None):
     """
     Fetches Spotify playlist metadata (title, description, image, trackCount).
-    Tries ultra-fast rate-limit-immune Pathfinder GraphQL API first (supporting >100 tracks),
+    Tries Pathfinder GraphQL API first (supporting >100 tracks; may be rate limited),
     then falls back to embed scraper, and finally to Web API.
     """
     pid = extract_playlist_id(playlist_id)
@@ -493,24 +619,26 @@ def fetch_spotify_playlist_details(playlist_id, token=None, spdc=None):
     if not pid:
         return {"success": False, "error": "ID playlist không hợp lệ."}
 
-    # Primary Path: Pathfinder GraphQL API (supports > 100 tracks, auto-paginated, 0 rate limit)
+    # Primary Path: Pathfinder GraphQL API (supports > 100 tracks, auto-paginated)
     pathfinder_res = fetch_spotify_playlist_from_pathfinder(pid, token=token, spdc=spdc)
     if pathfinder_res and pathfinder_res.get("success"):
         return pathfinder_res
 
-    # Secondary Path: Embed scraper (0ms auth, 0 rate limit, fallback up to 100 tracks)
+    # Secondary Path: Embed scraper (no auth, first 100 tracks; total verified separately)
     embed_res = fetch_spotify_playlist_from_embed(pid)
     if embed_res and embed_res.get("success"):
-        return {
-            "success": True,
-            "id": embed_res["id"],
-            "title": embed_res["title"],
-            "description": embed_res["description"],
-            "image": embed_res["image"],
-            "trackCount": embed_res["trackCount"],
-            "owner": embed_res["owner"],
-            "tracks": embed_res.get("tracks", [])
-        }
+        if embed_res.get("incomplete"):
+            total = embed_res.get("sourceTotal")
+            api_tracks = _public_api_tracks(pid, total)
+            if api_tracks and (total is None or len(api_tracks) == total):
+                embed_res.update({
+                    "tracks": api_tracks,
+                    "trackCount": len(api_tracks),
+                    "availableCount": len(api_tracks),
+                    "sourceTotal": len(api_tracks),
+                    "incomplete": False,
+                })
+        return embed_res
 
     if not token:
         if not spdc:
@@ -804,6 +932,11 @@ class SpotifyImportManager:
                 with self._lock:
                     self.active = False
                     self.error = "cancelled" if self.cancel_requested else "failed"
+                return
+            if details.get("incomplete"):
+                with self._lock:
+                    self.active = False
+                    self.error = "incomplete"
                 return
             with self._lock:
                 self.playlist_title = title
