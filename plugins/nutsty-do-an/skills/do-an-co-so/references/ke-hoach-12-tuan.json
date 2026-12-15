@@ -7,62 +7,62 @@
   "tuan": [
     {
       "tuan": 1,
-      "noi_dung": "[Bước 1–2] Chọn đề tài, rà soát hiện trạng Nutsty (chức năng đã có, phần cần bổ sung), viết đề cương.",
+      "noi_dung": "[Bước 1–2] Chọn đề tài; khảo sát Nutsty bản máy tính, xác định phần dùng lại (lõi Rust) và phần viết mới cho Android; viết đề cương.",
       "ket_qua": "Đề cương hoàn chỉnh"
     },
     {
       "tuan": 2,
-      "noi_dung": "[Bước 2] Bảo vệ đề cương kèm demo bản Nutsty hiện có; chỉnh sửa đề cương theo góp ý.",
-      "ket_qua": "Đề cương được duyệt"
+      "noi_dung": "[Bước 2] Bảo vệ đề cương kèm demo bản máy tính; cài Android Studio, Android NDK; dựng khung ứng dụng Jetpack Compose.",
+      "ket_qua": "Đề cương được duyệt; ứng dụng khung chạy trên điện thoại"
     },
     {
       "tuan": 3,
-      "noi_dung": "[Bước 3] Viết Chương 1 (Tổng quan); lập danh sách lỗi và tính năng cần hoàn thiện; chuẩn bị dữ liệu thử nghiệm (bộ ảnh bìa, bộ bài hát).",
-      "ket_qua": "Bản thảo Chương 1"
+      "noi_dung": "[Bước 3] Biên dịch lõi Rust sang Android (cargo-ndk), nối với Kotlin qua UniFFI, gọi thử hàm đọc LRC và trích màu; viết Chương 1 (Tổng quan).",
+      "ket_qua": "Lõi Rust chạy trên Android; bản thảo Chương 1"
     },
     {
       "tuan": 4,
-      "noi_dung": "Viết Chương 2 phần âm thanh: âm thanh số, trình phát mpv, IPC, phát liền mạch, chuyển bài mượt; song song sửa lỗi phát nhạc và hàng đợi.",
-      "ket_qua": "Bản thảo Chương 2 (phần 1)"
+      "noi_dung": "Thư viện nhạc: xin quyền, đọc nhạc trên máy, danh sách bài, tìm kiếm, danh sách phát; viết Chương 2 phần Android.",
+      "ket_qua": "Màn hình thư viện; bản thảo Chương 2 (phần 1)"
     },
     {
       "tuan": 5,
-      "noi_dung": "Viết Chương 2 phần màu sắc và đồng bộ: OKLAB/OKLCH, K-means, định dạng LRC, đồng bộ thời gian giữa nhiều máy. Kiểm tra tiến độ lần 1.",
-      "ket_qua": "Chương 1–2 hoàn chỉnh"
+      "noi_dung": "Phát nhạc bằng Media3: hàng đợi, phát liền mạch, phát nền, điều khiển từ thông báo và màn hình khóa. Kiểm tra tiến độ lần 1.",
+      "ket_qua": "Phát nhạc hoàn chỉnh; Chương 1–2 (phần 1)"
     },
     {
       "tuan": 6,
-      "noi_dung": "Viết Chương 3: phân tích yêu cầu, sơ đồ use case, sơ đồ kiến trúc vẽ từ mã nguồn thực tế.",
-      "ket_qua": "Bản thảo Chương 3 (phần 1)"
+      "noi_dung": "Màn hình đang phát, đổi màu theo ảnh bìa bằng lõi Rust; viết Chương 2 phần OKLAB/OKLCH, K-means, LRC, đồng bộ đồng hồ.",
+      "ket_qua": "Giao diện màu thích ứng; Chương 2 hoàn chỉnh"
     },
     {
       "tuan": 7,
-      "noi_dung": "Hoàn thành Chương 3: thiết kế dữ liệu, sơ đồ tuần tự, thiết kế giao diện; xây dựng công cụ đo và so sánh thuật toán trích màu.",
-      "ket_qua": "Chương 3 hoàn chỉnh, công cụ đo"
+      "noi_dung": "Lời bài hát: tải lời, hiển thị đồng bộ theo dòng và từng chữ, chỉnh độ lệch; viết Chương 3 (use case, kiến trúc).",
+      "ket_qua": "Màn hình lời bài hát; bản thảo Chương 3 (phần 1)"
     },
     {
       "tuan": 8,
-      "noi_dung": "Thực nghiệm: so sánh K-means trên OKLAB, K-means trên RGB và median-cut; đo khởi động, độ trễ chuyển bài, CPU, RAM trên Linux và Windows. Kiểm tra tiến độ lần 2.",
-      "ket_qua": "Bảng số liệu, Chương 1–3"
+      "noi_dung": "Nghe Cùng giữa điện thoại và máy tính qua máy chủ có sẵn; hoàn thành Chương 3 (sơ đồ tuần tự, dữ liệu, giao diện). Kiểm tra tiến độ lần 2.",
+      "ket_qua": "Nghe Cùng chạy được; Chương 3 hoàn chỉnh"
     },
     {
       "tuan": 9,
-      "noi_dung": "Đo độ lệch đồng bộ Nghe Cùng giữa hai máy; vẽ biểu đồ; viết Chương 4 (Cài đặt và thực nghiệm).",
-      "ket_qua": "Bản thảo Chương 4"
+      "noi_dung": "Thực nghiệm: trích màu Rust so với Kotlin, thời gian khởi động, RAM, pin khi phát nền, độ lệch Nghe Cùng; viết Chương 4.",
+      "ket_qua": "Bảng số liệu; bản thảo Chương 4"
     },
     {
       "tuan": 10,
-      "noi_dung": "[Bước 4] Viết Chương 5 (Kết luận); ghép và định dạng quyển báo cáo; đóng gói bản cài đặt.",
-      "ket_qua": "Quyển báo cáo hoàn chỉnh"
+      "noi_dung": "[Bước 4] Sửa lỗi, đóng gói tệp APK; viết Chương 5 (Kết luận); ghép và định dạng quyển báo cáo.",
+      "ket_qua": "APK; quyển báo cáo hoàn chỉnh"
     },
     {
       "tuan": 11,
-      "noi_dung": "Làm slide trình bày, quay video demo trên Linux và Windows; nộp báo cáo.",
+      "noi_dung": "Làm slide trình bày, quay video demo trên điện thoại và máy tính; nộp báo cáo.",
       "ket_qua": "Slide, video demo"
     },
     {
       "tuan": 12,
-      "noi_dung": "[Bước 5] Tập trình bày, chuẩn bị trả lời câu hỏi về các phần lõi (trích màu, IPC, Nghe Cùng); bảo vệ đồ án.",
+      "noi_dung": "[Bước 5] Tập trình bày, chuẩn bị trả lời câu hỏi về các phần lõi (lõi Rust dùng chung, phát nhạc nền, trích màu, Nghe Cùng); bảo vệ đồ án.",
       "ket_qua": "Bảo vệ đồ án"
     }
   ]

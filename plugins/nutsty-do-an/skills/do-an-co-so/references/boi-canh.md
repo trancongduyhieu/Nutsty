@@ -1,9 +1,24 @@
 # Bối cảnh đồ án cơ sở Nutsty
 
-## Đề tài
+## Đề tài (đổi ngày 15/12/2026)
 
-**Xây dựng trình phát nhạc đa nền tảng Nutsty với giao diện màu thích ứng và lời bài hát đồng bộ thời gian thực.**
-Ứng dụng Python + Qt 6/QML, chạy trên Linux (Wayland, Niri) và Windows. Bắt đầu phát triển tháng 9/2026; đến đầu môn học (tuần 14/12/2026) có khoảng 166 nghìn dòng mã và hơn 800 commit, đã nộp lên Microsoft Store. Mẫu đề cương của thầy (ví dụ "mô phỏng lập lịch CPU") chỉ để tham khảo; người dùng chọn mang nguyên Nutsty vào.
+**Chuyển giao trình phát nhạc Nutsty từ máy tính (Linux, Windows) lên nền tảng Android với lõi xử lý Rust dùng chung.**
+
+Bản máy tính có trước môn học: Python + Qt 6/QML, chạy trên Linux (Wayland, Niri) và Windows, bắt đầu tháng 9/2026, khoảng 166 nghìn dòng mã, hơn 800 commit, đã nộp lên Microsoft Store. Đề tài ban đầu là chính bản máy tính; người dùng đổi sang Android để 12 tuần có phần làm mới thật sự.
+
+## Kiến trúc bản Android (đề xuất trong đề cương, chưa làm)
+
+| Phần | Cách làm | Dùng lại hay viết mới |
+|---|---|---|
+| Giao diện | Kotlin + Jetpack Compose | Viết mới (Quickshell, QML desktop không dùng được) |
+| Phát nhạc | Media3: ExoPlayer + MediaSessionService (phát nền, thông báo, màn hình khóa) | Viết mới (daemon Python + mpv không chạy trên Android) |
+| Trích màu OKLAB/OKLCH, K-means | `nutsty-rs/crates/nutsty-bridge/src/palette.rs` (`rgb_to_oklab`, `kmeans_oklab`, `extract_palette_from_rgb_buffer`) | Dùng lại |
+| Lời bài hát LRC | `nutsty-rs/crates/nutsty-lyrics` (`SyncedLyrics`, `LyricLine`) | Dùng lại |
+| Thư viện nhạc | `nutsty-rs/crates/nutsty-library` (SQLite, lofty); nguồn file lấy từ MediaStore | Dùng lại một phần |
+| Nghe Cùng | `nutsty-rs/crates/nutsty-daemon/src/social.rs`, máy chủ `cloud_relay/` (Cloudflare Workers + D1) | Dùng lại máy chủ, chuyển logic client |
+| Cầu nối | cargo-ndk biên dịch Rust cho arm64-v8a; UniFFI sinh binding Kotlin | Viết mới |
+
+`nutsty-rs/crates/nutsty-audio` (cpal + symphonia) cũng chạy được trên Android, nhưng đề cương chọn Media3 vì Android cần MediaSession cho phát nền và màn hình khóa. Có thể nhắc tới ở Chương 5. Ngoài phạm vi: iOS, nhạc trực tuyến, lời bài hát nổi trên desktop.
 
 ## Quy trình 5 bước của thầy (ghi trên bảng)
 
@@ -13,29 +28,32 @@
 4. Viết quyển báo cáo + slide
 5. Trình bày + trả lời câu hỏi
 
-Vì sản phẩm có trước, bước 3 "làm ngược": viết báo cáo song song từ tuần 3, để báo cáo chỉ ra chỗ cần đo hoặc hoàn thiện. Mỗi lần kiểm tra tiến độ phải có thứ mới (chương bản thảo, bảng số liệu), không chỉ "app chạy rồi". Lịch chi tiết: `ke-hoach-12-tuan.json`.
+Viết báo cáo song song với code từ tuần 3. Mỗi lần kiểm tra tiến độ (tuần 5, 8) phải có màn hình chạy được trên điện thoại kèm chương bản thảo. Lịch chi tiết: `ke-hoach-12-tuan.json`.
 
-## Sáu nhóm chức năng trong đề cương
+## Năm nhóm chức năng trong đề cương
 
-(1) Quản lý thư viện nhạc, nhập danh sách phát từ Spotify · (2) Phát nhạc: liền mạch, chuyển bài mượt, cân bằng âm, nguồn trực tuyến · (3) Giao diện màu thích ứng · (4) Lời bài hát trong ứng dụng, chỉnh độ lệch · (5) Nghe Cùng và kết bạn · (6) Lời bài hát trên desktop với 11 mẫu: Điện ảnh Serif, Apple Music, Tối giản lướt, Đồ họa chuyển động, Biểu cảm Mochy, Biến hóa chuyển động, Sân khấu chữ, Sân khấu chữ tối đa, Xếp tầng, Phối cảnh, Gợn nước (`components/LyricsPresets.qml`).
+(1) Thư viện nhạc trên điện thoại, danh sách phát · (2) Phát nhạc: hàng đợi, liền mạch, phát nền, điều khiển từ thông báo và màn hình khóa · (3) Giao diện màu thích ứng từ ảnh bìa qua lõi Rust · (4) Lời bài hát đồng bộ theo dòng và từng chữ, chỉnh độ lệch · (5) Nghe Cùng giữa Android và bản máy tính.
 
-## Cấu trúc báo cáo (40–60 trang) và nguồn tư liệu
+## Cấu trúc báo cáo (40–60 trang)
 
-| Chương | Nội dung | Lấy từ đâu |
-|---|---|---|
-| 1. Tổng quan | Bài toán, mục tiêu, phạm vi, sản phẩm tương tự | `PRODUCT.md`, `README.md` |
-| 2. Cơ sở lý thuyết | Âm thanh số, mpv, IPC (Unix socket / Named Pipe); OKLAB/OKLCH và K-means; định dạng LRC; đồng bộ đồng hồ kiểu Cristian/NTP | `backend/palette_extractor.py` (`kmeans_oklab`, `rgb_to_oklab`), `backend/player_daemon.py`, `backend/crossfade_engine.py`, `backend/equalizer.py`, `components/lyrics_offset_logic.js` |
-| 3. Phân tích, thiết kế | Use case, kiến trúc (QML ↔ daemon Python ↔ mpv ↔ Cloudflare Workers + D1), sơ đồ tuần tự, dữ liệu, giao diện | `.agents/repository-map.md`, `.agents/rules/02-audio-backend-and-queue-lifecycle.md`, `cloud_relay/`, `DESIGN.md` |
-| 4. Cài đặt, thực nghiệm | Số đo (mục dưới) + các lỗi tiêu biểu và cách khắc phục | `tests/`, `scripts/test_playback_race.cjs`, `.agents/footguns/CATALOG.md` |
-| 5. Kết luận | Kết quả, hạn chế, hướng phát triển | GitHub Issues nhãn `idea`, `roadmap` |
+| Chương | Nội dung |
+|---|---|
+| 1. Tổng quan | Nutsty bản máy tính, lý do đưa lên Android, mục tiêu, phạm vi, ứng dụng tương tự |
+| 2. Cơ sở lý thuyết | Vòng đời Activity, Service; MediaSession; Jetpack Compose; Rust và FFI (JNI, UniFFI); OKLAB/OKLCH, K-means; LRC; đồng bộ đồng hồ kiểu Cristian/NTP |
+| 3. Phân tích, thiết kế | Use case, kiến trúc "giao diện riêng, lõi chung", bảng dùng lại và viết mới, sơ đồ tuần tự (phát nhạc nền, Nghe Cùng), dữ liệu, giao diện |
+| 4. Cài đặt, thực nghiệm | Số đo (mục dưới), lỗi gặp khi chuyển giao và cách khắc phục |
+| 5. Kết luận | Kết quả, hạn chế, hướng phát triển (iOS, nhạc trực tuyến, dùng nutsty-audio) |
 
-## Thực nghiệm dự kiến (tuần 7–9, chưa đo)
+## Thực nghiệm dự kiến (tuần 9, chưa đo)
 
-- Trích màu: K-means trên OKLAB so với K-means trên RGB và median-cut trên một bộ ảnh bìa; đo thời gian, độ lệch màu ΔE, độ tương phản WCAG.
-- Hiệu năng Linux và Windows: thời gian khởi động, độ trễ chuyển bài, CPU, RAM.
-- Nghe Cùng: độ lệch vị trí phát giữa hai máy trước và sau bù lệch đồng hồ.
+- Trích màu trên điện thoại: lõi Rust so với cùng thuật toán viết bằng Kotlin; thời gian, kết quả có giống nhau không.
+- Thời gian khởi động, RAM, mức hao pin khi phát nền một giờ.
+- Nghe Cùng điện thoại ↔ máy tính: độ lệch vị trí phát trước và sau bù lệch đồng hồ.
+- Tỉ lệ dòng mã dùng lại giữa hai bản.
 
-## Ca lỗi tiêu biểu (có commit làm bằng chứng)
+## Ca lỗi tiêu biểu của bản máy tính (có commit làm bằng chứng)
+
+Dùng trong Chương 3–4 như bài học khi thiết kế bản Android: đổi bài, phản hồi về muộn và lệch đồng hồ đều sẽ gặp lại trên điện thoại.
 
 | Ca lỗi | Người dùng thấy | Nguyên nhân và cách sửa | Commit |
 |---|---|---|---|
