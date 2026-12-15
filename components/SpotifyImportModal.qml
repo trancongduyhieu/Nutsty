@@ -2,6 +2,8 @@ import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls.Basic
 import QtQuick.Effects
+import QtQuick.Dialogs
+import QtCore
 import Quickshell
 import "."
 
@@ -125,7 +127,7 @@ Rectangle {
     property bool isResolvingLink: false
 
     // Which service the link is from: "spotify" keeps its own backend flow (/api/spotify/*),
-    // "soundcloud" and "apple" go through backend/import_hub.py (/api/import/*)
+    // every other source (isHubSource) goes through backend/import_hub.py (/api/import/*)
     property string linkSource: ""
     property int importUnmatched: 0
     property var importUnmatchedTitles: []
@@ -138,14 +140,28 @@ Rectangle {
         if (t.indexOf("soundcloud.com") !== -1) return "soundcloud";
         if (t.indexOf("music.apple.com") !== -1 || t.indexOf("itunes.apple.com") !== -1 || t.indexOf("apple.co/") !== -1) return "apple";
         if (t.indexOf("spotify.com") !== -1 || t.indexOf("spotify:") !== -1 || t.indexOf("spoti.fi") !== -1) return "spotify";
+        if (t.indexOf("youtube.com/") !== -1 || t.indexOf("youtu.be/") !== -1) return "youtube";
+        if (t.indexOf("deezer.com/") !== -1 || t.indexOf("deezer.page.link") !== -1 || t.indexOf("dzr.page.link") !== -1) return "deezer";
+        if (t.indexOf("tidal.com/") !== -1 || t.indexOf("tidal.link/") !== -1) return "tidal";
+        if (t.indexOf("file:") === 0 || (/\.(csv|tsv|txt)$/.test(t) && t.indexOf("http") !== 0)) return "csv";
         return "";
     }
 
+    function isHubSource(src) {
+        return src !== "" && src !== "spotify";
+    }
+
     function sourceLabel(src) {
-        if (src === "soundcloud") return "SoundCloud";
-        if (src === "apple") return "Apple Music";
-        if (src === "spotify") return "Spotify";
-        return I18n.tr("Danh sách phát", "Playlist");
+        switch (src) {
+        case "soundcloud": return "SoundCloud";
+        case "apple": return "Apple Music";
+        case "spotify": return "Spotify";
+        case "youtube": return "YouTube Music";
+        case "deezer": return "Deezer";
+        case "tidal": return "TIDAL";
+        case "csv": return I18n.tr("File CSV", "CSV file");
+        default: return I18n.tr("Danh sách phát", "Playlist");
+        }
     }
 
     // import_hub answers with codes; every sentence is worded here, in both languages
@@ -160,6 +176,8 @@ Rectangle {
         case "busy": return I18n.tr("Một lượt chuyển giao khác đang chạy.", "Another transfer is already running.");
         case "nothing_found": return I18n.tr("Không tìm được bài nào trên YouTube Music.", "None of the songs were found on YouTube Music.");
         case "interrupted": return I18n.tr("Lượt chuyển giao bị gián đoạn, hãy thử lại.", "The transfer was interrupted. Please try again.");
+        case "tidal_login": return I18n.tr("Cần đăng nhập TIDAL trong Cài đặt để đọc link TIDAL.", "Sign in to TIDAL in Settings to read TIDAL links.");
+        case "unreadable": return I18n.tr("Không đọc được file này. Hãy chọn file CSV hoặc TXT dưới 20 MB.", "Could not read this file. Pick a CSV or TXT file under 20 MB.");
         default: return I18n.tr("Không thể đọc đường dẫn này.", "Could not read this link.");
         }
     }
@@ -177,7 +195,9 @@ Rectangle {
         var line = p.trackCount + " " + I18n.tr("bài hát", "tracks");
         if (p.source === "soundcloud" && p.matchCount > 0) {
             line += " · " + I18n.tr("%1 bài nghe thử, lấy từ YouTube Music", "%1 previews, taken from YouTube Music").arg(p.matchCount);
-        } else if (p.source === "apple") {
+        } else if (p.source === "youtube") {
+            line += " · " + I18n.tr("phát thẳng từ YouTube", "played straight from YouTube");
+        } else if (p.source !== "soundcloud") {
             line += " · " + I18n.tr("phát qua YouTube Music", "played through YouTube Music");
         }
         return line;
@@ -220,7 +240,7 @@ Rectangle {
         if (typeof __NutstyBridge !== "undefined" && __NutstyBridge && __NutstyBridge.getClipboardText) {
             try {
                 var bridgeText = (__NutstyBridge.getClipboardText() || "").trim();
-                if (bridgeText && (bridgeText.includes("spotify.com/playlist") || bridgeText.includes("spotify:playlist") || root.detectSource(bridgeText) === "soundcloud" || root.detectSource(bridgeText) === "apple")) {
+                if (bridgeText && /^https?:\/\//.test(bridgeText) && (bridgeText.includes("spotify.com/playlist") || bridgeText.includes("spotify:playlist") || (root.isHubSource(root.detectSource(bridgeText)) && root.detectSource(bridgeText) !== "csv"))) {
                     if (linkInput && !linkInput.text) {
                         linkInput.text = bridgeText;
                         root.resolveUrl(bridgeText);
@@ -236,7 +256,7 @@ Rectangle {
                 try {
                     var res = JSON.parse(xhr.responseText);
                     var text = (res.text || "").trim();
-                    if (text && (text.includes("spotify.com/playlist") || text.includes("spotify:playlist") || root.detectSource(text) === "soundcloud" || root.detectSource(text) === "apple")) {
+                    if (text && /^https?:\/\//.test(text) && (text.includes("spotify.com/playlist") || text.includes("spotify:playlist") || (root.isHubSource(root.detectSource(text)) && root.detectSource(text) !== "csv"))) {
                         if (linkInput && !linkInput.text) {
                             linkInput.text = text;
                             root.resolveUrl(text);
@@ -252,7 +272,7 @@ Rectangle {
         var clean = (urlStr || "").trim();
         if (!clean) return;
         var src = root.detectSource(clean);
-        if (src === "soundcloud" || src === "apple") {
+        if (root.isHubSource(src)) {
             root.resolveHubUrl(clean);
             return;
         }
@@ -314,7 +334,7 @@ Rectangle {
                 root.errorMessage = root.hubErrorText(res.error);
             }
         };
-        xhr.send(JSON.stringify({ "url": clean }));
+        xhr.send(JSON.stringify({ "url": clean, "profile": root.profileName }));
     }
 
     function startImport(playlistId, playlistTitle, coverUrl) {
@@ -334,7 +354,7 @@ Rectangle {
         root.allPlaylistTracks = (root.resolvedPlaylist && root.resolvedPlaylist.tracks) ? root.resolvedPlaylist.tracks : [];
         root.resetTicker(root.allPlaylistTracks);
 
-        if (root.linkSource === "soundcloud" || root.linkSource === "apple") {
+        if (root.isHubSource(root.linkSource)) {
             var hx = new XMLHttpRequest();
             hx.open("POST", root.hubUrl + "start", true);
             hx.setRequestHeader("Content-Type", "application/json");
@@ -382,7 +402,7 @@ Rectangle {
 
     function cancelImport() {
         var xhr = new XMLHttpRequest();
-        var hub = root.linkSource === "soundcloud" || root.linkSource === "apple";
+        var hub = root.isHubSource(root.linkSource);
         xhr.open("POST", hub ? (root.hubUrl + "cancel") : "http://127.0.0.1:17890/api/spotify/cancel_import", true);
         xhr.send();
         root.isImporting = false;
@@ -399,7 +419,7 @@ Rectangle {
             try { st = JSON.parse(xhr.responseText); } catch (e) {}
             if (st && st.active && st.source) {
                 root.linkSource = st.source;
-            } else if (root.linkSource !== "soundcloud" && root.linkSource !== "apple") {
+            } else if (!root.isHubSource(root.linkSource)) {
                 root.linkSource = "spotify";
             }
             root.checkImportStatus();
@@ -409,7 +429,7 @@ Rectangle {
 
     function checkImportStatus() {
         var xhr = new XMLHttpRequest();
-        var hub = root.linkSource === "soundcloud" || root.linkSource === "apple";
+        var hub = root.isHubSource(root.linkSource);
         xhr.open("GET", hub ? (root.hubUrl + "status") : "http://127.0.0.1:17890/api/spotify/import_status", true);
         xhr.onreadystatechange = function() {
             if (xhr.readyState === XMLHttpRequest.DONE && xhr.status === 200) {
@@ -478,7 +498,7 @@ Rectangle {
     LiquidGlass {
         id: dialogCard
         width: 440
-        height: root.importCompleted ? (304 + (root.importUnmatched > 0 ? 30 + 22 * Math.min(4, root.importUnmatched) : 0) + ((root.linkSource === "soundcloud" && root.importDirect > 0) ? 30 : 0)) : (root.isImporting ? 404 : (root.resolvedPlaylist ? 360 : 230))
+        height: root.importCompleted ? (304 + (root.importUnmatched > 0 ? 30 + 22 * Math.min(4, root.importUnmatched) : 0) + ((root.linkSource === "soundcloud" && root.importDirect > 0) ? 30 : 0)) : (root.isImporting ? 404 : (root.resolvedPlaylist ? 392 : 262))
         anchors.centerIn: parent
         radius: 20
         displacement: 22.0
@@ -556,7 +576,7 @@ Rectangle {
                     }
 
                     Text {
-                        text: I18n.tr("Từ Spotify, Apple Music hoặc SoundCloud về Nutsty", "From Spotify, Apple Music or SoundCloud into Nutsty")
+                        text: I18n.tr("Từ Spotify, Apple Music, SoundCloud, YouTube, Deezer, TIDAL hoặc file CSV", "From Spotify, Apple Music, SoundCloud, YouTube, Deezer, TIDAL or a CSV file")
                         color: Theme.textSecondary
                         font.family: Theme.fontFamily
                         font.pixelSize: 11
@@ -685,7 +705,9 @@ Rectangle {
                             Layout.fillWidth: true
                             text: transferView.viaSoundCloud
                                   ? I18n.tr("Giữ bài trên SoundCloud, tìm phần còn lại trên YouTube Music", "Keeping SoundCloud songs, finding the rest on YouTube Music")
-                                  : I18n.tr("Tìm từng bài trên YouTube Music", "Finding each song on YouTube Music")
+                                  : (root.linkSource === "youtube"
+                                     ? I18n.tr("Chép từng bài từ YouTube", "Copying each song from YouTube")
+                                     : I18n.tr("Tìm từng bài trên YouTube Music", "Finding each song on YouTube Music"))
                             color: Theme.textSecondary
                             font.family: Theme.fontFamily
                             font.pixelSize: 11
@@ -1171,7 +1193,7 @@ Rectangle {
                 Text {
                     Layout.fillWidth: true
                     wrapMode: Text.WordWrap
-                    text: I18n.tr("Dán link danh sách phát, album hoặc bài hát từ Spotify, Apple Music, SoundCloud:", "Paste a playlist, album or song link from Spotify, Apple Music or SoundCloud:")
+                    text: I18n.tr("Dán link danh sách phát, album hoặc bài hát:", "Paste a playlist, album or song link:")
                     color: Theme.textSecondary
                     font.family: Theme.fontFamily
                     font.pixelSize: 12
@@ -1206,7 +1228,7 @@ Rectangle {
                             Text {
                                 anchors.fill: parent
                                 verticalAlignment: Text.AlignVCenter
-                                text: I18n.tr("Ví dụ: https://soundcloud.com/.../sets/...", "E.g. https://music.apple.com/.../playlist/...")
+                                text: I18n.tr("https://music.apple.com/... hoặc soundcloud.com/...", "https://music.apple.com/... or soundcloud.com/...")
                                 color: Qt.rgba(255, 255, 255, 0.35)
                                 font.family: Theme.fontFamily
                                 font.pixelSize: 13
@@ -1257,6 +1279,59 @@ Rectangle {
                             onClicked: root.resolveUrl(linkInput.text)
                         }
                     }
+                }
+
+                // A file exported by another tool (Exportify, TuneMyMusic, Apple Music's text export)
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+                    visible: root.resolvedPlaylist === null
+
+                    Text {
+                        text: I18n.tr("Không có link?", "No link?")
+                        color: Theme.textSecondary
+                        font.family: Theme.fontFamily
+                        font.pixelSize: 12
+                    }
+
+                    Rectangle {
+                        Layout.preferredWidth: csvRow.implicitWidth + 20
+                        Layout.preferredHeight: 28
+                        radius: 8
+                        color: "transparent"
+                        border.color: csvMouse.containsMouse ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.45) : Qt.rgba(1, 1, 1, 0.16)
+                        border.width: 1
+                        Behavior on border.color { ColorAnimation { duration: 120 } }
+
+                        RowLayout {
+                            id: csvRow
+                            anchors.centerIn: parent
+                            spacing: 6
+
+                            AppIcon {
+                                source: "../assets/icons/folder-music-symbolic.svg"
+                                iconSize: 12
+                                color: csvMouse.containsMouse ? "#ffffff" : root.accentColor
+                            }
+
+                            Text {
+                                text: I18n.tr("Chọn file CSV", "Choose a CSV file")
+                                color: csvMouse.containsMouse ? "#ffffff" : Theme.textSecondary
+                                font.family: Theme.fontFamily
+                                font.pixelSize: 12
+                            }
+                        }
+
+                        MouseArea {
+                            id: csvMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: csvFileDialog.open()
+                        }
+                    }
+
+                    Item { Layout.fillWidth: true }
                 }
 
                 // Preview Card for resolved playlist
@@ -1423,6 +1498,20 @@ Rectangle {
                 mouse.accepted = true;
                 if (!root.motionLite) wiggleAnim.restart();
             }
+        }
+    }
+
+    FileDialog {
+        id: csvFileDialog
+        title: I18n.tr("Chọn file danh sách bài hát", "Choose a song list file")
+        fileMode: FileDialog.OpenFile
+        nameFilters: [I18n.tr("Danh sách bài hát (*.csv *.tsv *.txt)", "Song lists (*.csv *.tsv *.txt)")]
+        currentFolder: StandardPaths.writableLocation(StandardPaths.DownloadLocation)
+        // a file:// URL on both Linux and Windows: import_csv.py turns it back into a path
+        onAccepted: {
+            var ref = String(selectedFile);
+            linkInput.text = ref;
+            root.resolveHubUrl(ref);
         }
     }
 }

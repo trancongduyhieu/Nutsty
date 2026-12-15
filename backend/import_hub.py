@@ -6,10 +6,14 @@ Research and decisions: docs/superpowers/specs/2026-12-15-multi-platform-import-
 Sources (each only reads; matching and saving live here):
   soundcloud  import_soundcloud.py  plays from SoundCloud; preview-only (Go+) tracks matched on YouTube Music
   apple       import_apple.py       every track matched on YouTube Music (import_matcher.py)
+  youtube     import_youtube.py     YouTube / YouTube Music: already videoIds, nothing to match
+  deezer      import_deezer.py      matched on YouTube Music (playlists carry ISRC)
+  tidal       import_tidal.py       matched on YouTube Music; needs the TIDAL sign-in from Settings
+  csv         import_csv.py         a file picked in the UI (Exportify, TuneMyMusic, Apple's text export)
 Spotify links keep their own flow (spotify_importer.py, /api/spotify/*): detect() only names them.
 
 HTTP (route_dispatcher.py and auth_server.py):
-  POST /api/import/resolve {url}            -> preview {success, source, kind, title, owner, image, trackCount, tracks[:50], warnings}
+  POST /api/import/resolve {url, profile}          -> preview {success, source, kind, title, owner, image, trackCount, tracks[:50], warnings}
   POST /api/import/start   {url, profile}   -> {success} | {success: false, error: <code>}
   GET  /api/import/status                   -> the job (below)
   POST /api/import/cancel                   -> {success}
@@ -45,7 +49,10 @@ CACHE_TTL = 1800.0
 STALE_SEC = 90.0          # an "active" job with no write for this long died with its worker
 MATCH_WORKERS = 3
 PREVIEW_TRACKS = 50
-SHORT_HOSTS = ("on.soundcloud.com", "apple.co", "spoti.fi", "link.deezer.com", "deezer.page.link")
+SHORT_HOSTS = ("on.soundcloud.com", "apple.co", "spoti.fi", "link.deezer.com", "deezer.page.link", "tidal.link",
+               "dzr.page.link")
+SOURCE_NAMES = {"soundcloud": "SoundCloud", "apple": "Apple Music", "youtube": "YouTube Music",
+                "deezer": "Deezer", "tidal": "TIDAL", "csv": "CSV"}
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
 URL_RE = re.compile(r"(https?://[^\s<>\"']+|spotify:[A-Za-z]+:[A-Za-z0-9]+)", re.I)
 
@@ -70,6 +77,12 @@ def detect(text):
         return "apple"
     if "spotify.com" in t or t.startswith("spotify:") or "spoti.fi" in t:
         return "spotify"
+    if "youtube.com/" in t or "youtu.be/" in t:
+        return "youtube"
+    if "deezer.com/" in t or "deezer.page.link" in t or "dzr.page.link" in t:
+        return "deezer"
+    if "tidal.com/" in t or "tidal.link/" in t:
+        return "tidal"
     return None
 
 
@@ -98,7 +111,39 @@ def _reader(source):
         except (ImportError, ValueError):
             import import_apple as mod
         return mod.fetch, mod.AppleError
+    if source == "youtube":
+        try:
+            from . import import_youtube as mod
+        except (ImportError, ValueError):
+            import import_youtube as mod
+        return mod.fetch, mod.YouTubeError
+    if source == "deezer":
+        try:
+            from . import import_deezer as mod
+        except (ImportError, ValueError):
+            import import_deezer as mod
+        return mod.fetch, mod.DeezerError
+    if source == "tidal":
+        try:
+            from . import import_tidal as mod
+        except (ImportError, ValueError):
+            import import_tidal as mod
+        return mod.fetch, mod.TidalError
+    if source == "csv":
+        try:
+            from . import import_csv as mod
+        except (ImportError, ValueError):
+            import import_csv as mod
+        return mod.fetch, mod.CsvImportError
     return None, None
+
+
+def _is_file_ref(text):
+    try:
+        from . import import_csv as mod
+    except (ImportError, ValueError):
+        import import_csv as mod
+    return mod.is_file_ref(text)
 
 
 def _cache_path(url):
@@ -127,14 +172,18 @@ def _cache_put(url, parsed, now):
         _log(f"cache write: {type(e).__name__}")
 
 
-def read_link(text, use_cache=True, now=None):
+def read_link(text, use_cache=True, now=None, profile=""):
     """-> (parsed, None) or (None, error code)."""
     now = time.time() if now is None else now
-    url = extract_url(text)
-    if not url:
-        return None, "invalid_link"
-    url = resolve_short_link(url)
-    source = detect(url)
+    if _is_file_ref(text):
+        # a picked file: read it every time (it may have been edited), never from the cache
+        source, url, use_cache = "csv", str(text).strip(), False
+    else:
+        url = extract_url(text)
+        if not url:
+            return None, "invalid_link"
+        url = resolve_short_link(url)
+        source = detect(url)
     if source == "spotify":
         return None, "spotify"
     fetch, err_cls = _reader(source)
@@ -145,7 +194,7 @@ def read_link(text, use_cache=True, now=None):
         if hit:
             return hit, None
     try:
-        parsed = fetch(url)
+        parsed = fetch(url, profile=profile) if source == "tidal" else fetch(url)
     except Exception as e:
         code = getattr(e, "code", None) if err_cls and isinstance(e, err_cls) else None
         if not code:
@@ -288,7 +337,7 @@ class ImportJob:
                 "durationMs": t.get("durationMs") or 0, "path": t["path"], "image": t.get("image", ""),
                 "source": self.parsed.get("source"),
             }
-            for k in ("isrc", "scId", "scUrl"):
+            for k in ("isrc", "scId", "scUrl", "videoId"):
                 if t.get(k):
                     out[k] = t[k]
             return idx, out, ""
@@ -353,7 +402,7 @@ def save_playlist(parsed, tracks, profile=""):
     key = hashlib.sha1(str(parsed.get("link")).encode("utf-8")).hexdigest()[:10]
     new_id = f"custom_pl_{source}_{key}_{int(time.time())}"
     cover = parsed.get("image") or next((t.get("image") for t in tracks if t.get("image")), "")
-    title = parsed.get("title") or ("SoundCloud" if source == "soundcloud" else "Apple Music")
+    title = parsed.get("title") or SOURCE_NAMES.get(source, "Playlist")
     with pm.profile_scope(profile):
         with pm.locked():
             playlists = pm.load_playlists()
@@ -377,7 +426,7 @@ def start(text, profile=""):
     st = read_status()
     if st.get("active"):
         return {"success": False, "error": "busy"}
-    parsed, err = read_link(text)
+    parsed, err = read_link(text, profile=profile)
     if err:
         return {"success": False, "error": err}
     job = ImportJob(parsed, profile)
@@ -405,7 +454,7 @@ def handle_http(handler, method, path, body=None):
         return False
     body = body if isinstance(body, dict) else {}
     if path == "/api/import/resolve":
-        parsed, err = read_link(body.get("url", ""))
+        parsed, err = read_link(body.get("url", ""), profile=str(body.get("profile") or ""))
         if err:
             handler._send_json({"success": False, "error": err, "source": detect(body.get("url", ""))}, 200)
         else:

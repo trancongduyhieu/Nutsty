@@ -395,7 +395,7 @@ def to_nutsty_track(src, cand, source):
         "image": src.get("image") or yt_image,
         "source": f"{source}_import",
     }
-    for k in ("isrc", "appleId", "scId", "scUrl"):
+    for k in ("isrc", "appleId", "scId", "scUrl", "deezerId", "tidalId"):
         if src.get(k):
             out[k] = src[k]
     return out

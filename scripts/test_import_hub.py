@@ -232,4 +232,89 @@ assert hub.start("https://soundcloud.com/u/sets/s") == {"success": False, "error
 prev = hub.preview(parsed)
 assert prev["trackCount"] == 4 and prev["directCount"] == 2 and prev["matchCount"] == 2 and prev["source"] == "soundcloud"
 
+# --- YouTube, Deezer, TIDAL, CSV -------------------------------------------------------------
+import import_csv as icsv        # noqa: E402
+import import_deezer as dz       # noqa: E402
+import import_tidal as td        # noqa: E402
+import import_youtube as yt      # noqa: E402
+
+assert hub.detect("https://music.youtube.com/playlist?list=PLx") == "youtube"
+assert hub.detect("https://www.deezer.com/en/playlist/1") == "deezer"
+assert hub.detect("https://tidal.com/browse/album/1") == "tidal"
+assert yt.parse_link("https://music.youtube.com/playlist?list=PLabc&si=x") == ("playlist", "PLabc")
+assert yt.parse_link("https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=PLabc") == ("playlist", "PLabc")
+assert yt.parse_link("https://music.youtube.com/playlist?list=RDCLAK5uy_abc") == ("playlist", "RDCLAK5uy_abc")
+assert yt.parse_link("https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=RDdQw4w9WgXcQ")[0] == "radio"
+assert yt.parse_link("https://youtu.be/dQw4w9WgXcQ?si=1") == ("video", "dQw4w9WgXcQ")
+assert yt.parse_link("https://www.youtube.com/shorts/dQw4w9WgXcQ") == ("video", "dQw4w9WgXcQ")
+assert yt.parse_link("https://music.youtube.com/browse/MPREb_abc") == ("album", "MPREb_abc")
+assert yt.parse_link("https://www.youtube.com/@someone") is None
+
+
+class FakeYT:
+    def get_playlist(self, pid, limit=None):
+        return {"title": "Mix", "author": {"name": "Me"}, "thumbnails": [{"url": "https://lh3/x=w60-h60"}], "tracks": [
+            {"videoId": "aaaaaaaaaaa", "title": "One", "artists": [{"name": "A"}], "album": {"name": "Al"}, "duration": "3:05",
+             "thumbnails": [{"url": "https://lh3/y=w60-h60-l90"}]},
+            {"videoId": None, "title": "Gone"},
+            {"videoId": "bbbbbbbbbbb", "title": "Two", "artists": [], "author": "Uploader", "duration_seconds": 61, "isAvailable": True}]}
+
+
+ytp = yt.fetch("https://music.youtube.com/playlist?list=PLx", client=FakeYT())
+assert [t["path"] for t in ytp["tracks"]] == ["ytdl://aaaaaaaaaaa", "ytdl://bbbbbbbbbbb"] and ytp["warnings"] == ["some_unavailable"]
+assert ytp["tracks"][0]["durationMs"] == 185000 and ytp["tracks"][0]["image"].endswith("=w1200-h1200-l90-rj")
+assert ytp["tracks"][1]["artist"] == "Uploader" and not ytp["tracks"][0].get("needsMatch")
+
+assert dz.parse_link("https://www.deezer.com/en/playlist/908622995?utm=x") == ("playlist", "908622995")
+assert dz.parse_link("https://deezer.com/album/302127") == ("album", "302127")
+dt = dz.track_from_api({"id": 3, "title": "Hey Jude", "duration": 429, "isrc": "GBUM71505902",
+                        "artist": {"name": "The Beatles"}, "album": {"title": "1", "cover_xl": "https://c/xl.jpg"}})
+assert dt["isrc"] == "GBUM71505902" and dt["durationMs"] == 429000 and dt["needsMatch"] and dt["image"] == "https://c/xl.jpg"
+
+assert td.parse_link("https://tidal.com/browse/playlist/36ea71a8-445e-41a4-82ab-6628c581535d") == ("playlist", "36ea71a8-445e-41a4-82ab-6628c581535d")
+assert td.parse_link("https://listen.tidal.com/album/123/track/456")[0] == "album"
+try:
+    td.fetch("https://tidal.com/browse/album/1", session=None, profile="nobody_test_profile")
+except td.TidalError as e:
+    assert e.code in ("tidal_login", "network"), e.code
+
+
+class _Named:
+    def __init__(self, **kw):
+        self.__dict__.update(kw)
+
+    def image(self, size):
+        return f"https://t/{size}.jpg"
+
+
+class FakeTidal:
+    def album(self, rid):
+        trk = _Named(id=9, name="Song", version="Live", artists=[_Named(name="X")], album=_Named(name="Alb"), duration=100, isrc="USX123456789")
+        return _Named(name="Alb", artist=_Named(name="X"), num_tracks=1, tracks=lambda limit, offset: [trk] if offset == 0 else [],
+                      image=lambda size: f"https://t/{size}.jpg")
+
+
+tdp = td.fetch("https://tidal.com/browse/album/5", session=FakeTidal())
+assert tdp["tracks"][0]["title"] == "Song (Live)" and tdp["tracks"][0]["isrc"] == "USX123456789" and tdp["image"] == "https://t/1280.jpg"
+
+exportify = ("Track URI,Track Name,Album Name,Artist Name(s),Duration (ms),ISRC\n"
+             "spotify:track:1,N\u01a1i N\u00e0y C\u00f3 Anh,Album,S\u01a1n T\u00f9ng M-TP;Snoop Dogg,260000,VNA061700001\n")
+c = icsv.parse_text(exportify, name="mine")
+assert c["tracks"][0]["artist"] == "S\u01a1n T\u00f9ng M-TP, Snoop Dogg" and c["tracks"][0]["durationMs"] == 260000
+assert c["tracks"][0]["isrc"] == "VNA061700001" and c["title"] == "mine"
+tmm = icsv.parse_text("Track name;Artist name;Album;Playlist name;Type;ISRC\nOne;A;B;Road trip;Playlist;\n")
+assert tmm["title"] == "Road trip" and tmm["tracks"][0]["artist"] == "A" and "isrc" not in tmm["tracks"][0]
+plain = icsv.parse_text("\u0110en - \u0110i V\u1ec1 Nh\u00e0\nSomeone, Some Song\n")
+assert [(t["artist"], t["title"]) for t in plain["tracks"]] == [("\u0110en", "\u0110i V\u1ec1 Nh\u00e0"), ("Some Song", "Someone")] or \
+       [(t["title"], t["artist"]) for t in plain["tracks"]][0] == ("\u0110i V\u1ec1 Nh\u00e0", "\u0110en")
+apple_txt = "Name\tArtist\tComposer\tAlbum\tTime\nSong\tBand\t\tRecord\t245\n".encode("utf-16")
+assert icsv.parse_text(icsv._decode(apple_txt))["tracks"][0]["durationMs"] == 245000
+csv_path = os.path.join(TMP, "road trip.csv")
+with open(csv_path, "w", encoding="utf-8") as f:
+    f.write("title,artist\nOne,A\n")
+assert icsv.local_path("file://" + csv_path.replace(" ", "%20")) == csv_path
+p_csv, err = hub.read_link("file://" + csv_path.replace(" ", "%20"))
+assert err is None and p_csv["source"] == "csv" and p_csv["title"] == "road trip"
+assert hub.read_link(os.path.join(TMP, "missing.csv"))[1] == "not_found"
+
 print("test_import_hub: ok")
