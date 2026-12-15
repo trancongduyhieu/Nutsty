@@ -1,0 +1,69 @@
+{
+  "so_tuan": 12,
+  "kiem_tra_tien_do": [
+    5,
+    8
+  ],
+  "tuan": [
+    {
+      "tuan": 1,
+      "noi_dung": "[Bước 1–2] Chọn đề tài, rà soát hiện trạng Nutsty (chức năng đã có, phần cần bổ sung), viết đề cương.",
+      "ket_qua": "Đề cương hoàn chỉnh"
+    },
+    {
+      "tuan": 2,
+      "noi_dung": "[Bước 2] Bảo vệ đề cương kèm demo bản Nutsty hiện có; chỉnh sửa đề cương theo góp ý.",
+      "ket_qua": "Đề cương được duyệt"
+    },
+    {
+      "tuan": 3,
+      "noi_dung": "[Bước 3] Viết Chương 1 (Tổng quan); lập danh sách lỗi và tính năng cần hoàn thiện; chuẩn bị dữ liệu thử nghiệm (bộ ảnh bìa, bộ bài hát).",
+      "ket_qua": "Bản thảo Chương 1"
+    },
+    {
+      "tuan": 4,
+      "noi_dung": "Viết Chương 2 phần âm thanh: âm thanh số, trình phát mpv, IPC, phát liền mạch, chuyển bài mượt; song song sửa lỗi phát nhạc và hàng đợi.",
+      "ket_qua": "Bản thảo Chương 2 (phần 1)"
+    },
+    {
+      "tuan": 5,
+      "noi_dung": "Viết Chương 2 phần màu sắc và đồng bộ: OKLAB/OKLCH, K-means, định dạng LRC, đồng bộ thời gian giữa nhiều máy. Kiểm tra tiến độ lần 1.",
+      "ket_qua": "Chương 1–2 hoàn chỉnh"
+    },
+    {
+      "tuan": 6,
+      "noi_dung": "Viết Chương 3: phân tích yêu cầu, sơ đồ use case, sơ đồ kiến trúc vẽ từ mã nguồn thực tế.",
+      "ket_qua": "Bản thảo Chương 3 (phần 1)"
+    },
+    {
+      "tuan": 7,
+      "noi_dung": "Hoàn thành Chương 3: thiết kế dữ liệu, sơ đồ tuần tự, thiết kế giao diện; xây dựng công cụ đo và so sánh thuật toán trích màu.",
+      "ket_qua": "Chương 3 hoàn chỉnh, công cụ đo"
+    },
+    {
+      "tuan": 8,
+      "noi_dung": "Thực nghiệm: so sánh K-means trên OKLAB, K-means trên RGB và median-cut; đo khởi động, độ trễ chuyển bài, CPU, RAM trên Linux và Windows. Kiểm tra tiến độ lần 2.",
+      "ket_qua": "Bảng số liệu, Chương 1–3"
+    },
+    {
+      "tuan": 9,
+      "noi_dung": "Đo độ lệch đồng bộ Nghe Cùng giữa hai máy; vẽ biểu đồ; viết Chương 4 (Cài đặt và thực nghiệm).",
+      "ket_qua": "Bản thảo Chương 4"
+    },
+    {
+      "tuan": 10,
+      "noi_dung": "[Bước 4] Viết Chương 5 (Kết luận); ghép và định dạng quyển báo cáo; đóng gói bản cài đặt.",
+      "ket_qua": "Quyển báo cáo hoàn chỉnh"
+    },
+    {
+      "tuan": 11,
+      "noi_dung": "Làm slide trình bày, quay video demo trên Linux và Windows; nộp báo cáo.",
+      "ket_qua": "Slide, video demo"
+    },
+    {
+      "tuan": 12,
+      "noi_dung": "[Bước 5] Tập trình bày, chuẩn bị trả lời câu hỏi về các phần lõi (trích màu, IPC, Nghe Cùng); bảo vệ đồ án.",
+      "ket_qua": "Bảo vệ đồ án"
+    }
+  ]
+}
