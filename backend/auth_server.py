@@ -267,6 +267,12 @@ class AuthWebhookHandler(BaseHTTPRequestHandler):
             music_routes.handle_get_spotify_playlists(self, query)
         elif path == "/api/spotify/import_status":
             music_routes.handle_get_spotify_import_status(self)
+        elif path == "/api/import/status":
+            try:
+                from . import import_hub
+            except (ImportError, ValueError):
+                import import_hub
+            import_hub.handle_http(self, "GET", path)
         elif path == "/api/check_update":
             force = query.get("force", ["0"])[0] in ("1", "true", "True")
             mock = query.get("mock", ["0"])[0] in ("1", "true", "True")
@@ -438,6 +444,13 @@ class AuthWebhookHandler(BaseHTTPRequestHandler):
             music_routes.handle_post_spotify_import(self)
         elif self.path == "/api/spotify/cancel_import":
             music_routes.handle_post_spotify_cancel_import(self)
+        elif self.path.startswith("/api/import/"):
+            try:
+                from . import import_hub
+            except (ImportError, ValueError):
+                import import_hub
+            if not import_hub.handle_http(self, "POST", self.path, self._read_post_json()):
+                self._send_json({"error": f"Not found: {self.path}"}, 404)
         elif self.path == "/api/listening/play":
             listening_routes.handle_post_play_record(self, self._read_post_json())
         elif self.path == "/api/users/update_profile":

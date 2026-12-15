@@ -6626,6 +6626,11 @@ Scope {
 
     function downloadTrack(trk) {
         if (!trk) return;
+        // the downloader fetches YouTube ids; a SoundCloud stream would be dropped without a word
+        if (PlaybackEngine.isDirectStream(trk)) {
+            win.showToast(I18n.tr("Chưa tải được bài phát từ SoundCloud", "Songs played from SoundCloud cannot be downloaded yet"));
+            return;
+        }
         downloadManager.enqueue(trk);
     }
 

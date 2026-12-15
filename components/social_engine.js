@@ -151,7 +151,7 @@ function _presenceNowPlaying(win) {
 // Fields whose change makes the next tick report presence at once (position alone does not:
 // listeners extrapolate it from the timestamp, and play/pause/seek also go out as events)
 function _presenceKey(np) {
-    return np ? [np.videoId, np.next_video_id || "", np.is_playing, np.is_loading, np.allow_control].join("|") : "none";
+    return np ? [np.videoId || np.path || "", np.next_video_id || "", np.is_playing, np.is_loading, np.allow_control].join("|") : "none";
 }
 
 // Immediate presence report (song change, play/pause, a listener joined). The periodic heartbeat
@@ -744,15 +744,13 @@ function syncWithHostPeer(win, updated) {
     // immediately, but never undo a later guest seek or switch to an older song.
     var lastAction = Math.max(win.lastTrackSwitchTimestamp || 0, win.lastLocalActionTimestamp || 0);
     var hostSwitch = lastAction && lastAction === win.lastHostSwitchTimestamp &&
-        _vidOf(np) && _vidOf(np) === _vidOf(win.currentTrack);
+        _trackIdOf(np) && _trackIdOf(np) === _trackIdOf(win.currentTrack);
     if (!hostSwitch && win.guestCanControlHost && Date.now() - lastAction < 1800) {
         return;
     }
     win.listeningAlongFriend = updated;
-    var npVid = np.videoId || np.id || "";
-    if (npVid.startsWith("yt_")) npVid = npVid.replace(/^yt_/, "");
-    var curVid = win.currentTrack ? (win.currentTrack.videoId || win.currentTrack.id || "") : "";
-    if (curVid.startsWith("yt_")) curVid = curVid.replace(/^yt_/, "");
+    var npVid = _trackIdOf(np);
+    var curVid = _trackIdOf(win.currentTrack);
 
     if (npVid && npVid !== curVid) {
         win.isSyncingFromFriend = true;
@@ -830,11 +828,26 @@ function _vidOf(trk) {
     return v.replace(/^yt_/, "");
 }
 
+// A SoundCloud stream (notch search, a SoundCloud import) has no YouTube id: its page URL names it.
+// Kept out of videoId on purpose: a guest would hand that to playOnlineTrack as a YouTube id.
+function _streamKeyOf(trk) {
+    if (!trk || _vidOf(trk)) return "";
+    var p = String(trk.path || "");
+    return (p.startsWith("https://") || p.startsWith("http://")) ? p : "";
+}
+
+// What tells two songs apart in Listen Along: the YouTube id, else the stream URL
+function _trackIdOf(trk) {
+    return _vidOf(trk) || _streamKeyOf(trk);
+}
+
 // `at` (sender's clock) lets the receiver add the time the event spent on the way while playing;
 // `sync` marks the host's catch-up for a joining guest: applied quietly, and only past the drift tolerance
 function listenSyncData(win, position, sync) {
     var d = { videoId: _vidOf(win.currentTrack), position: Number(position !== undefined ? position : win.currentTime) || 0,
               playing: Boolean(win.isPlaying), at: Date.now() };
+    var streamKey = _streamKeyOf(win.currentTrack);
+    if (streamKey) d.streamKey = streamKey;
     var relayStamp = relayTime(d.at);
     if (relayStamp) d.relay_ms = relayStamp;
     if (sync) d.sync = true;
@@ -869,15 +882,21 @@ function _eventTransitSec(win, ev) {
 }
 
 // play/pause/seek name the song they were sent for (older builds send none: accept those)
+function _eventTrackId(ev) {
+    if (!ev || !ev.data) return "";
+    if (ev.data.videoId) return String(ev.data.videoId).replace(/^yt_/, "");
+    return ev.data.streamKey ? String(ev.data.streamKey) : "";
+}
+
 function _eventIsForOtherTrack(win, ev) {
-    var evVid = ev && ev.data && ev.data.videoId ? String(ev.data.videoId).replace(/^yt_/, "") : "";
-    var myVid = _vidOf(win.currentTrack);
-    return Boolean(evVid && myVid && evVid !== myVid);
+    var evId = _eventTrackId(ev);
+    var myId = _trackIdOf(win.currentTrack);
+    return Boolean(evId && myId && evId !== myId);
 }
 
 function _eventPositionForMe(win, ev) {
     if (!ev || !ev.data || ev.data.position === undefined || _eventIsForOtherTrack(win, ev)) return -1;
-    if (!ev.data.videoId || win.isLoadingAudio) return -1;
+    if (!_eventTrackId(ev) || win.isLoadingAudio) return -1;
     var p = Number(ev.data.position);
     return isNaN(p) ? -1 : p + _eventTransitSec(win, ev);
 }
@@ -1006,9 +1025,9 @@ function handleSocialEvents(win, events) {
     // Relay arrival order can differ from the order of commands on one device.
     // Compare only that sender's timestamps, never clocks from different people.
     function seekKey(ev) {
-        if (!ev || ev.event !== "seek" || !ev.data || !ev.data.videoId ||
+        if (!ev || ev.event !== "seek" || !_eventTrackId(ev) ||
                 !Number.isFinite(ev.data.at) || ev.data.at <= 0) return "";
-        return JSON.stringify([ev.from_id || ev.from_email || ev.from_tag, _vidOf(ev.data)]);
+        return JSON.stringify([ev.from_id || ev.from_email || ev.from_tag, _eventTrackId(ev)]);
     }
     var latest = {};
     events.forEach(function(ev) {
@@ -1026,10 +1045,10 @@ function handleSocialEvents(win, events) {
                 (next.from_id || next.from_email || next.from_tag)) return true;
         // Do not launch a detached pause/seek against a file about to be replaced.
         if (transportKind(next) === "track") {
-            var target = _vidOf(next.data.track);
-            return kind !== "track" && (!target || target === _vidOf(win.currentTrack));
+            var target = _trackIdOf(next.data.track);
+            return kind !== "track" && (!target || target === _trackIdOf(win.currentTrack));
         }
-        return kind !== transportKind(next) || _vidOf(ev.data) !== _vidOf(next.data);
+        return kind !== transportKind(next) || _eventTrackId(ev) !== _eventTrackId(next);
     });
     var manualSeekAge = Date.now() - (win.lastManualSeekTimestamp || 0);
     for (var i = 0; i < events.length; i++) {
@@ -1211,10 +1230,8 @@ function handleSocialEvents(win, events) {
             }
             if (ev.data && ev.data.track && canAcceptTrackChange) {
                 var newTrk = ev.data.track;
-                var newVid = newTrk.videoId || newTrk.id || "";
-                if (newVid.startsWith("yt_")) newVid = newVid.replace(/^yt_/, "");
-                var myVid = win.currentTrack ? (win.currentTrack.videoId || win.currentTrack.id || "") : "";
-                if (myVid.startsWith("yt_")) myVid = myVid.replace(/^yt_/, "");
+                var newVid = _trackIdOf(newTrk);
+                var myVid = _trackIdOf(win.currentTrack);
                 if (newVid !== myVid) {
                     win.isSyncingFromFriend = true;
                     // Start near the sender even before the first post-load presence arrives.
@@ -1570,8 +1587,10 @@ function startListeningAlong(win, friend) {
         var vid = activeTrackObj.videoId || activeTrackObj.id || activeTrackObj.video_id || "";
         if (vid && vid.startsWith("yt_")) vid = vid.replace(/^yt_/, "");
         var path = activeTrackObj.path || (vid ? ("ytdl://" + vid) : "");
+        // a SoundCloud stream plays from its URL; a made-up id would make it look like a YouTube song
+        var directStream = !vid && (path.startsWith("https://") || path.startsWith("http://"));
         var trk = {
-            id: vid || ("social_" + Date.now()),
+            id: vid || (directStream ? "" : ("social_" + Date.now())),
             videoId: vid,
             title: activeTrackObj.title || activeTrackObj.name || "Track",
             artist: activeTrackObj.artist || friend.user_name || "Artist",
@@ -1608,7 +1627,13 @@ function startListeningAlong(win, friend) {
             win.pendingListenAlongSeekAt = pendingAt;
             win.pendingListenAlongSeekPosition = targetPos;
             win.isSyncingFromFriend = true;
-            win.playOnlineTrack(trk, false);
+            if (directStream) {
+                delete trk.id;
+                delete trk.videoId;
+                win.playTrack(trk);
+            } else {
+                win.playOnlineTrack(trk, false);
+            }
             win.isSyncingFromFriend = false;
         }
     }

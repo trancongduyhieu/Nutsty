@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls.Basic
 import QtQuick.Effects
+import Quickshell
 import "."
 
 Rectangle {
@@ -155,6 +156,65 @@ Rectangle {
     property var resolvedPlaylist: null
     property bool isResolvingLink: false
 
+    // Which service the link is from: "spotify" keeps its own backend flow (/api/spotify/*),
+    // "soundcloud" and "apple" go through backend/import_hub.py (/api/import/*)
+    property string linkSource: ""
+    property int importUnmatched: 0
+    property var importUnmatchedTitles: []
+    property int importDirect: 0
+    readonly property string hubUrl: "http://127.0.0.1:17890/api/import/"
+    readonly property string profileName: (Quickshell.env("NUTSTY_PROFILE") || "").toLowerCase()
+
+    function detectSource(text) {
+        var t = String(text || "").toLowerCase();
+        if (t.indexOf("soundcloud.com") !== -1) return "soundcloud";
+        if (t.indexOf("music.apple.com") !== -1 || t.indexOf("itunes.apple.com") !== -1 || t.indexOf("apple.co/") !== -1) return "apple";
+        if (t.indexOf("spotify.com") !== -1 || t.indexOf("spotify:") !== -1 || t.indexOf("spoti.fi") !== -1) return "spotify";
+        return "";
+    }
+
+    function sourceLabel(src) {
+        if (src === "soundcloud") return "SoundCloud";
+        if (src === "apple") return "Apple Music";
+        if (src === "spotify") return "Spotify";
+        return I18n.tr("Danh sách phát", "Playlist");
+    }
+
+    // import_hub answers with codes; every sentence is worded here, in both languages
+    function hubErrorText(code) {
+        switch (code) {
+        case "invalid_link": return I18n.tr("Đường dẫn không hợp lệ.", "That link is not valid.");
+        case "unsupported": return I18n.tr("Chưa hỗ trợ loại đường dẫn này. Hãy dán link danh sách phát, album hoặc bài hát.", "This kind of link is not supported yet. Paste a playlist, album or song link.");
+        case "not_found": return I18n.tr("Không tìm thấy nội dung, có thể link đã bị xóa hoặc đang ở chế độ riêng tư.", "Nothing found there: the link may be removed or private.");
+        case "private": return I18n.tr("Danh sách phát này đang ở chế độ riêng tư.", "This playlist is private.");
+        case "empty": return I18n.tr("Danh sách phát này không có bài nào đọc được.", "This playlist has no songs that can be read.");
+        case "network": return I18n.tr("Không kết nối được, hãy kiểm tra mạng rồi thử lại.", "Could not connect. Check your network and try again.");
+        case "busy": return I18n.tr("Một lượt chuyển giao khác đang chạy.", "Another transfer is already running.");
+        case "nothing_found": return I18n.tr("Không tìm được bài nào trên YouTube Music.", "None of the songs were found on YouTube Music.");
+        case "interrupted": return I18n.tr("Lượt chuyển giao bị gián đoạn, hãy thử lại.", "The transfer was interrupted. Please try again.");
+        default: return I18n.tr("Không thể đọc đường dẫn này.", "Could not read this link.");
+        }
+    }
+
+    function hubWarningText(list) {
+        if (!list || !list.length) return "";
+        if (list.indexOf("partial") !== -1) return I18n.tr("Apple Music chỉ cho đọc một phần danh sách này.", "Apple Music only shared part of this list.");
+        if (list.indexOf("some_unavailable") !== -1) return I18n.tr("Một vài bài đã bị gỡ hoặc bị chặn, sẽ được bỏ qua.", "A few songs were removed or blocked and will be left out.");
+        if (list.indexOf("truncated") !== -1) return I18n.tr("Danh sách quá dài, chỉ lấy 5.000 bài đầu.", "The list is very long: only the first 5,000 songs are taken.");
+        return "";
+    }
+
+    function previewDetailText(p) {
+        if (!p) return "";
+        var line = p.trackCount + " " + I18n.tr("bài hát", "tracks");
+        if (p.source === "soundcloud" && p.matchCount > 0) {
+            line += " · " + I18n.tr("%1 bài nghe thử, lấy từ YouTube Music", "%1 previews, taken from YouTube Music").arg(p.matchCount);
+        } else if (p.source === "apple") {
+            line += " · " + I18n.tr("phát qua YouTube Music", "played through YouTube Music");
+        }
+        return line;
+    }
+
     signal closeRequested()
     signal playlistImported(string playlistId)
     signal openSettingsRequested()
@@ -185,8 +245,10 @@ Rectangle {
         if (linkInput) {
             linkInput.text = "";
         }
+        root.importUnmatched = 0;
+        root.importUnmatchedTitles = [];
         checkClipboardLink();
-        checkImportStatus();
+        reattachImport();
     }
 
     function closeModal() {
@@ -199,7 +261,7 @@ Rectangle {
         if (typeof __NutstyBridge !== "undefined" && __NutstyBridge && __NutstyBridge.getClipboardText) {
             try {
                 var bridgeText = (__NutstyBridge.getClipboardText() || "").trim();
-                if (bridgeText && (bridgeText.includes("spotify.com/playlist") || bridgeText.includes("spotify:playlist"))) {
+                if (bridgeText && (bridgeText.includes("spotify.com/playlist") || bridgeText.includes("spotify:playlist") || root.detectSource(bridgeText) === "soundcloud" || root.detectSource(bridgeText) === "apple")) {
                     if (linkInput && !linkInput.text) {
                         linkInput.text = bridgeText;
                         root.resolveUrl(bridgeText);
@@ -215,7 +277,7 @@ Rectangle {
                 try {
                     var res = JSON.parse(xhr.responseText);
                     var text = (res.text || "").trim();
-                    if (text && (text.includes("spotify.com/playlist") || text.includes("spotify:playlist"))) {
+                    if (text && (text.includes("spotify.com/playlist") || text.includes("spotify:playlist") || root.detectSource(text) === "soundcloud" || root.detectSource(text) === "apple")) {
                         if (linkInput && !linkInput.text) {
                             linkInput.text = text;
                             root.resolveUrl(text);
@@ -230,6 +292,12 @@ Rectangle {
     function resolveUrl(urlStr) {
         var clean = (urlStr || "").trim();
         if (!clean) return;
+        var src = root.detectSource(clean);
+        if (src === "soundcloud" || src === "apple") {
+            root.resolveHubUrl(clean);
+            return;
+        }
+        root.linkSource = "spotify";
         root.isResolvingLink = true;
         root.errorMessage = "";
         root.resolvedPlaylist = null;
@@ -260,6 +328,36 @@ Rectangle {
         xhr.send(JSON.stringify({ "url": clean, "spdc": effectiveSpdc }));
     }
 
+    function resolveHubUrl(clean) {
+        root.isResolvingLink = true;
+        root.errorMessage = "";
+        root.resolvedPlaylist = null;
+        root.linkSource = root.detectSource(clean);
+        var xhr = new XMLHttpRequest();
+        xhr.open("POST", root.hubUrl + "resolve", true);
+        xhr.setRequestHeader("Content-Type", "application/json");
+        xhr.onreadystatechange = function() {
+            if (xhr.readyState !== XMLHttpRequest.DONE) return;
+            if (linkInput && linkInput.text.trim() !== clean) return;   // the user typed another link meanwhile
+            root.isResolvingLink = false;
+            var res = null;
+            try { res = JSON.parse(xhr.responseText); } catch (e) {}
+            if (!res) {
+                root.errorMessage = I18n.tr("Dịch vụ nền chưa chạy.", "The background service is not running.");
+                return;
+            }
+            if (res.success) {
+                root.linkSource = res.source || root.linkSource;
+                root.resolvedPlaylist = res;
+            } else if (res.error === "spotify") {
+                root.linkSource = "spotify";   // a short link that turned out to be Spotify
+            } else {
+                root.errorMessage = root.hubErrorText(res.error);
+            }
+        };
+        xhr.send(JSON.stringify({ "url": clean }));
+    }
+
     function startImport(playlistId, playlistTitle, coverUrl) {
         if (!playlistId) return;
         root.triggerCenterSlide();
@@ -267,7 +365,10 @@ Rectangle {
         root.importCompleted = false;
         root.errorMessage = "";
         root.importPlaylistId = playlistId;
-        root.importPlaylistTitle = playlistTitle || "Spotify Playlist";
+        root.importPlaylistTitle = playlistTitle || root.sourceLabel(root.linkSource);
+        root.importUnmatched = 0;
+        root.importUnmatchedTitles = [];
+        root.importDirect = 0;
         root.importPlaylistCover = coverUrl || (root.resolvedPlaylist ? root.resolvedPlaylist.image : "");
         root.importCurrent = 0;
         root.importTotal = (root.resolvedPlaylist && root.resolvedPlaylist.trackCount) ? root.resolvedPlaylist.trackCount : 0;
@@ -291,6 +392,25 @@ Rectangle {
                 I18n.tr("Đang phân giải audio...", "Resolving audio..."),
                 I18n.tr("Sắp hoàn tất kết nối...", "Almost ready...")
             ];
+        }
+
+        if (root.linkSource === "soundcloud" || root.linkSource === "apple") {
+            var hx = new XMLHttpRequest();
+            hx.open("POST", root.hubUrl + "start", true);
+            hx.setRequestHeader("Content-Type", "application/json");
+            hx.onreadystatechange = function() {
+                if (hx.readyState !== XMLHttpRequest.DONE) return;
+                var hr = null;
+                try { hr = JSON.parse(hx.responseText); } catch (e) {}
+                if (hr && hr.success) {
+                    statusPollTimer.restart();
+                } else {
+                    root.isImporting = false;
+                    root.errorMessage = hr ? root.hubErrorText(hr.error) : I18n.tr("Lỗi máy chủ.", "Server error.");
+                }
+            };
+            hx.send(JSON.stringify({ "url": playlistId, "profile": root.profileName }));
+            return;
         }
 
         var xhr = new XMLHttpRequest();
@@ -322,19 +442,45 @@ Rectangle {
 
     function cancelImport() {
         var xhr = new XMLHttpRequest();
-        xhr.open("POST", "http://127.0.0.1:17890/api/spotify/cancel_import", true);
+        var hub = root.linkSource === "soundcloud" || root.linkSource === "apple";
+        xhr.open("POST", hub ? (root.hubUrl + "cancel") : "http://127.0.0.1:17890/api/spotify/cancel_import", true);
         xhr.send();
         root.isImporting = false;
         statusPollTimer.stop();
     }
 
+    // reopened while a transfer runs: pick it up from whichever backend holds it
+    function reattachImport() {
+        var xhr = new XMLHttpRequest();
+        xhr.open("GET", root.hubUrl + "status", true);
+        xhr.onreadystatechange = function() {
+            if (xhr.readyState !== XMLHttpRequest.DONE) return;
+            var st = null;
+            try { st = JSON.parse(xhr.responseText); } catch (e) {}
+            if (st && st.active && st.source) {
+                root.linkSource = st.source;
+            } else if (root.linkSource !== "soundcloud" && root.linkSource !== "apple") {
+                root.linkSource = "spotify";
+            }
+            root.checkImportStatus();
+        };
+        xhr.send();
+    }
+
     function checkImportStatus() {
         var xhr = new XMLHttpRequest();
-        xhr.open("GET", "http://127.0.0.1:17890/api/spotify/import_status", true);
+        var hub = root.linkSource === "soundcloud" || root.linkSource === "apple";
+        xhr.open("GET", hub ? (root.hubUrl + "status") : "http://127.0.0.1:17890/api/spotify/import_status", true);
         xhr.onreadystatechange = function() {
             if (xhr.readyState === XMLHttpRequest.DONE && xhr.status === 200) {
                 try {
                     var st = JSON.parse(xhr.responseText);
+                    if (hub) {
+                        root.importDirect = st.direct || 0;
+                        var um = st.unmatched || [];
+                        root.importUnmatched = um.length;
+                        root.importUnmatchedTitles = um.slice(0, 3).map(function(u) { return u.title || ""; });
+                    }
                     if (st.active) {
                         root.isImporting = true;
                         root.importPlaylistId = st.playlistId || "";
@@ -362,6 +508,7 @@ Rectangle {
                         root.importCompleted = true;
                         root.importPercent = 100;
                         root.importedPlaylistId = st.importedPlaylistId || "";
+                        if (hub && st.imported) root.importCurrent = st.imported;
                         if (st.image) {
                             root.importPlaylistCover = st.image;
                         }
@@ -369,7 +516,7 @@ Rectangle {
                         root.playlistImported(root.importedPlaylistId);
                     } else if (st.error && root.isImporting) {
                         root.isImporting = false;
-                        root.errorMessage = st.error;
+                        root.errorMessage = hub ? root.hubErrorText(st.error) : st.error;
                         statusPollTimer.stop();
                     }
                 } catch(e) {}
@@ -400,7 +547,7 @@ Rectangle {
     LiquidGlass {
         id: dialogCard
         width: root.importCompleted ? 380 : 440
-        height: root.importCompleted ? 240 : (root.isImporting ? 420 : (root.resolvedPlaylist ? 360 : 230))
+        height: root.importCompleted ? (root.importUnmatched > 0 ? 256 : 240) : (root.isImporting ? 420 : (root.resolvedPlaylist ? 360 : 230))
         anchors.centerIn: parent
         radius: 20
         displacement: 22.0
@@ -469,7 +616,7 @@ Rectangle {
                     Layout.fillWidth: true
 
                     Text {
-                        text: I18n.tr("Chuyển giao danh sách phát Spotify", "Transfer Spotify Playlists")
+                        text: I18n.tr("Chuyển giao danh sách phát", "Transfer Playlists")
                         color: "#ffffff"
                         font.family: Theme.fontFamily
                         font.pixelSize: 15
@@ -478,7 +625,7 @@ Rectangle {
                     }
 
                     Text {
-                        text: I18n.tr("Lưu danh sách phát về Nutsty để nghe vĩnh viễn", "Save playlists to Nutsty for playback")
+                        text: I18n.tr("Từ Spotify, Apple Music hoặc SoundCloud về Nutsty", "From Spotify, Apple Music or SoundCloud into Nutsty")
                         color: Theme.textSecondary
                         font.family: Theme.fontFamily
                         font.pixelSize: 11
@@ -558,7 +705,7 @@ Rectangle {
 
                     Text {
                         Layout.fillWidth: true
-                        text: root.importPlaylistTitle || I18n.tr("Danh sách phát Spotify", "Spotify Playlist")
+                        text: root.importPlaylistTitle || (root.linkSource === "spotify" ? I18n.tr("Danh sách phát Spotify", "Spotify Playlist") : root.sourceLabel(root.linkSource))
                         color: "#ffffff"
                         font.family: Theme.fontFamily
                         font.pixelSize: 15
@@ -1069,7 +1216,7 @@ Rectangle {
 
                             Text {
                                 Layout.fillWidth: true
-                                text: root.resolvedPlaylist ? (root.resolvedPlaylist.title || root.resolvedPlaylist.name || I18n.tr("Danh sách phát của bạn", "Your Playlist")) : I18n.tr("Danh sách phát Spotify", "Spotify Playlist")
+                                text: root.resolvedPlaylist ? (root.resolvedPlaylist.title || root.resolvedPlaylist.name || I18n.tr("Danh sách phát của bạn", "Your Playlist")) : (root.linkSource === "spotify" ? I18n.tr("Danh sách phát Spotify", "Spotify Playlist") : root.sourceLabel(root.linkSource))
                                 color: "#ffffff"
                                 font.family: Theme.fontFamily
                                 font.pixelSize: 12
@@ -1079,10 +1226,21 @@ Rectangle {
 
                             Text {
                                 Layout.fillWidth: true
-                                text: I18n.tr("Đã nạp thành công %1 bài hát", "Successfully imported %1 tracks").arg(root.importTotal > 0 ? root.importTotal : root.importCurrent)
+                                text: I18n.tr("Đã nạp thành công %1 bài hát", "Successfully imported %1 tracks").arg(root.linkSource === "spotify" ? (root.importTotal > 0 ? root.importTotal : root.importCurrent) : root.importCurrent)
                                 color: root.accentColor
                                 font.family: Theme.fontFamily
                                 font.pixelSize: 11
+                                elide: Text.ElideRight
+                            }
+
+                            // songs the matcher would not guess at: a wrong song is worse than a missing one
+                            Text {
+                                Layout.fillWidth: true
+                                visible: root.importUnmatched > 0
+                                text: I18n.tr("%1 bài không tìm thấy: ", "%1 not found: ").arg(root.importUnmatched) + root.importUnmatchedTitles.join(", ")
+                                color: Theme.textSecondary
+                                font.family: Theme.fontFamily
+                                font.pixelSize: 10
                                 elide: Text.ElideRight
                             }
                         }
@@ -1126,7 +1284,9 @@ Rectangle {
                 visible: !root.isImporting && !root.importCompleted
 
                 Text {
-                    text: I18n.tr("Dán đường dẫn danh sách phát Spotify (công khai hoặc chia sẻ):", "Paste a Spotify playlist link (public or shared):")
+                    Layout.fillWidth: true
+                    wrapMode: Text.WordWrap
+                    text: I18n.tr("Dán link danh sách phát, album hoặc bài hát từ Spotify, Apple Music, SoundCloud:", "Paste a playlist, album or song link from Spotify, Apple Music or SoundCloud:")
                     color: Theme.textSecondary
                     font.family: Theme.fontFamily
                     font.pixelSize: 12
@@ -1161,7 +1321,7 @@ Rectangle {
                             Text {
                                 anchors.fill: parent
                                 verticalAlignment: Text.AlignVCenter
-                                text: I18n.tr("Ví dụ: https://open.spotify.com/playlist/...", "E.g. https://open.spotify.com/playlist/...")
+                                text: I18n.tr("Ví dụ: https://soundcloud.com/.../sets/...", "E.g. https://music.apple.com/.../playlist/...")
                                 color: Qt.rgba(255, 255, 255, 0.35)
                                 font.family: Theme.fontFamily
                                 font.pixelSize: 13
@@ -1256,10 +1416,23 @@ Rectangle {
                                 }
 
                                 Text {
-                                    text: root.resolvedPlaylist ? (root.resolvedPlaylist.trackCount + " " + I18n.tr("bài hát", "tracks")) : ""
+                                    text: root.resolvedPlaylist ? (root.linkSource === "spotify" ? (root.resolvedPlaylist.trackCount + " " + I18n.tr("bài hát", "tracks")) : root.previewDetailText(root.resolvedPlaylist)) : ""
+                                    Layout.fillWidth: true
+                                    elide: Text.ElideRight
                                     color: Theme.textSecondary
                                     font.family: Theme.fontFamily
                                     font.pixelSize: 12
+                                }
+
+                                Text {
+                                    readonly property string warn: (root.resolvedPlaylist && root.linkSource !== "spotify") ? root.hubWarningText(root.resolvedPlaylist.warnings) : ""
+                                    visible: warn !== ""
+                                    text: warn
+                                    Layout.fillWidth: true
+                                    elide: Text.ElideRight
+                                    color: Theme.textMuted
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: 10
                                 }
                             }
                         }

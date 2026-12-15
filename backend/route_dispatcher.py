@@ -146,6 +146,12 @@ def dispatch_request(method, path, query_dict, body_str):
             music_routes.handle_get_spotify_playlists(handler, query_dict)
         elif clean_path == "/api/spotify/import_status":
             music_routes.handle_get_spotify_import_status(handler)
+        elif clean_path == "/api/import/status":
+            try:
+                from . import import_hub
+            except (ImportError, ValueError):
+                import import_hub
+            import_hub.handle_http(handler, "GET", clean_path)
         elif clean_path == "/api/check_update":
             force = query_dict.get("force", ["0"])[0] in ("1", "true", "True")
             mock = query_dict.get("mock", ["0"])[0] in ("1", "true", "True")
@@ -243,6 +249,13 @@ def dispatch_request(method, path, query_dict, body_str):
             music_routes.handle_post_spotify_import(handler)
         elif clean_path == "/api/spotify/cancel_import":
             music_routes.handle_post_spotify_cancel_import(handler)
+        elif clean_path.startswith("/api/import/"):
+            try:
+                from . import import_hub
+            except (ImportError, ValueError):
+                import import_hub
+            if not import_hub.handle_http(handler, "POST", clean_path, req_json):
+                handler._send_json({"error": f"Not found: {clean_path}"}, 404)
         elif clean_path == "/api/listening/play":
             listening_routes.handle_post_play_record(handler, req_json)
         elif clean_path == "/api/users/update_profile":
@@ -320,10 +333,10 @@ MAX_REQUESTS = 500
 
 
 def _background_busy():
-    """True while an update download, Spotify import, Spotify sync or a Mixtape clip load in this
-    worker is running."""
+    """True while an update download, Spotify or link import, Spotify sync or a Mixtape clip load in
+    this worker is running."""
     for mod_name, attr in (("updater", "direct_updater"), ("spotify_importer", "importer"),
-                           ("mixtape_store", "tape_loader")):
+                           ("mixtape_store", "tape_loader"), ("import_hub", "job")):
         mod = sys.modules.get(mod_name) or sys.modules.get(f"backend.{mod_name}")
         job = getattr(mod, attr, None) if mod else None
         if job is not None and getattr(job, "active", False):
