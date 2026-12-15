@@ -9,6 +9,16 @@ Số phiên bản có dạng `A.B.C`, ví dụ `1.2.0`:
 
 ## [Unreleased]
 
+### Added
+- **Chuyển danh sách phát từ nhiều nơi về Nutsty**. Ngoài Spotify, giờ bạn dán được link danh sách phát, album hoặc bài hát từ Apple Music, SoundCloud, YouTube, YouTube Music, Deezer và TIDAL. Bài từ YouTube và bài SoundCloud nghe được đầy đủ sẽ phát thẳng từ nơi đó. Các bài còn lại được tìm trên YouTube Music, ưu tiên đúng bản gốc thay vì bản remix hay bản live.
+- **Nhập từ file CSV**. Bấm “Chọn file CSV” để nhập danh sách đã xuất từ Exportify, TuneMyMusic hoặc app Nhạc của Apple. File chữ mỗi dòng ghi “Ca sĩ - Tên bài” cũng dùng được.
+- **Link TIDAL dùng tài khoản trong Cài đặt**. Nếu bạn chưa đăng nhập TIDAL, Nutsty sẽ nhắc bạn đăng nhập trước.
+- **Bé Nutsty bê thùng chào khi chuyển xong**. Bé ló lên ở mép hộp thoại khi danh sách đã về tới Thư viện. Bấm vào bé để bé lắc lư.
+
+### Changed
+- **Màn hình chuyển giao mới**. Bạn thấy ảnh bìa và tên danh sách đang chuyển, cùng một dãy bài cuộn dần để biết bài nào xong, bài nào đang tìm. Khi xong, Nutsty cho biết bao nhiêu bài đã về, bài nào không tìm được, và có nút mở ngay danh sách vừa nhập.
+- **Nghe Cùng phát đúng bài SoundCloud**. Khi chủ phòng phát một bài SoundCloud, người nghe cùng nghe đúng bài đó.
+
 ## [3.5.1] - 2026-12-14
 
 ### Fixed
