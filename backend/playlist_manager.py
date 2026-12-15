@@ -139,7 +139,7 @@ def _with_lock(fn):
     return wrapper
 
 
-def load_playlists():
+def load_playlists(strict=False):
     p = _playlists_file()
     if not os.path.exists(p) and not _ACTIVE_SUFFIX.get():
         p = os.path.join(CONFIG_DIR, "custom_playlists.json")
@@ -149,6 +149,8 @@ def load_playlists():
         with open(p, "r", encoding="utf-8") as f:
             data = json.load(f)
             if not isinstance(data, list):
+                if strict:
+                    raise OSError("playlists file is not a list")
                 return []
             needs_save = False
             for item in data:
@@ -178,7 +180,9 @@ def load_playlists():
                 with locked():
                     save_playlists(data)
             return data
-    except Exception:
+    except Exception as e:
+        if strict:
+            raise OSError(f"unreadable playlists file: {p}") from e
         return []
 
 def save_playlists(playlists):

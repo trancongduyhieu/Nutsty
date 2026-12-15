@@ -266,13 +266,13 @@ class AuthWebhookHandler(BaseHTTPRequestHandler):
         elif path == "/api/spotify/playlists":
             music_routes.handle_get_spotify_playlists(self, query)
         elif path == "/api/spotify/import_status":
-            music_routes.handle_get_spotify_import_status(self)
+            music_routes.handle_get_spotify_import_status(self, profile=query.get("profile", [""])[0])
         elif path == "/api/import/status":
             try:
                 from . import import_hub
             except (ImportError, ValueError):
                 import import_hub
-            import_hub.handle_http(self, "GET", path)
+            import_hub.handle_http(self, "GET", path, profile=query.get("profile", [""])[0])
         elif path == "/api/check_update":
             force = query.get("force", ["0"])[0] in ("1", "true", "True")
             mock = query.get("mock", ["0"])[0] in ("1", "true", "True")

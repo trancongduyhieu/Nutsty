@@ -426,16 +426,17 @@ def handle_post_spotify_import(handler):
     playlist_title = body.get("playlist_title") or body.get("title") or ""
     cover_url = body.get("image") or body.get("cover_url") or body.get("coverImage") or ""
     spdc = body.get("spdc", "")
-    res = spotify_importer.importer.start_import(playlist_id, playlist_title, spdc, cover_url=cover_url)
+    res = spotify_importer.importer.start_import(playlist_id, playlist_title, spdc, cover_url=cover_url,
+                                                 profile=str(body.get("profile") or ""))
     handler._send_json(res, 200 if res.get("success") else 400)
 
 
-def handle_get_spotify_import_status(handler):
+def handle_get_spotify_import_status(handler, profile=""):
     try:
         from . import spotify_importer
     except (ImportError, ValueError):
         import spotify_importer
-    st = spotify_importer.importer.get_status()
+    st = spotify_importer.importer.get_status(profile)
     handler._send_json(st, 200)
 
 
@@ -444,8 +445,9 @@ def handle_post_spotify_cancel_import(handler):
         from . import spotify_importer
     except (ImportError, ValueError):
         import spotify_importer
-    spotify_importer.importer.cancel()
-    handler._send_json({"success": True, "message": "Đã yêu cầu hủy."}, 200)
+    body = handler._read_post_json()
+    ok = isinstance(body, dict) and spotify_importer.importer.cancel(body.get("jobId", ""), body.get("profile", ""))
+    handler._send_json({"success": ok}, 200)
 
 
 

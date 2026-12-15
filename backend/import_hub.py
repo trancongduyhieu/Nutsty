@@ -14,9 +14,10 @@ Spotify links keep their own flow (spotify_importer.py, /api/spotify/*): detect(
 
 HTTP (route_dispatcher.py and auth_server.py):
   POST /api/import/resolve {url, profile}          -> preview {success, source, kind, title, owner, image, trackCount, tracks[:50], warnings}
-  POST /api/import/start   {url, profile}   -> {success} | {success: false, error: <code>}
-  GET  /api/import/status                   -> the job (below)
-  POST /api/import/cancel                   -> {success}
+  POST /api/import/start   {url, profile}   -> {success, jobId, total} | {success: false, error: <code>}
+                                               codes: busy, save_failed (status file not writable), failed, read_link codes
+  GET  /api/import/status                   -> the job (below); heartbeat refreshed even while one match is slow
+  POST /api/import/cancel  {jobId, profile} -> {success} (false once saving, or for another job/profile)
 
 Every answer carries codes, never sentences: the UI words them through I18n.tr in both languages.
 
@@ -34,12 +35,15 @@ import tempfile
 import threading
 import time
 import urllib.request
+import uuid
+import contextlib
 from concurrent.futures import ThreadPoolExecutor
 
 try:
-    from . import platform_compat as pc
+    from . import platform_compat as pc, playlist_manager as pm
 except (ImportError, ValueError):
     import platform_compat as pc
+    import playlist_manager as pm
 
 TMP = tempfile.gettempdir()
 STATUS_FILE = os.path.join(TMP, "nutsty_import_status.json")
@@ -189,7 +193,9 @@ def read_link(text, use_cache=True, now=None, profile=""):
     fetch, err_cls = _reader(source)
     if not fetch:
         return None, "unsupported"
-    if use_cache:
+    # A TIDAL session can change even within one profile. Local files can change on disk.
+    cacheable = source not in ("tidal", "csv")
+    if use_cache and cacheable:
         hit = _cache_get(url, now)
         if hit:
             return hit, None
@@ -203,7 +209,8 @@ def read_link(text, use_cache=True, now=None, profile=""):
         return None, code
     parsed["source"] = source
     parsed["link"] = url
-    _cache_put(url, parsed, now)
+    if cacheable:
+        _cache_put(url, parsed, now)
     return parsed, None
 
 
@@ -261,13 +268,24 @@ def _label(t):
     return f"{t.get('title', '')} - {t.get('artist', '')}".strip(" -")
 
 
+@contextlib.contextmanager
+def _job_lock():
+    # The daemon can dispatch successive requests to different Python processes.
+    with pm.profile_scope(""), pm.locked():
+        yield
+
+
+class SaveError(Exception):
+    pass
+
+
 class ImportJob:
     """One import at a time per machine (the status file is shared by every worker)."""
 
     def __init__(self, parsed, profile="", matcher=None, save=None, workers=MATCH_WORKERS):
         self.parsed = parsed
         self.profile = profile or ""
-        self.id = hashlib.sha1(f"{parsed.get('link')}|{time.time()}".encode()).hexdigest()[:12]
+        self.id = uuid.uuid4().hex
         self.active = False
         self._matcher = matcher
         self._save = save or save_playlist
@@ -276,7 +294,7 @@ class ImportJob:
         self._last_write = 0.0
         tracks = parsed.get("tracks") or []
         self.st = {
-            "active": True, "jobId": self.id, "source": parsed.get("source"), "stage": "matching",
+            "active": True, "jobId": self.id, "profile": self.profile, "source": parsed.get("source"), "stage": "matching",
             "playlistId": parsed.get("link"), "playlistTitle": parsed.get("title") or "",
             "image": parsed.get("image") or "", "current": 0, "total": len(tracks), "percent": 0,
             "currentTrack": "", "upcomingTracks": [_label(t) for t in tracks[:6]],
@@ -284,32 +302,48 @@ class ImportJob:
             "direct": 0, "matched": 0, "unmatched": [], "heartbeat": time.time(),
         }
 
-    def _flush(self, force=False):
+    def _flush(self, force=False, initial=False):
         now = time.time()
         if not force and now - self._last_write < 0.25:
             return
         self._last_write = now
         self.st["heartbeat"] = now
         try:
-            _write_json(STATUS_FILE, self.st)
+            with _job_lock():
+                if not initial and read_status().get("jobId") != self.id:
+                    return
+                _write_json(STATUS_FILE, self.st)
         except Exception as e:
+            if initial:
+                raise
             _log(f"status write: {type(e).__name__}")
 
     def start(self, background=True):
-        self.active = True
         try:
             os.remove(CANCEL_FILE)
         except OSError:
             pass
-        self._flush(force=True)
+        try:
+            self._flush(force=True, initial=True)
+        except Exception as e:
+            raise SaveError() from e  # nothing started: active stays False
+        self.active = True
         if background:
-            threading.Thread(target=self.run, daemon=True).start()
+            try:
+                threading.Thread(target=self.run, daemon=True).start()
+            except Exception:
+                self.active = False
+                self.st.update(active=False, stage="error", error="failed")
+                self._flush(force=True)
+                raise
         else:
             self.run()
 
     def run(self):
         try:
             self._run()
+        except SaveError:
+            self.st.update(active=False, stage="error", error="save_failed")
         except Exception as e:
             _log(f"job: {type(e).__name__}: {e}")
             self.st.update(active=False, stage="error", error="failed")
@@ -367,12 +401,21 @@ class ImportJob:
             self._flush()
 
     def _run(self):
+        from concurrent.futures import wait
+        beat = max(1.0, float(STALE_SEC) / 3)
         tracks = self.parsed.get("tracks") or []
         results = [None] * len(tracks)
         reasons = [""] * len(tracks)
         with ThreadPoolExecutor(max_workers=max(1, self._workers)) as pool:
             futures = [pool.submit(self._resolve_one, i, t, tracks) for i, t in enumerate(tracks)]
             for fut in futures:
+                while True:
+                    done, _ = wait([fut], timeout=beat)
+                    if done:
+                        break
+                    # a slow match must not make the job look stale to other workers
+                    with self._lock:
+                        self._flush(force=True)
                 idx, res, reason = fut.result()
                 results[idx], reasons[idx] = res, reason
                 self._progress(idx, tracks[idx], tracks, res, reason)
@@ -386,26 +429,29 @@ class ImportJob:
             offline = needs and all(r == "network" for r, t in zip(reasons, tracks) if t.get("needsMatch"))
             self.st.update(active=False, stage="error", error="network" if offline else "nothing_found")
             return
-        self.st["stage"] = "saving"
-        self._flush(force=True)
+        with _job_lock():
+            if read_status().get("jobId") != self.id or _cancel_requested(self.id):
+                self.st.update(active=False, stage="cancelled", error="cancelled")
+                return
+            self.st["stage"] = "saving"
+            _write_json(STATUS_FILE, self.st)
         pid = self._save(self.parsed, found, self.profile)
         self.st.update(active=False, stage="done", completed=True, percent=100,
                        importedPlaylistId=pid, imported=len(found), currentTrack="")
 
 
 def save_playlist(parsed, tracks, profile=""):
-    try:
-        from . import playlist_manager as pm
-    except (ImportError, ValueError):
-        import playlist_manager as pm
     source = parsed.get("source") or "link"
     key = hashlib.sha1(str(parsed.get("link")).encode("utf-8")).hexdigest()[:10]
-    new_id = f"custom_pl_{source}_{key}_{int(time.time())}"
+    new_id = f"custom_pl_{source}_{key}_{uuid.uuid4().hex}"
     cover = parsed.get("image") or next((t.get("image") for t in tracks if t.get("image")), "")
     title = parsed.get("title") or SOURCE_NAMES.get(source, "Playlist")
     with pm.profile_scope(profile):
         with pm.locked():
-            playlists = pm.load_playlists()
+            try:
+                playlists = pm.load_playlists(strict=True)
+            except OSError as e:
+                raise SaveError() from e
             playlists.insert(0, {
                 "id": new_id, "playlistId": new_id, "title": title, "name": title,
                 "description": parsed.get("owner") or "", "image": cover, "customCover": cover,
@@ -413,7 +459,8 @@ def save_playlist(parsed, tracks, profile=""):
                 "sourceUrl": parsed.get("link") or "", "isCustom": True, "isLocal": True,
                 "type": "custom", "createdAt": int(time.time() * 1000),
             })
-            pm.save_playlists(playlists)
+            if not pm.save_playlists(playlists):
+                raise SaveError()
     return new_id
 
 
@@ -429,26 +476,44 @@ def start(text, profile=""):
     parsed, err = read_link(text, profile=profile)
     if err:
         return {"success": False, "error": err}
-    job = ImportJob(parsed, profile)
-    job.start()
-    return {"success": True, "jobId": job.id, "total": len(parsed.get("tracks") or [])}
+    with _job_lock():
+        if read_status().get("active"):
+            return {"success": False, "error": "busy"}
+        job = ImportJob(parsed, profile)
+        try:
+            job.start()
+        except SaveError:
+            job = None
+            return {"success": False, "error": "save_failed"}
+        except Exception as e:
+            _log(f"start: {type(e).__name__}")
+            job = None
+            return {"success": False, "error": "failed"}
+        return {"success": True, "jobId": job.id, "total": len(parsed.get("tracks") or [])}
 
 
-def cancel():
-    st = read_status()
-    if st.get("jobId"):
+def cancel(job_id=None, profile=None):
+    with _job_lock():
+        st = read_status()
+        if (not st.get("active") or st.get("stage") == "saving"
+                or (job_id is not None and job_id != st.get("jobId"))
+                or (profile is not None and profile != st.get("profile", ""))):
+            return {"success": False}
         try:
             with open(CANCEL_FILE, "w", encoding="utf-8") as f:
                 f.write(st["jobId"])
         except OSError:
-            pass
+            return {"success": False}
     return {"success": True}
 
 
-def handle_http(handler, method, path, body=None):
+def handle_http(handler, method, path, body=None, profile=""):
     """True when the path was ours."""
     if method == "GET" and path == "/api/import/status":
-        handler._send_json(read_status(), 200)
+        st = read_status()
+        if st.get("profile", "") != profile:
+            st = {"active": False, "completed": False}
+        handler._send_json(st, 200)
         return True
     if method != "POST" or not path.startswith("/api/import/"):
         return False
@@ -462,7 +527,7 @@ def handle_http(handler, method, path, body=None):
     elif path == "/api/import/start":
         handler._send_json(start(body.get("url", ""), str(body.get("profile") or "")), 200)
     elif path == "/api/import/cancel":
-        handler._send_json(cancel(), 200)
+        handler._send_json(cancel(body.get("jobId", ""), body.get("profile", "")), 200)
     else:
         return False
     return True

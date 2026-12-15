@@ -11,6 +11,7 @@ import re
 import json
 import time
 import threading
+import uuid
 import urllib.request
 import urllib.error
 import urllib.parse
@@ -635,10 +636,20 @@ class SpotifyImportManager:
         self.error = None
         self.imported_playlist_id = None
         self._thread = None
+        self.profile = ""
+        self.job_id = ""
+        self.saving = False
+        self.unmatched = []
+        self.imported = 0
 
-    def get_status(self):
+    def get_status(self, profile=None):
         with self._lock:
+            if profile is not None and profile != self.profile:
+                return {"active": False, "completed": False}
             return {
+                "jobId": self.job_id,
+                "unmatched": list(self.unmatched),
+                "imported": self.imported,
                 "active": self.active,
                 "playlistId": self.playlist_id,
                 "playlistTitle": self.playlist_title,
@@ -653,24 +664,36 @@ class SpotifyImportManager:
                 "importedPlaylistId": self.imported_playlist_id
             }
 
-    def cancel(self):
+    def cancel(self, job_id=None, profile=None):
         with self._lock:
+            if (not self.active or self.saving or (job_id is not None and job_id != self.job_id)
+                    or (profile is not None and profile != self.profile)):
+                return False
             self.cancel_requested = True
-            self.active = False
-            self.completed = False
-            self.error = "Đã hủy bởi người dùng."
             return True
-        return False
 
-    def start_import(self, playlist_id, playlist_title=None, spdc=None, cover_url=None):
+    def _stop_if_cancelled(self):
+        with self._lock:
+            if not self.cancel_requested:
+                return False
+            self.active = False
+            self.error = "cancelled"
+            return True
+
+    def start_import(self, playlist_id, playlist_title=None, spdc=None, cover_url=None, profile=None):
         with self._lock:
             if self.active:
-                return {"success": False, "error": "Một tiến trình import khác đang chạy."}
+                return {"success": False, "error": "busy"}
 
             pid = extract_playlist_id(playlist_id)
             if not pid:
-                return {"success": False, "error": "ID hoặc đường dẫn Playlist không hợp lệ."}
+                return {"success": False, "error": "invalid_link"}
 
+            self.job_id = uuid.uuid4().hex
+            self.profile = playlist_manager.PROFILE_NAME if profile is None else profile
+            self.unmatched = []
+            self.imported = 0
+            self.saving = False
             self.active = True
             self.cancel_requested = False
             self.playlist_id = pid
@@ -691,7 +714,7 @@ class SpotifyImportManager:
                 daemon=True
             )
             self._thread.start()
-            return {"success": True, "message": "Đã bắt đầu chuyển giao playlist."}
+            return {"success": True, "jobId": self.job_id, "message": "Đã bắt đầu chuyển giao playlist."}
 
     def _run_import(self, pid, fallback_title, spdc, fallback_cover=None):
         try:
@@ -705,6 +728,8 @@ class SpotifyImportManager:
             cover_image = details.get("image") or fallback_cover or ""
             desc = details.get("description") or f"Chuyển giao từ Spotify ({time.strftime('%d/%m/%Y')})"
 
+            if self._stop_if_cancelled():
+                return
             with self._lock:
                 self.playlist_title = title
                 self.playlist_image = cover_image
@@ -713,10 +738,12 @@ class SpotifyImportManager:
             # Fetch tracks
             sp_tracks = details.get("tracks") or fetch_spotify_playlist_tracks(pid, token=token, spdc=spdc)
             total_tracks = len(sp_tracks)
+            if self._stop_if_cancelled():
+                return
             if total_tracks == 0:
                 with self._lock:
                     self.active = False
-                    self.error = "Không tìm thấy bài hát nào trong playlist này."
+                    self.error = "cancelled" if self.cancel_requested else "empty"
                 return
 
             with self._lock:
@@ -728,8 +755,8 @@ class SpotifyImportManager:
 
             resolved_tracks = []
             for idx, sp_t in enumerate(sp_tracks):
-                if self.cancel_requested:
-                    break
+                if self._stop_if_cancelled():
+                    return
 
                 track_label = f"{sp_t.get('name', '')} - {sp_t.get('artist', '')}".strip(" -")
                 upcoming = [
@@ -742,23 +769,34 @@ class SpotifyImportManager:
                     self.percent = int((self.current / total_tracks) * 100)
                     self.upcoming_tracks = upcoming
 
-                matched = match_spotify_track_to_ytmusic(sp_t)
+                try:
+                    matched = match_spotify_track_to_ytmusic(sp_t, strict=True)
+                    reason = "not_found"
+                except Exception:
+                    matched, reason = None, "network"
                 if matched:
                     resolved_tracks.append(matched)
+                else:
+                    with self._lock:
+                        self.unmatched.append({"title": sp_t.get("name", ""), "reason": reason})
 
                 # Gentle pacing to avoid YouTube Music rate limits
                 time.sleep(0.06)
 
-            if not resolved_tracks and not self.cancel_requested:
-                with self._lock:
+            with self._lock:
+                if self.cancel_requested:
                     self.active = False
-                    self.error = "Không thể tìm thấy nguồn âm thanh phù hợp cho các bài hát."
-                return
+                    self.error = "cancelled"
+                    return
+                if not resolved_tracks:
+                    self.active = False
+                    self.error = "network" if all(x["reason"] == "network" for x in self.unmatched) else "nothing_found"
+                    return
+                self.saving = True
 
-            # Save to custom_playlists.json via playlist_manager (SSOT), under its lock so a concurrent playlist write is not lost
-            with playlist_manager.locked():
-                existing_playlists = playlist_manager.load_playlists()
-                new_id = f"custom_pl_spotify_{pid}_{int(time.time())}"
+            with playlist_manager.profile_scope(self.profile), playlist_manager.locked():
+                existing_playlists = playlist_manager.load_playlists(strict=True)
+                new_id = f"custom_pl_spotify_{pid}_{uuid.uuid4().hex}"
                 final_cover = cover_image or (resolved_tracks[0].get("image") if resolved_tracks else "")
                 new_playlist = {
                     "id": new_id,
@@ -778,18 +816,22 @@ class SpotifyImportManager:
                     "createdAt": int(time.time() * 1000)
                 }
                 existing_playlists.insert(0, new_playlist)
-                playlist_manager.save_playlists(existing_playlists)
+                if not playlist_manager.save_playlists(existing_playlists):
+                    raise OSError("save_failed")
 
             with self._lock:
                 self.active = False
+                self.saving = False
+                self.imported = len(resolved_tracks)
                 self.completed = True
                 self.percent = 100
                 self.imported_playlist_id = new_id
                 self.current_track = f"Đã chuyển thành công {len(resolved_tracks)}/{total_tracks} bài hát!"
-        except Exception as e:
+        except Exception:
             with self._lock:
                 self.active = False
-                self.error = f"Lỗi trong quá trình chuyển giao: {str(e)}"
+                self.error = "save_failed" if self.saving else ("cancelled" if self.cancel_requested else "failed")
+                self.saving = False
 
 
 # Singleton instance
