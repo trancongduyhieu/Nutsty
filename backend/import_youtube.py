@@ -13,6 +13,7 @@ Links:
 Radio / mix lists (RD.., except RDCLAK.. curated playlists) change on every visit and never end:
 refused as "unsupported". So are Liked (LL) and Watch later (WL), which only their owner can read.
 """
+import os
 import re
 import sys
 import urllib.parse
@@ -32,8 +33,11 @@ def _log(msg):
 
 
 def is_youtube(url):
-    host = urllib.parse.urlsplit(str(url or "")).netloc.lower()
-    return host.endswith("youtube.com") or host == "youtu.be" or host.endswith(".youtu.be")
+    try:
+        host = (urllib.parse.urlsplit(str(url or "").strip()).hostname or "").lower().rstrip(".")
+    except ValueError:
+        return False
+    return bool(host) and any(host == d or host.endswith("." + d) for d in ("youtube.com", "youtu.be"))
 
 
 def parse_link(url):
@@ -66,12 +70,19 @@ def parse_link(url):
     return ("video", vid) if VIDEO_ID_RE.match(vid or "") else None
 
 
-def _client():
+def _client(profile=""):
     try:
         from . import ytmusic_auth
     except (ImportError, ValueError):
         import ytmusic_auth
-    return ytmusic_auth.get_ytmusic_client()
+    p = (profile or "").strip().lower()
+    if p == ytmusic_auth.PROFILE_NAME:
+        return ytmusic_auth.get_ytmusic_client()
+    if p in (".", "..") or any(s and s in p for s in ("/", "\\", os.sep, os.altsep)):
+        raise YouTubeError("invalid_profile")
+    suffix = f"_{p}" if p else ""
+    auth_file = os.path.join(os.path.dirname(ytmusic_auth.AUTH_FILE), f"ytmusic_auth{suffix}.json")
+    return ytmusic_auth._build_ytmusic_client(ytmusic_auth.create_resilient_session(), auth_file=auth_file)
 
 
 def _best_thumb(thumbs):
@@ -130,14 +141,14 @@ def _fail(e):
     return YouTubeError("not_found", str(e))
 
 
-def fetch(url, client=None):
+def fetch(url, client=None, profile=""):
     parsed = parse_link(url)
     if not parsed:
         raise YouTubeError("invalid_link")
     kind, rid = parsed
     if kind == "radio":
         raise YouTubeError("unsupported")
-    yt = client or _client()
+    yt = client or _client(profile)
     warnings = []
     try:
         if kind == "video":

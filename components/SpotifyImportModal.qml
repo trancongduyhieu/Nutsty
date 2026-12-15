@@ -132,6 +132,13 @@ Rectangle {
     property bool cancelInFlight: false
     property int statusFailures: 0
     property int networkMisses: 0
+    property bool modalOpen: false
+    property bool pendingResult: false
+    property int importSession: 0
+
+    function noteResult() {
+        if (!root.modalOpen) root.pendingResult = true;
+    }
 
     function invalidatePreview() {
         ++root.previewGeneration;
@@ -194,6 +201,8 @@ Rectangle {
         case "interrupted": return I18n.tr("Lượt chuyển giao bị gián đoạn, hãy thử lại.", "The transfer was interrupted. Please try again.");
         case "tidal_login": return I18n.tr("Cần đăng nhập TIDAL trong Cài đặt để đọc link TIDAL.", "Sign in to TIDAL in Settings to read TIDAL links.");
         case "unreadable": return I18n.tr("Không đọc được file này. Hãy chọn file CSV hoặc TXT dưới 20 MB.", "Could not read this file. Pick a CSV or TXT file under 20 MB.");
+        case "preview_changed": return I18n.tr("Nội dung đã thay đổi kể từ lúc xem trước. Hãy mở lại file rồi thử lại.", "The content changed since the preview. Open the file again and try again.");
+        case "incomplete": return I18n.tr("Spotify trả về ít bài hơn tổng số trong danh sách nên chưa lưu gì. Hãy thử lại.", "Spotify returned fewer songs than the playlist total, so nothing was saved. Please try again.");
         default: return I18n.tr("Không thể đọc đường dẫn này.", "Could not read this link.");
         }
     }
@@ -201,7 +210,7 @@ Rectangle {
     function hubWarningText(list) {
         if (!list || !list.length) return "";
         if (list.indexOf("malformed_rows") !== -1) return I18n.tr("Đã bỏ qua các dòng sai định dạng.", "Skipped malformed rows.");
-        if (list.indexOf("partial") !== -1) return I18n.tr("Apple Music chỉ cho đọc một phần danh sách này.", "Apple Music only shared part of this list.");
+        if (list.indexOf("partial") !== -1) return I18n.tr("Dịch vụ chỉ cho đọc một phần danh sách này.", "The service only shared part of this list.");
         if (list.indexOf("some_unavailable") !== -1) return I18n.tr("Một vài bài đã bị gỡ hoặc bị chặn, sẽ được bỏ qua.", "A few songs were removed or blocked and will be left out.");
         if (list.indexOf("truncated") !== -1) return I18n.tr("Danh sách quá dài, chỉ lấy 5.000 bài đầu.", "The list is very long: only the first 5,000 songs are taken.");
         return "";
@@ -230,6 +239,11 @@ Rectangle {
 
     function openModal() {
         root.opacity = 1.0;
+        root.modalOpen = true;
+        if (root.pendingResult) {
+            root.pendingResult = false;
+            return;
+        }
         if (root.isImporting) {
             if (root.jobId) root.checkImportStatus();
             return;
@@ -254,6 +268,7 @@ Rectangle {
 
     function closeModal() {
         root.invalidatePreview();
+        root.modalOpen = false;
         if (!root.isImporting) ++root.transferGeneration;
         root.opacity = 0.0;
         statusPollTimer.stop();
@@ -369,6 +384,8 @@ Rectangle {
     function startImport(playlistId, playlistTitle, coverUrl) {
         if (!playlistId || root.isImporting) return;
         var generation = ++root.transferGeneration;
+        ++root.importSession;
+        root.pendingResult = false;
         ++root.previewGeneration;
         root.isResolvingLink = false;
         root.jobId = "";
@@ -379,12 +396,12 @@ Rectangle {
         root.isImporting = true;
         root.importCompleted = false;
         root.errorMessage = "";
-        root.importPlaylistId = playlistId;
-        root.importPlaylistTitle = playlistTitle || root.sourceLabel(root.linkSource);
+        root.importPlaylistId = playlistId || "";
+        root.importPlaylistTitle = playlistTitle || root.sourceLabel(root.linkSource) || "";
         root.importUnmatched = 0;
         root.importUnmatchedTitles = [];
         root.importDirect = 0;
-        root.importPlaylistCover = coverUrl || (root.resolvedPlaylist ? root.resolvedPlaylist.image : "");
+        root.importPlaylistCover = coverUrl || (root.resolvedPlaylist && root.resolvedPlaylist.image) || "";
         root.importCurrent = 0;
         root.importTotal = (root.resolvedPlaylist && root.resolvedPlaylist.trackCount) ? root.resolvedPlaylist.trackCount : 0;
         root.importPercent = 0;
@@ -400,8 +417,11 @@ Rectangle {
             var res = null;
             try { res = JSON.parse(xhr.responseText); } catch (e) {}
             if (!res || !res.success || !res.jobId) {
+                var code = res && res.error ? res.error : "failed";
                 root.isImporting = false;
-                root.errorMessage = root.hubErrorText(res && res.error ? res.error : "failed");
+                if (code === "preview_changed") root.invalidatePreview();
+                root.errorMessage = root.hubErrorText(code);
+                root.noteResult();
                 return;
             }
             root.jobId = res.jobId;
@@ -412,7 +432,11 @@ Rectangle {
             root.checkImportStatus();
         };
         var body = {profile: root.profileName};
-        if (hub) body.url = playlistId;
+        if (hub) {
+            body.url = playlistId;
+            if (root.resolvedPlaylist && root.resolvedPlaylist.previewToken)
+                body.previewToken = root.resolvedPlaylist.previewToken;
+        }
         else {
             body.playlist_id = playlistId;
             body.playlist_title = playlistTitle;
@@ -428,14 +452,15 @@ Rectangle {
         if (!root.jobId) return;
         root.cancelInFlight = true;
         var job = root.jobId;
+        var session = root.importSession;
         var xhr = new XMLHttpRequest();
         var hub = root.isHubSource(root.linkSource);
         xhr.open("POST", hub ? root.hubUrl + "cancel" : "http://127.0.0.1:17890/api/spotify/cancel_import", true);
         xhr.setRequestHeader("Content-Type", "application/json");
         xhr.onreadystatechange = function() {
             if (xhr.readyState !== XMLHttpRequest.DONE) return;
+            if (session !== root.importSession || job !== root.jobId || !root.isImporting) return;
             root.cancelInFlight = false;
-            if (job !== root.jobId) return;
             var res = null;
             try { res = JSON.parse(xhr.responseText); } catch (e) {}
             if (res && res.success) return;
@@ -470,6 +495,7 @@ Rectangle {
                 if (linkInput) linkInput.text = "";
                 root.linkSource = hub ? st.source : "spotify";
                 root.jobId = st.jobId;
+                ++root.importSession;
                 root.cancelPending = false;
                 root.cancelInFlight = false;
                 root.statusFailures = 0;
@@ -481,6 +507,7 @@ Rectangle {
                     root.isImporting = false;
                     root.jobId = "";
                     root.errorMessage = root.hubErrorText("interrupted");
+                    root.noteResult();
                     return;
                 }
                 statusPollTimer.restart();
@@ -493,6 +520,7 @@ Rectangle {
                 root.jobId = "";
                 root.cancelPending = false;
                 root.errorMessage = root.hubErrorText("interrupted");
+                root.noteResult();
                 return;
             }
             root.importDirect = st.direct || 0;
@@ -522,8 +550,10 @@ Rectangle {
                 root.importedPlaylistId = st.importedPlaylistId;
                 root.importCompleted = true;
                 root.playlistImported(root.importedPlaylistId);
+                root.noteResult();
             } else if (st.error !== "cancelled") {
                 root.errorMessage = root.hubErrorText(st.error || "interrupted");
+                root.noteResult();
             }
         };
         xhr.send();

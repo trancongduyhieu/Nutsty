@@ -271,8 +271,33 @@ dt = dz.track_from_api({"id": 3, "title": "Hey Jude", "duration": 429, "isrc": "
                         "artist": {"name": "The Beatles"}, "album": {"title": "1", "cover_xl": "https://c/xl.jpg"}})
 assert dt["isrc"] == "GBUM71505902" and dt["durationMs"] == 429000 and dt["needsMatch"] and dt["image"] == "https://c/xl.jpg"
 
+_dz_row = {"id": 3, "title": "Hey Jude", "duration": 429, "isrc": "GBUM71505902",
+           "artist": {"name": "The Beatles"}, "album": {"title": "1", "cover_xl": "https://c/xl.jpg"}}
+
+
+def _fake_dz_get(url):
+    if url.endswith("/album/7"):
+        return {"title": "A", "artist": {"name": "X"}, "nb_tracks": 3, "tracks": {"data": [_dz_row]}}
+    if url.endswith("/album/8"):
+        return {"title": "A", "artist": {"name": "X"}, "nb_tracks": 5, "tracks": {"data": [_dz_row]}}
+    if "/album/8/" in url or url == "loop":
+        return {"data": [_dz_row], "next": "loop"}
+    return {"data": [], "next": None}
+
+
+_orig_dz_get = dz._get
+dz._get = _fake_dz_get
+try:
+    dz_empty = dz.fetch("https://www.deezer.com/album/7")
+    dz_loop = dz.fetch("https://www.deezer.com/album/8")
+finally:
+    dz._get = _orig_dz_get
+assert dz_empty["warnings"] == ["partial"], dz_empty["warnings"]
+assert dz_loop["warnings"] == ["partial"] and len(dz_loop["tracks"]) == 3, dz_loop["warnings"]
+
 assert td.parse_link("https://tidal.com/browse/playlist/36ea71a8-445e-41a4-82ab-6628c581535d") == ("playlist", "36ea71a8-445e-41a4-82ab-6628c581535d")
-assert td.parse_link("https://listen.tidal.com/album/123/track/456")[0] == "album"
+assert td.parse_link("https://listen.tidal.com/album/123/track/456") == ("track", "456")
+assert td.parse_link("https://tidal.com/browse/album/123") == ("album", "123")
 try:
     td.fetch("https://tidal.com/browse/album/1", session=None, profile="nobody_test_profile")
 except td.TidalError as e:
@@ -296,6 +321,18 @@ class FakeTidal:
 
 tdp = td.fetch("https://tidal.com/browse/album/5", session=FakeTidal())
 assert tdp["tracks"][0]["title"] == "Song (Live)" and tdp["tracks"][0]["isrc"] == "USX123456789" and tdp["image"] == "https://t/1280.jpg"
+assert tdp["warnings"] == [], tdp["warnings"]
+
+
+class FakeTidalTotal(FakeTidal):
+    def album(self, rid):
+        alb = FakeTidal.album(self, rid)
+        alb.num_tracks = rid
+        return alb
+
+
+assert td.fetch("https://tidal.com/browse/album/3", session=FakeTidalTotal())["warnings"] == ["partial"]
+assert td.fetch("https://tidal.com/browse/album/0", session=FakeTidalTotal())["warnings"] == []
 
 exportify = ("Track URI,Track Name,Album Name,Artist Name(s),Duration (ms),ISRC\n"
              "spotify:track:1,N\u01a1i N\u00e0y C\u00f3 Anh,Album,S\u01a1n T\u00f9ng M-TP;Snoop Dogg,260000,VNA061700001\n")

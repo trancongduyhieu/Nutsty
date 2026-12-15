@@ -5078,7 +5078,6 @@ Scope {
             backgroundSourceItem: masterBackdropStack
             accentColor: win.accentColor
             spotifySpdc: win.spotifySpdc
-            onCloseRequested: spotifyImportModal.closeModal()
             onPlaylistImported: playlistId => {
                 win.loadCustomPlaylists();
             }

@@ -78,11 +78,19 @@ def track_from_api(t, album_title="", album_image=""):
 
 def _all_rows(first_page, next_url):
     rows = list(first_page or [])
+    seen = set()
     while next_url and len(rows) < MAX_TRACKS:
-        data = _get(next_url)
-        rows.extend(data.get("data") or [])
+        if next_url in seen:
+            break
+        seen.add(next_url)
+        data = _get(next_url) or {}
+        page = data.get("data") or []
+        if not page:
+            break
+        rows.extend(page)
         next_url = data.get("next")
-    return rows[:MAX_TRACKS], bool(next_url)
+    truncated = len(rows) > MAX_TRACKS or (bool(next_url) and len(rows) >= MAX_TRACKS)
+    return rows[:MAX_TRACKS], truncated
 
 
 def fetch(url):
@@ -115,8 +123,10 @@ def fetch(url):
         nxt = f"{API}/album/{rid}/tracks?index={len(first)}&limit={PAGE}" if total > len(first) else None
         rows, truncated = _all_rows(first, nxt)
         tracks = [x for x in (track_from_api(r, album_title=title, album_image=image) for r in rows) if x]
-    if truncated:
+    if truncated or total > MAX_TRACKS:
         warnings.append("truncated")
+    if min(total, MAX_TRACKS) > len(rows) or len(tracks) < len(rows):
+        warnings.append("partial")
     if not tracks:
         raise DeezerError("empty")
     return {"kind": kind, "title": title, "owner": owner, "image": image or tracks[0]["image"],

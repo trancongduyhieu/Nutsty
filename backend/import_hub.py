@@ -35,6 +35,7 @@ import tempfile
 import threading
 import time
 import urllib.request
+import urllib.parse
 import uuid
 import contextlib
 from concurrent.futures import ThreadPoolExecutor
@@ -73,25 +74,40 @@ def extract_url(text):
     return m.group(1).rstrip(".,;)") if m else ""
 
 
+def _host(url):
+    try:
+        return (urllib.parse.urlsplit(str(url or "").strip()).hostname or "").lower().rstrip(".")
+    except ValueError:
+        return ""
+
+
+def _on(host, *domains):
+    return bool(host) and any(host == d or host.endswith("." + d) for d in domains)
+
+
 def detect(text):
-    t = str(text or "").lower()
-    if "soundcloud.com" in t:
-        return "soundcloud"
-    if "music.apple.com" in t or "itunes.apple.com" in t or "apple.co/" in t:
-        return "apple"
-    if "spotify.com" in t or t.startswith("spotify:") or "spoti.fi" in t:
+    raw = str(text or "").strip()
+    url = extract_url(raw) or raw
+    if url.lower().startswith("spotify:"):
         return "spotify"
-    if "youtube.com/" in t or "youtu.be/" in t:
+    host = _host(url if "://" in url else "https://" + url)
+    if _on(host, "soundcloud.com"):
+        return "soundcloud"
+    if _on(host, "music.apple.com", "itunes.apple.com") or host == "apple.co":
+        return "apple"
+    if _on(host, "spotify.com") or host == "spoti.fi":
+        return "spotify"
+    if _on(host, "youtube.com", "youtu.be"):
         return "youtube"
-    if "deezer.com/" in t or "deezer.page.link" in t or "dzr.page.link" in t:
+    if _on(host, "deezer.com") or host in ("deezer.page.link", "dzr.page.link"):
         return "deezer"
-    if "tidal.com/" in t or "tidal.link/" in t:
+    if _on(host, "tidal.com") or host == "tidal.link":
         return "tidal"
     return None
 
 
 def resolve_short_link(url):
-    if not any(h in url.lower() for h in SHORT_HOSTS):
+    if _host(url) not in SHORT_HOSTS:
         return url
     try:
         req = urllib.request.Request(url, headers={"User-Agent": UA})
@@ -150,14 +166,36 @@ def _is_file_ref(text):
     return mod.is_file_ref(text)
 
 
-def _cache_path(url):
-    return os.path.join(CACHE_DIR, hashlib.sha1(url.encode("utf-8")).hexdigest()[:20] + ".json")
+def _norm_profile(profile):
+    return str(profile or "").strip()
 
 
-def _cache_get(url, now):
+def _yt_auth_state(profile=""):
+    # snapshot of the profile's YouTube auth file; a login/logout changes the cache key
+    name = _norm_profile(profile).lower()
+    path = os.path.join(pc.get_config_dir(), "ytmusic_auth" + ("_" + name if name else "") + ".json")
     try:
-        with open(_cache_path(url), "r", encoding="utf-8") as f:
+        st = os.stat(path)
+        return ["yt", st.st_mtime_ns, st.st_size]
+    except OSError:
+        return ["yt", None]
+
+
+def _cache_path(url, profile="", auth=None):
+    # v2 keys include the profile, so legacy url-only (global) entries are never hit
+    parts = ["v2", _norm_profile(profile), url]
+    if auth is not None:
+        parts.append(auth)
+    key = json.dumps(parts, ensure_ascii=False)
+    return os.path.join(CACHE_DIR, hashlib.sha256(key.encode("utf-8")).hexdigest()[:32] + ".json")
+
+
+def _cache_get(url, now, profile="", path=None):
+    try:
+        with open(path or _cache_path(url, profile), "r", encoding="utf-8") as f:
             data = json.load(f)
+        if data.get("profile") != _norm_profile(profile) or data.get("url") != url:
+            return None
         if now - float(data.get("at", 0)) < CACHE_TTL:
             return data.get("parsed")
     except Exception:
@@ -165,20 +203,30 @@ def _cache_get(url, now):
     return None
 
 
-def _cache_put(url, parsed, now):
+def _cache_put(url, parsed, now, profile="", path=None):
+    tmp = None
     try:
         os.makedirs(CACHE_DIR, exist_ok=True)
-        path = _cache_path(url)
-        with open(path + ".tmp", "w", encoding="utf-8") as f:
-            json.dump({"at": now, "parsed": parsed}, f, ensure_ascii=False)
-        os.replace(path + ".tmp", path)
+        path = path or _cache_path(url, profile)
+        fd, tmp = tempfile.mkstemp(prefix=os.path.basename(path) + ".", suffix=".tmp", dir=CACHE_DIR)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump({"at": now, "profile": _norm_profile(profile), "url": url, "parsed": parsed},
+                      f, ensure_ascii=False)
+        os.replace(tmp, path)
+        tmp = None
     except Exception as e:
         _log(f"cache write: {type(e).__name__}")
+    finally:
+        if tmp:
+            with contextlib.suppress(OSError):
+                os.remove(tmp)
 
 
 def read_link(text, use_cache=True, now=None, profile=""):
     """-> (parsed, None) or (None, error code)."""
     now = time.time() if now is None else now
+    if any(s and s in str(profile or "") for s in ("/", "\\", os.sep, os.altsep)):
+        return None, "invalid_profile"
     if _is_file_ref(text):
         # a picked file: read it every time (it may have been edited), never from the cache
         source, url, use_cache = "csv", str(text).strip(), False
@@ -195,12 +243,16 @@ def read_link(text, use_cache=True, now=None, profile=""):
         return None, "unsupported"
     # A TIDAL session can change even within one profile. Local files can change on disk.
     cacheable = source not in ("tidal", "csv")
+    cpath = None
+    if cacheable:
+        # snapshot once: a logout during fetch must not make old data reusable
+        cpath = _cache_path(url, profile, _yt_auth_state(profile) if source == "youtube" else None)
     if use_cache and cacheable:
-        hit = _cache_get(url, now)
+        hit = _cache_get(url, now, profile, cpath)
         if hit:
             return hit, None
     try:
-        parsed = fetch(url, profile=profile) if source == "tidal" else fetch(url)
+        parsed = fetch(url, profile=profile) if source in ("tidal", "youtube") else fetch(url)
     except Exception as e:
         code = getattr(e, "code", None) if err_cls and isinstance(e, err_cls) else None
         if not code:
@@ -210,14 +262,20 @@ def read_link(text, use_cache=True, now=None, profile=""):
     parsed["source"] = source
     parsed["link"] = url
     if cacheable:
-        _cache_put(url, parsed, now)
+        _cache_put(url, parsed, now, profile, cpath)
     return parsed, None
+
+
+def preview_token(parsed):
+    """Deterministic fingerprint of the parsed data a preview showed."""
+    blob = json.dumps(parsed, sort_keys=True, ensure_ascii=False, separators=(",", ":"), default=str)
+    return hashlib.sha256(blob.encode("utf-8")).hexdigest()
 
 
 def preview(parsed):
     tracks = parsed.get("tracks") or []
     direct = sum(1 for t in tracks if not t.get("needsMatch"))
-    return {
+    out = {
         "success": True,
         "source": parsed.get("source"),
         "kind": parsed.get("kind"),
@@ -233,6 +291,9 @@ def preview(parsed):
         "tracks": [{"name": t.get("title", ""), "title": t.get("title", ""), "artist": t.get("artist", "")}
                    for t in tracks[:PREVIEW_TRACKS]],
     }
+    if parsed.get("source") == "csv":
+        out["previewToken"] = preview_token(parsed)
+    return out
 
 
 # --- job state on disk --------------------------------------------------------------------
@@ -456,7 +517,8 @@ def save_playlist(parsed, tracks, profile=""):
                 "id": new_id, "playlistId": new_id, "title": title, "name": title,
                 "description": parsed.get("owner") or "", "image": cover, "customCover": cover,
                 "trackCount": len(tracks), "tracks": tracks, "source": f"{source}_import",
-                "sourceUrl": parsed.get("link") or "", "isCustom": True, "isLocal": True,
+                "sourceUrl": "" if source == "csv" else (parsed.get("link") or ""),
+                "isCustom": True, "isLocal": True,
                 "type": "custom", "createdAt": int(time.time() * 1000),
             })
             if not pm.save_playlists(playlists):
@@ -468,7 +530,7 @@ def save_playlist(parsed, tracks, profile=""):
 job = None
 
 
-def start(text, profile=""):
+def start(text, profile="", token=None):
     global job
     st = read_status()
     if st.get("active"):
@@ -476,6 +538,8 @@ def start(text, profile=""):
     parsed, err = read_link(text, profile=profile)
     if err:
         return {"success": False, "error": err}
+    if token and token != preview_token(parsed):
+        return {"success": False, "error": "preview_changed"}
     with _job_lock():
         if read_status().get("active"):
             return {"success": False, "error": "busy"}
@@ -525,7 +589,9 @@ def handle_http(handler, method, path, body=None, profile=""):
         else:
             handler._send_json(preview(parsed), 200)
     elif path == "/api/import/start":
-        handler._send_json(start(body.get("url", ""), str(body.get("profile") or "")), 200)
+        token = body.get("previewToken")
+        token = token if isinstance(token, str) and token else None
+        handler._send_json(start(body.get("url", ""), str(body.get("profile") or ""), token), 200)
     elif path == "/api/import/cancel":
         handler._send_json(cancel(body.get("jobId", ""), body.get("profile", "")), 200)
     else:
