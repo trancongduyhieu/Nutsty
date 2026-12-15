@@ -1,0 +1,14 @@
+{
+  "name": "nutsty",
+  "description": "Plugin đi kèm repo Nutsty.",
+  "owner": {
+    "name": "trancongduyhieu"
+  },
+  "plugins": [
+    {
+      "name": "nutsty-do-an",
+      "source": "./plugins/nutsty-do-an",
+      "description": "Bối cảnh, đề cương và báo cáo tiến độ tuần cho đồ án cơ sở Nutsty."
+    }
+  ]
+}

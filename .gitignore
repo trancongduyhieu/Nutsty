@@ -80,3 +80,6 @@ bin/config.json
 bin/d3dcompiler_43.dll
 assets/fonts/SF-Pro-Display-*
 .superpowers/
+
+# Đồ án cơ sở: thông tin cá nhân, logo và báo cáo (repo công khai)
+docs/do-an-co-so/
