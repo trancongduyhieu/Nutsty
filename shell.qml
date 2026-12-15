@@ -5082,6 +5082,9 @@ Scope {
             onPlaylistImported: playlistId => {
                 win.loadCustomPlaylists();
             }
+            onOpenPlaylistRequested: playlistId => {
+                win.openCustomPlaylistDetail({ id: playlistId });
+            }
             onOpenSettingsRequested: {
                 spotifyImportModal.closeModal();
                 settingsModal.openModal();

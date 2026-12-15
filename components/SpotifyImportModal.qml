@@ -104,6 +104,11 @@ Rectangle {
     // the one authored moment: the transfer view settles in when the transfer starts
     property real enterT: 1.0
     NumberAnimation { id: enterAnim; target: root; property: "enterT"; from: 0.0; to: 1.0; duration: 560; easing.type: Easing.OutExpo }
+    onImportCompletedChanged: {
+        if (!importCompleted) return;
+        if (root.motionLite) { root.enterT = 1.0; return; }
+        enterAnim.restart();
+    }
     onIsImportingChanged: {
         if (!isImporting) return;
         if (root.motionLite) { root.enterT = 1.0; return; }
@@ -175,6 +180,7 @@ Rectangle {
 
     signal closeRequested()
     signal playlistImported(string playlistId)
+    signal openPlaylistRequested(string playlistId)
     signal openSettingsRequested()
     signal launchSpotifyBrowserLoginRequested()
 
@@ -187,6 +193,7 @@ Rectangle {
         root.tickerItems = [];
         root.tickerIndex = 0;
         root.importCompleted = false;
+        root.importedPlaylistId = "";
         root.importPlaylistCover = "";
         root.resolvedPlaylist = null;
         if (linkInput) {
@@ -465,8 +472,8 @@ Rectangle {
     // Modal Main Container: Keo 502 Optical Resin (LiquidGlass, 20px Radius matching PostNoteModal)
     LiquidGlass {
         id: dialogCard
-        width: root.importCompleted ? 380 : 440
-        height: root.importCompleted ? (root.importUnmatched > 0 ? 256 : 240) : (root.isImporting ? 404 : (root.resolvedPlaylist ? 360 : 230))
+        width: 440
+        height: root.importCompleted ? (330 + (root.importUnmatched > 0 ? 30 + 22 * Math.min(4, root.importUnmatched) : 0) + ((root.linkSource === "soundcloud" && root.importDirect > 0) ? 30 : 0)) : (root.isImporting ? 404 : (root.resolvedPlaylist ? 360 : 230))
         anchors.centerIn: parent
         radius: 20
         displacement: 22.0
@@ -902,95 +909,176 @@ Rectangle {
                 }
             }
 
-            // --- VIEW 2: COMPLETED VIEW ---
+            // --- VIEW 2: TRANSFER DONE ---
+            // Same layout as the transfer: the cover, the name and the final count, then what came
+            // across and what did not, so the songs left out are named instead of silently missing.
             ColumnLayout {
+                id: doneView
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                spacing: 10
+                spacing: 16
                 visible: root.importCompleted && !root.isImporting
 
-                Item { Layout.fillHeight: true }
+                readonly property int movedCount: root.linkSource === "spotify" ? (root.importTotal > 0 ? root.importTotal : root.importCurrent) : root.importCurrent
+                readonly property string doneTitle: root.importPlaylistTitle || (root.resolvedPlaylist ? (root.resolvedPlaylist.title || root.resolvedPlaylist.name || "") : "") || root.sourceLabel(root.linkSource)
 
                 RowLayout {
-                    Layout.alignment: Qt.AlignHCenter
-                    spacing: 8
-
-                    Rectangle {
-                        width: 28
-                        height: 28
-                        radius: 14
-                        color: root.accentColor   // solid badge, dark glyph
-
-                        AppIcon {
-                            anchors.centerIn: parent
-                            source: "../assets/icons/emblem-ok-symbolic.svg"
-                            iconSize: 15
-                            color: "#14100a"
-                        }
-                    }
-
-                    Text {
-                        text: I18n.pick("spotify.done", ["Chuyển Giao Hoàn Tất!", "Chuyển nhà xong rồi!", "Xong xuôi, nhẹ cả người!", "Nhạc đã dọn sang nhà mới!", "Ngon lành cành đào!", "Xong rồi nha!", "Xong! Giờ thì bật nhạc thôi!"], ["Transfer Completed!", "Moved in!", "All done, what a relief!", "Your music has a new home!", "Smooth as butter!", "Done and dusted!", "Done! Now hit play!"])
-                        color: "#ffffff"
-                        font.family: Theme.fontFamily
-                        font.pixelSize: 15
-                        font.bold: true
-                    }
-                }
-
-                // Compact Playlist Summary Card
-                Rectangle {
                     Layout.fillWidth: true
-                    Layout.preferredHeight: 56
-                    radius: 12
-                    color: "transparent"
-                    border.color: Qt.rgba(1, 1, 1, 0.16)
-                    border.width: 1
+                    spacing: 16
+                    opacity: root.enterT
+                    transform: Translate { y: (1.0 - root.enterT) * 8 }
 
-                    RowLayout {
-                        anchors.fill: parent
-                        anchors.margins: 8
-                        spacing: 10
+                    Item {
+                        Layout.preferredWidth: 88
+                        Layout.preferredHeight: 88
+                        scale: 0.94 + 0.06 * root.enterT
 
                         RoundedImage {
-                            Layout.preferredWidth: 40
-                            Layout.preferredHeight: 40
-                            radius: 10
+                            anchors.fill: parent
+                            radius: 12
                             source: root.importPlaylistCover || (root.resolvedPlaylist ? root.resolvedPlaylist.image : "")
                             fallbackIcon: "../assets/icons/media-playlist-consecutive-symbolic.svg"
                         }
 
-                        ColumnLayout {
+                        Rectangle {
+                            anchors.fill: parent
+                            radius: 12
+                            color: "transparent"
+                            border.color: Qt.rgba(1, 1, 1, 0.16)
+                            border.width: 1
+                        }
+
+                        // solid accent badge with a dark glyph, sitting on the cover's corner
+                        Rectangle {
+                            width: 24
+                            height: 24
+                            radius: 7
+                            x: parent.width - width + 6
+                            y: parent.height - height + 6
+                            color: root.accentColor
+                            border.color: "#0b0c10"
+                            border.width: 2
+                            scale: root.enterT
+                            AppIcon {
+                                anchors.centerIn: parent
+                                source: "../assets/icons/emblem-ok-symbolic.svg"
+                                iconSize: 12
+                                color: "#14100a"
+                            }
+                        }
+                    }
+
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        Layout.alignment: Qt.AlignVCenter
+                        spacing: 6
+
+                        Text {
+                            readonly property bool hasVietnamese: /[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/i.test(text)
                             Layout.fillWidth: true
-                            spacing: 2
+                            text: doneView.doneTitle
+                            color: "#ffffff"
+                            font.family: hasVietnamese ? "Noto Serif" : "Instrument Serif"
+                            font.pixelSize: hasVietnamese ? 21 : 26
+                            wrapMode: Text.WordWrap
+                            maximumLineCount: 2
+                            elide: Text.ElideRight
+                            lineHeight: 0.95
+                        }
 
-                            Text {
-                                Layout.fillWidth: true
-                                text: root.resolvedPlaylist ? (root.resolvedPlaylist.title || root.resolvedPlaylist.name || I18n.tr("Danh sách phát của bạn", "Your Playlist")) : (root.linkSource === "spotify" ? I18n.tr("Danh sách phát Spotify", "Spotify Playlist") : root.sourceLabel(root.linkSource))
-                                color: "#ffffff"
-                                font.family: Theme.fontFamily
-                                font.pixelSize: 12
-                                font.bold: true
-                                elide: Text.ElideRight
+                        Text {
+                            Layout.fillWidth: true
+                            text: I18n.pick("spotify.done", ["Chuyển giao xong", "Chuyển nhà xong rồi", "Xong xuôi, nhẹ cả người", "Nhạc đã dọn sang nhà mới", "Ngon lành cành đào", "Xong rồi nha", "Xong! Giờ thì bật nhạc thôi"], ["Transfer complete", "Moved in", "All done, what a relief", "Your music has a new home", "Smooth as butter", "Done and dusted", "Done! Now hit play"])
+                            color: Theme.textSecondary
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 11
+                            elide: Text.ElideRight
+                        }
+                    }
+
+                    RowLayout {
+                        Layout.alignment: Qt.AlignBottom
+                        spacing: 3
+
+                        Text {
+                            text: doneView.movedCount
+                            color: root.accentColor
+                            font.family: "Instrument Serif"
+                            font.pixelSize: 38
+                            font.features: { "tnum": 1 }
+                        }
+
+                        Text {
+                            Layout.alignment: Qt.AlignBaseline
+                            text: I18n.tr("bài", doneView.movedCount === 1 ? "song" : "songs")
+                            color: Theme.textSecondary
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 12
+                        }
+                    }
+                }
+
+                // what came across, and the songs left out by name
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 0
+                    opacity: root.enterT
+                    transform: Translate { y: (1.0 - root.enterT) * 14 }
+
+                    Repeater {
+                        model: {
+                            var rows = [];
+                            if (root.linkSource === "soundcloud" && root.importDirect > 0) {
+                                rows.push({ kind: "ok", text: I18n.tr("%1 bài phát thẳng từ SoundCloud", "%1 play straight from SoundCloud").arg(root.importDirect) });
+                                var found = doneView.movedCount - root.importDirect;
+                                if (found > 0) rows.push({ kind: "ok", text: I18n.tr("%1 bài lấy từ YouTube Music", "%1 come from YouTube Music").arg(found) });
+                            } else {
+                                rows.push({ kind: "ok", text: I18n.tr("Đã có trong Thư viện, mục danh sách phát", "Now in your Library, under playlists") });
+                            }
+                            if (root.importUnmatched > 0) {
+                                rows.push({ kind: "miss", text: I18n.tr("%1 bài không tìm thấy, đã bỏ qua", "%1 not found, left out").arg(root.importUnmatched) });
+                                for (var i = 0; i < root.importUnmatchedTitles.length; i++) {
+                                    if (root.importUnmatchedTitles[i]) rows.push({ kind: "name", text: root.importUnmatchedTitles[i] });
+                                }
+                                var more = root.importUnmatched - root.importUnmatchedTitles.length;
+                                if (more > 0) rows.push({ kind: "name", text: I18n.tr("và %1 bài khác", "and %1 more").arg(more) });
+                            }
+                            return rows;
+                        }
+
+                        delegate: RowLayout {
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: modelData.kind === "name" ? 22 : 30
+                            spacing: 10
+
+                            Item {
+                                Layout.preferredWidth: 16
+                                Layout.preferredHeight: 16
+                                Layout.leftMargin: 12
+
+                                AppIcon {
+                                    anchors.centerIn: parent
+                                    visible: modelData.kind === "ok"
+                                    source: "../assets/icons/emblem-ok-symbolic.svg"
+                                    iconSize: 12
+                                    color: root.accentColor
+                                }
+
+                                AppIcon {
+                                    anchors.centerIn: parent
+                                    visible: modelData.kind === "miss"
+                                    source: "../assets/icons/window-close-symbolic.svg"
+                                    iconSize: 10
+                                    color: "#fda4af"
+                                }
                             }
 
                             Text {
                                 Layout.fillWidth: true
-                                text: I18n.tr("Đã nạp thành công %1 bài hát", "Successfully imported %1 tracks").arg(root.linkSource === "spotify" ? (root.importTotal > 0 ? root.importTotal : root.importCurrent) : root.importCurrent)
-                                color: root.accentColor
+                                text: modelData.text
+                                color: modelData.kind === "name" ? Theme.textSecondary : "#ffffff"
                                 font.family: Theme.fontFamily
-                                font.pixelSize: 11
-                                elide: Text.ElideRight
-                            }
-
-                            // songs the matcher would not guess at: a wrong song is worse than a missing one
-                            Text {
-                                Layout.fillWidth: true
-                                visible: root.importUnmatched > 0
-                                text: I18n.tr("%1 bài không tìm thấy: ", "%1 not found: ").arg(root.importUnmatched) + root.importUnmatchedTitles.join(", ")
-                                color: Theme.textSecondary
-                                font.family: Theme.fontFamily
-                                font.pixelSize: 10
+                                font.pixelSize: modelData.kind === "name" ? 11 : 12
                                 elide: Text.ElideRight
                             }
                         }
@@ -999,29 +1087,71 @@ Rectangle {
 
                 Item { Layout.fillHeight: true }
 
-                Rectangle {
-                    Layout.alignment: Qt.AlignHCenter
-                    Layout.preferredWidth: 130
-                    Layout.preferredHeight: 34
-                    radius: 10
-                    color: doneMouse.containsMouse ? Qt.lighter(root.accentColor, 1.12) : root.accentColor
-                    Behavior on color { ColorAnimation { duration: 150 } }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 10
+                    opacity: root.enterT
 
-                    Text {
-                        anchors.centerIn: parent
-                        text: I18n.tr("Xong", "Done")
-                        color: (root.accentColor.r * 0.299 + root.accentColor.g * 0.587 + root.accentColor.b * 0.114) > 0.6 ? "#000000" : "#ffffff"
-                        font.family: Theme.fontFamily
-                        font.pixelSize: 12
-                        font.bold: true
+                    Item { Layout.fillWidth: true }
+
+                    // secondary: hairline, accent edge on hover
+                    Rectangle {
+                        Layout.preferredWidth: closeDoneLabel.implicitWidth + 28
+                        Layout.preferredHeight: 34
+                        radius: 8
+                        color: "transparent"
+                        border.color: doneMouse.containsMouse ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.45) : Qt.rgba(1, 1, 1, 0.16)
+                        border.width: 1
+                        Behavior on border.color { ColorAnimation { duration: 120 } }
+
+                        Text {
+                            id: closeDoneLabel
+                            anchors.centerIn: parent
+                            text: I18n.tr("Đóng", "Close")
+                            color: doneMouse.containsMouse ? "#ffffff" : Theme.textSecondary
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 12
+                        }
+
+                        MouseArea {
+                            id: doneMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: root.closeModal()
+                        }
                     }
 
-                    MouseArea {
-                        id: doneMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: root.closeModal()
+                    // primary: solid accent, dark text
+                    Rectangle {
+                        visible: root.importedPlaylistId !== ""
+                        Layout.preferredWidth: openDoneLabel.implicitWidth + 32
+                        Layout.preferredHeight: 34
+                        radius: 8
+                        color: openDoneMouse.containsMouse ? Qt.lighter(root.accentColor, 1.10) : root.accentColor
+                        Behavior on color { ColorAnimation { duration: 120 } }
+
+                        Text {
+                            id: openDoneLabel
+                            anchors.centerIn: parent
+                            text: I18n.tr("Mở danh sách", "Open playlist")
+                            color: "#14100a"
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 12
+                            font.weight: Font.DemiBold
+                        }
+
+                        MouseArea {
+                            id: openDoneMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: {
+                                var pid = root.importedPlaylistId;
+                                root.closeModal();
+                                root.openPlaylistRequested(pid);
+                            }
+                        }
                     }
                 }
             }
