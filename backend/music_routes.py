@@ -427,7 +427,8 @@ def handle_post_spotify_import(handler):
     cover_url = body.get("image") or body.get("cover_url") or body.get("coverImage") or ""
     spdc = body.get("spdc", "")
     res = spotify_importer.importer.start_import(playlist_id, playlist_title, spdc, cover_url=cover_url,
-                                                 profile=str(body.get("profile") or ""))
+                                                 profile=str(body.get("profile") or ""),
+                                                 guest_read=body.get("guestRead") is True)
     handler._send_json(res, 200 if res.get("success") else 400)
 
 

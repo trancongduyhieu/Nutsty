@@ -839,6 +839,8 @@ class SpotifyImportManager:
         self.saving = False
         self.unmatched = []
         self.imported = 0
+        self.reading_guest = False
+        self.guest_count = 0
 
     def get_status(self, profile=None):
         with self._lock:
@@ -857,6 +859,8 @@ class SpotifyImportManager:
                 "percent": self.percent,
                 "currentTrack": self.current_track,
                 "upcomingTracks": list(self.upcoming_tracks),
+                "readingGuest": bool(self.reading_guest),
+                "guestCount": self.guest_count,
                 "completed": self.completed,
                 "error": self.error,
                 "importedPlaylistId": self.imported_playlist_id
@@ -878,7 +882,8 @@ class SpotifyImportManager:
             self.error = "cancelled"
             return True
 
-    def start_import(self, playlist_id, playlist_title=None, spdc=None, cover_url=None, profile=None):
+    def start_import(self, playlist_id, playlist_title=None, spdc=None, cover_url=None, profile=None,
+                     guest_read=False):
         with self._lock:
             if self.active:
                 return {"success": False, "error": "busy"}
@@ -891,6 +896,8 @@ class SpotifyImportManager:
             self.profile = playlist_manager.PROFILE_NAME if profile is None else profile
             self.unmatched = []
             self.imported = 0
+            self.reading_guest = False
+            self.guest_count = 0
             self.saving = False
             self.active = True
             self.cancel_requested = False
@@ -908,13 +915,13 @@ class SpotifyImportManager:
 
             self._thread = threading.Thread(
                 target=self._run_import,
-                args=(pid, self.playlist_title, spdc, cover_url),
+                args=(pid, self.playlist_title, spdc, cover_url, guest_read is True),
                 daemon=True
             )
             self._thread.start()
             return {"success": True, "jobId": self.job_id, "message": "Đã bắt đầu chuyển giao playlist."}
 
-    def _run_import(self, pid, fallback_title, spdc, fallback_cover=None):
+    def _run_import(self, pid, fallback_title, spdc, fallback_cover=None, guest_read=False):
         try:
             if not spdc:
                 spdc = lyrics_helper.get_spotify_spdc()
@@ -933,6 +940,61 @@ class SpotifyImportManager:
                     self.active = False
                     self.error = "cancelled" if self.cancel_requested else "failed"
                 return
+            if details.get("incomplete") and guest_read is True:
+                try:
+                    from . import spotify_guest
+                except ImportError:
+                    import spotify_guest
+
+                def _guest_progress(count, total):
+                    with self._lock:
+                        self.guest_count = count
+                        if total:
+                            self.total = total
+
+                with self._lock:
+                    self.reading_guest = True
+                    self.guest_count = 0
+                guest_tracks = None
+                try:
+                    guest_tracks = spotify_guest.read_public_playlist(
+                        pid, details.get("sourceTotal"), lambda: self.cancel_requested, _guest_progress)
+                except Exception:
+                    guest_tracks = None
+                finally:
+                    with self._lock:
+                        self.reading_guest = False
+                if self._stop_if_cancelled():
+                    return
+                ok = isinstance(guest_tracks, list) and len(guest_tracks) > 0
+                src_total = details.get("sourceTotal")
+                preview = details.get("tracks")
+                if not isinstance(preview, list):
+                    preview = []
+                if ok and isinstance(src_total, int) and not isinstance(src_total, bool) and src_total > 0:
+                    ok = len(guest_tracks) == src_total
+                elif ok and len(guest_tracks) < len(preview):
+                    ok = False
+                if ok:
+                    prefix = "spotify:track:"
+                    for i, t in enumerate(preview):
+                        isrc = str(t.get("isrc") or "") if isinstance(t, dict) else ""
+                        preview_id = isrc[len(prefix):] if isrc.startswith(prefix) else ""
+                        if not preview_id:
+                            continue
+                        g = guest_tracks[i] if i < len(guest_tracks) else None
+                        if not isinstance(g, dict) or str(g.get("spotifyId") or "") != preview_id:
+                            ok = False
+                            break
+                if not ok:
+                    with self._lock:
+                        self.active = False
+                        self.error = "cancelled" if self.cancel_requested else "incomplete"
+                    return
+                details = dict(details)
+                details["tracks"] = guest_tracks
+                details["trackCount"] = len(guest_tracks)
+                details.pop("incomplete", None)
             if details.get("incomplete"):
                 with self._lock:
                     self.active = False

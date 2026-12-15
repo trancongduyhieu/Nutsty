@@ -14,6 +14,7 @@ import import_hub as hub
 import import_matcher
 import import_tidal
 import playlist_manager as pm
+import spotify_guest
 import spotify_importer as sp
 
 
@@ -166,11 +167,110 @@ class TransferTests(unittest.TestCase):
                 self.assertEqual(res["availableCount"], 100)
                 self.assertIs(res["incomplete"], incomplete)
 
+    @staticmethod
+    def snap(total, *rows, top=0):
+        return {"total": total, "top": top, "max": 100, "view": 50,
+                "rows": [{"i": i, "id": c * 22, "name": f"n{i}", "artist": "x", "dur": "3:05", "vis": True}
+                         for i, c in rows]}
+
+    def run_collect(self, snap_fn, expected=None):
+        self.enterContext(patch.object(spotify_guest, "SETTLE_S", 0))
+        self.enterContext(patch.object(spotify_guest, "STALL_LIMIT", 2))
+        ev = Mock(side_effect=lambda js: snap_fn() if js == spotify_guest.SNAP_JS else None)
+        return spotify_guest.collect_rows(ev, expected, lambda: False, Mock()), ev
+
+    def test_collect_rows_scrolls_with_repeated_id(self):
+        snaps = [self.snap(3, (1, "A"), (2, "B")), self.snap(3, (2, "B"), (3, "A"), top=50)]
+        rows, ev = self.run_collect(lambda: snaps.pop(0))
+        self.assertEqual([r["spotifyId"] for r in rows], ["A" * 22, "B" * 22, "A" * 22])
+        self.assertEqual(rows[2]["duration_ms"], 185000)
+        self.assertEqual(ev.call_count, 3)  # snap, scroll, snap
+
+    def test_collect_rows_rejects_position_conflict(self):
+        snaps = [self.snap(2, (1, "A")), self.snap(2, (1, "B"))]
+        rows, _ = self.run_collect(lambda: snaps.pop(0))
+        self.assertIsNone(rows)
+
+    def test_collect_rows_rejects_expected_count_mismatch(self):
+        rows, ev = self.run_collect(lambda: self.snap(4, (1, "A")), expected=3)
+        self.assertIsNone(rows)
+        self.assertEqual(ev.call_count, 1)
+
+    def test_collect_rows_stalls_with_holes(self):
+        rows, ev = self.run_collect(lambda: self.snap(3, (1, "A"), (3, "C")))
+        self.assertIsNone(rows)
+        self.assertEqual(ev.call_count, 4)
+
+    def guest_details(self, ids=("a", "b"), total=4):
+        return Mock(return_value={"incomplete": True, "sourceTotal": total, "total": total, "trackCount": total,
+                                  "tracks": [{"name": i, "isrc": f"spotify:track:{i}"} for i in ids]})
+
+    @staticmethod
+    def guest_tracks(ids):
+        return [{"name": f"{i}{n}", "artist": "X", "spotifyId": i, "duration_ms": 1000 + n}
+                for n, i in enumerate(ids)]
+
+    def test_spotify_guest_read_repeated_ids(self):
+        ids = ["a", "b", "a", "c"]
+        seen = {}
+
+        def read(pid, expected, cancelled, progress):
+            seen.update(pid=pid, expected=expected, cancelled=cancelled())
+            self.assertTrue(callable(progress))
+            progress(2, expected)
+            progress(4, expected)
+            return self.guest_tracks(ids)
+        guest = Mock(side_effect=read)
+        match = Mock(side_effect=lambda t, *a, **k: {"title": t["name"], "videoId": t["name"]})
+        self.start_spotify(match, details=self.guest_details(), guest=guest, guest_read=True)
+        st = self.finish()
+        guest.assert_called_once()
+        self.assertEqual(seen, {"pid": "37i9dQZF1DXcBWIGoYBM5M", "expected": 4, "cancelled": False})
+        self.assertFalse(st["error"])
+        self.assertTrue(st["completed"])
+        self.assertEqual([c.args[0]["spotifyId"] for c in match.call_args_list], ids)
+        self.assertEqual([c.args[0]["name"] for c in match.call_args_list], ["a0", "b1", "a2", "c3"])
+        self.assertEqual(len(pm.load_playlists()), 1)
+
+    def test_spotify_guest_read_incomplete_not_saved(self):
+        guest = Mock(return_value=self.guest_tracks(["a", "b", "a"]))
+        self.start_spotify(Mock(return_value={"title": "A"}), details=self.guest_details(), guest=guest, guest_read=True)
+        st = self.finish()
+        guest.assert_called_once()
+        self.assertTrue(st["error"])
+        self.assertFalse(st["completed"])
+        self.assertFalse(pm.load_playlists())
+
+    def test_spotify_guest_read_preview_id_mismatch(self):
+        guest = Mock(return_value=self.guest_tracks(["b", "a", "a", "c"]))
+        match = Mock(return_value={"title": "A"})
+        self.start_spotify(match, details=self.guest_details(), guest=guest, guest_read=True)
+        st = self.finish()
+        guest.assert_called_once()
+        self.assertTrue(st["error"])
+        self.assertFalse(st["completed"])
+        self.assertFalse(pm.load_playlists())
+
+    def test_spotify_guest_read_cancel(self):
+        state = {}
+
+        def read(pid, expected, cancelled, progress):
+            sp.importer.cancel()
+            state["cancelled"] = cancelled()
+            return self.guest_tracks(["a", "b", "a", "c"])
+        match = Mock(return_value={"title": "A"})
+        self.start_spotify(match, details=self.guest_details(), guest=Mock(side_effect=read), guest_read=True)
+        st = self.finish()
+        self.assertTrue(state["cancelled"])
+        self.assert_cancelled(st)
+
     def test_spotify_incomplete_flag_fails(self):
         tracks = [{"name": str(i)} for i in range(100)]
         details = Mock(return_value={"incomplete": True, "total": 100, "trackCount": 100, "tracks": tracks})
-        self.start_spotify(Mock(return_value={"title": "A"}), details=details)
+        guest = Mock()
+        self.start_spotify(Mock(return_value={"title": "A"}), details=details, guest=guest)
         st = self.finish()
+        guest.assert_not_called()
         self.assertTrue(st["error"])
         self.assertFalse(st["completed"])
         self.assertFalse(pm.load_playlists())
@@ -280,13 +380,17 @@ class TransferTests(unittest.TestCase):
         self.assertEqual(len({p["id"] for p in saved}), 5)
         self.assertFalse(pm.load_playlists())
 
-    def start_spotify(self, match, details=None, names=("A",)):
+    def start_spotify(self, match, details=None, names=("A",), guest=None, guest_read=None):
         sp.importer._init_state()
         details = details or Mock(return_value={"tracks": [{"name": n} for n in names]})
         self.enterContext(patch.object(sp.lyrics_helper, "get_spotify_spdc", return_value=None))
         self.enterContext(patch.object(sp, "fetch_spotify_playlist_details", details))
         self.enterContext(patch.object(sp, "match_spotify_track_to_ytmusic", match))
-        return sp.importer.start_import("37i9dQZF1DXcBWIGoYBM5M")
+        self.enterContext(patch.object(spotify_guest, "read_public_playlist",
+                                       guest or Mock(side_effect=AssertionError("browser launched"))))
+        if guest_read is None:
+            return sp.importer.start_import("37i9dQZF1DXcBWIGoYBM5M")
+        return sp.importer.start_import("37i9dQZF1DXcBWIGoYBM5M", guest_read=guest_read)
 
     def blocker(self, result):
         entered, release = threading.Event(), threading.Event()

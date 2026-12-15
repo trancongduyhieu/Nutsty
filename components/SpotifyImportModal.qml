@@ -100,7 +100,7 @@ Rectangle {
     onImportCurrentTrackChanged: root.advanceTicker(root.importCurrentTrack)
 
     // the counter rolls to each new number instead of jumping
-    property real shownCurrent: importCurrent
+    property real shownCurrent: importReadingGuest ? importGuestCount : importCurrent
     Behavior on shownCurrent { enabled: !root.motionLite; NumberAnimation { duration: 360; easing.type: Easing.OutCubic } }
 
     // the done count rolls up from zero to what came across
@@ -133,6 +133,8 @@ Rectangle {
     property int statusFailures: 0
     property int networkMisses: 0
     property bool modalOpen: false
+    property bool importReadingGuest: false
+    property int importGuestCount: 0
     readonly property bool spotifyIncomplete: root.linkSource === "spotify" && !!root.resolvedPlaylist && root.resolvedPlaylist.incomplete === true
     readonly property string spotifyPartialText: {
         if (!root.spotifyIncomplete) return "";
@@ -211,7 +213,7 @@ Rectangle {
         case "tidal_login": return I18n.tr("Cần đăng nhập TIDAL trong Cài đặt để đọc link TIDAL.", "Sign in to TIDAL in Settings to read TIDAL links.");
         case "unreadable": return I18n.tr("Không đọc được file này. Hãy chọn file CSV hoặc TXT dưới 20 MB.", "Could not read this file. Pick a CSV or TXT file under 20 MB.");
         case "preview_changed": return I18n.tr("Nội dung đã thay đổi kể từ lúc xem trước. Hãy mở lại file rồi thử lại.", "The content changed since the preview. Open the file again and try again.");
-        case "incomplete": return I18n.tr("Spotify trả về ít bài hơn tổng số trong danh sách nên chưa lưu gì. Hãy thử lại.", "Spotify returned fewer songs than the playlist total, so nothing was saved. Please try again.");
+        case "incomplete": return I18n.tr("Không đọc được toàn bộ danh sách. Hãy thử trình duyệt Chromium hoặc tệp CSV.", "Couldn't read the whole playlist. Try a Chromium browser or a CSV file.");
         default: return I18n.tr("Không thể đọc đường dẫn này.", "Could not read this link.");
         }
     }
@@ -390,9 +392,9 @@ Rectangle {
         xhr.send(JSON.stringify({ "url": clean, "profile": root.profileName }));
     }
 
-    function startImport(playlistId, playlistTitle, coverUrl) {
+    function startImport(playlistId, playlistTitle, coverUrl, guestRead) {
         if (!playlistId || root.isImporting) return;
-        if (root.spotifyIncomplete && playlistId === root.resolvedPlaylist.id) return;
+        if (root.spotifyIncomplete && playlistId === root.resolvedPlaylist.id && guestRead !== true) return;
         var generation = ++root.transferGeneration;
         ++root.importSession;
         root.pendingResult = false;
@@ -402,6 +404,8 @@ Rectangle {
         root.cancelPending = false;
         root.cancelInFlight = false;
         root.statusFailures = 0;
+        root.importReadingGuest = false;
+        root.importGuestCount = 0;
         root.networkMisses = 0;
         root.isImporting = true;
         root.importCompleted = false;
@@ -453,6 +457,7 @@ Rectangle {
             body.image = root.importPlaylistCover;
             body.spdc = root.spotifySpdc || (typeof win !== "undefined" ? win.spotifySpdc : "");
         }
+        if (guestRead === true) body.guestRead = true;
         xhr.send(JSON.stringify(body));
     }
 
@@ -545,12 +550,15 @@ Rectangle {
             if (st.active) {
                 root.importCurrent = st.current || 0;
                 root.importPercent = st.percent || 0;
-                root.importCurrentTrack = st.currentTrack || "";
-                if (Array.isArray(st.upcomingTracks)) root.mergeTicker(st.upcomingTracks);
+                root.importReadingGuest = st.readingGuest === true;
+                root.importGuestCount = Number(st.guestCount) || 0;
+                root.importCurrentTrack = root.importReadingGuest ? "" : (st.currentTrack || "");
+                if (!root.importReadingGuest && Array.isArray(st.upcomingTracks)) root.mergeTicker(st.upcomingTracks);
                 statusPollTimer.restart();
                 return;
             }
             statusPollTimer.stop();
+            root.importReadingGuest = false;
             root.isImporting = false;
             root.jobId = "";
             root.cancelPending = false;
@@ -796,7 +804,9 @@ Rectangle {
 
                         Text {
                             Layout.fillWidth: true
-                            text: transferView.viaSoundCloud
+                            text: root.importReadingGuest
+                                  ? I18n.tr("Đang đọc danh sách Spotify", "Reading Spotify playlist")
+                                  : transferView.viaSoundCloud
                                   ? I18n.tr("Giữ bài trên SoundCloud, tìm phần còn lại trên YouTube Music", "Keeping SoundCloud songs, finding the rest on YouTube Music")
                                   : (root.linkSource === "youtube"
                                      ? I18n.tr("Chép từng bài từ YouTube", "Copying each song from YouTube")
@@ -975,7 +985,9 @@ Rectangle {
 
                     Rectangle {
                         height: parent.height
-                        width: parent.width * (Math.max(0, Math.min(100, root.importPercent)) / 100.0)
+                        width: parent.width * (Math.max(0, Math.min(100, root.importReadingGuest
+                               ? (root.importTotal > 0 ? root.importGuestCount * 100 / root.importTotal : 0)
+                               : root.importPercent)) / 100.0)
                         color: root.accentColor
                         Behavior on width { enabled: !root.motionLite; NumberAnimation { duration: 420; easing.type: Easing.OutCubic } }
                     }
@@ -989,7 +1001,9 @@ Rectangle {
 
                     Text {
                         Layout.fillWidth: true
-                        text: root.importUnmatched > 0
+                        text: root.importReadingGuest
+                              ? (root.importGuestCount > 0 ? I18n.tr("Đã đọc %1 bài", "%1 tracks read").arg(root.importGuestCount) : I18n.tr("Đang mở trình duyệt tạm", "Opening a temporary browser"))
+                              : root.importUnmatched > 0
                               ? I18n.tr("Đã bỏ qua %1 bài", "%1 skipped so far").arg(root.importUnmatched)
                               : (root.importTotal > 0 ? I18n.tr("%1% xong", "%1% done").arg(root.importPercent) : "")
                         color: Theme.textSecondary
@@ -1496,7 +1510,7 @@ Rectangle {
                         Text {
                             visible: root.spotifyIncomplete
                             Layout.fillWidth: true
-                            text: I18n.tr("Không thể xác minh toàn bộ danh sách phát từ Spotify. Hãy chọn tệp CSV đầy đủ, hoặc kết nối Spotify trong Cài đặt rồi thử lại.", "Couldn't verify the full playlist from Spotify. Choose a full CSV file, or connect Spotify in Settings and try again.")
+                            text: I18n.tr("Nutsty có thể đọc toàn bộ danh sách công khai bằng trình duyệt tạm mà không cần đăng nhập.", "Nutsty can read the full public playlist in a temporary browser without signing in.")
                             wrapMode: Text.WordWrap
                             maximumLineCount: 3
                             elide: Text.ElideRight
@@ -1548,7 +1562,7 @@ Rectangle {
                                 Layout.preferredWidth: 1
                                 height: 36
                                 radius: 10
-                                color: chooseCsvMouse.containsMouse ? Qt.lighter(root.accentColor, 1.12) : root.accentColor
+                                color: importAllMouse.containsMouse ? Qt.lighter(root.accentColor, 1.12) : root.accentColor
                                 Behavior on color { ColorAnimation { duration: 150 } }
 
                                 Text {
@@ -1558,7 +1572,7 @@ Rectangle {
                                     horizontalAlignment: Text.AlignHCenter
                                     verticalAlignment: Text.AlignVCenter
                                     elide: Text.ElideRight
-                                    text: I18n.tr("Chọn tệp CSV", "Choose CSV")
+                                    text: I18n.tr("Nhập toàn bộ", "Import all")
                                     color: (root.accentColor.r * 0.299 + root.accentColor.g * 0.587 + root.accentColor.b * 0.114) > 0.6 ? "#000000" : "#ffffff"
                                     font.family: Theme.fontFamily
                                     font.pixelSize: 13
@@ -1566,11 +1580,11 @@ Rectangle {
                                 }
 
                                 MouseArea {
-                                    id: chooseCsvMouse
+                                    id: importAllMouse
                                     anchors.fill: parent
                                     hoverEnabled: true
                                     cursorShape: Qt.PointingHandCursor
-                                    onClicked: csvFileDialog.open()
+                                    onClicked: root.startImport(root.resolvedPlaylist.id, root.resolvedPlaylist.title || "", root.resolvedPlaylist.image || "", true)
                                 }
                             }
 
@@ -1579,7 +1593,7 @@ Rectangle {
                                 Layout.preferredWidth: 1
                                 height: 36
                                 radius: 10
-                                color: spotifySignInMouse.containsMouse ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.12) : "transparent"
+                                color: chooseCsvMouse.containsMouse ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.12) : "transparent"
                                 border.color: Qt.rgba(1, 1, 1, 0.16)
                                 border.width: 1
                                 Behavior on color { ColorAnimation { duration: 150 } }
@@ -1591,7 +1605,7 @@ Rectangle {
                                     horizontalAlignment: Text.AlignHCenter
                                     verticalAlignment: Text.AlignVCenter
                                     elide: Text.ElideRight
-                                    text: I18n.tr("Cài đặt Spotify", "Spotify settings")
+                                    text: I18n.tr("Chọn tệp CSV", "Choose CSV")
                                     color: "#ffffff"
                                     font.family: Theme.fontFamily
                                     font.pixelSize: 13
@@ -1599,11 +1613,11 @@ Rectangle {
                                 }
 
                                 MouseArea {
-                                    id: spotifySignInMouse
+                                    id: chooseCsvMouse
                                     anchors.fill: parent
                                     hoverEnabled: true
                                     cursorShape: Qt.PointingHandCursor
-                                    onClicked: root.openSettingsRequested()
+                                    onClicked: csvFileDialog.open()
                                 }
                             }
                         }
