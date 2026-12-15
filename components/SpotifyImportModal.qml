@@ -1362,14 +1362,14 @@ Rectangle {
         }
     }
 
-    // Once the music has moved in, the mascot rises from behind the card's top edge with the
-    // moving box. Her own moment, only on a finished transfer; entrance only, no bounce, no
+    // Once the music has moved in, the mascot rises from behind the card's top edge hugging a
+    // moving box of records (assets/mascot/import-done.png, made with the nutsty-mascot skill). Her own moment, only on a finished transfer; entrance only, no bounce, no
     // idle loop (nutsty-mascot skill). A click on her gets a small wiggle.
     Item {
         id: doneMascot
         readonly property bool show: root.importCompleted && !root.isImporting && mascotImage.status === Image.Ready
-        readonly property real peek: 132   // how much of her shows above the card
-        width: 176
+        readonly property real peek: 158   // down to the box, her hands stay behind the card
+        width: 184
         height: peek
         x: dialogCard.x + dialogCard.width - width - 18
         y: dialogCard.y - peek
@@ -1383,9 +1383,9 @@ Rectangle {
             height: width
             y: doneMascot.show ? 0 : 34
             opacity: doneMascot.show ? 1.0 : 0.0
-            source: "../assets/mascot/update-done.png"
-            sourceSize.width: 352
-            sourceSize.height: 352
+            source: "../assets/mascot/import-done.png"
+            sourceSize.width: 368
+            sourceSize.height: 368
             fillMode: Image.PreserveAspectFit
             smooth: true
             mipmap: true
