@@ -47,7 +47,8 @@ Item {
 
     readonly property int line: Lyrics.lineIndexAt(activeLyrics, clock, 0)
     readonly property var pages: {
-        if (line < 0 || face.status !== FontLoader.Ready) return []
+        if (line < 0 || (face.status !== FontLoader.Ready && face.status !== FontLoader.Error)
+                || (face.status === FontLoader.Ready && metrics.font.family !== face.name)) return []
         const words = Lyrics.wordsOf(activeLyrics[line], Lyrics.nextStart(activeLyrics, line, 0))
         const units = []
         for (let i = 0; i < words.length; ++i) {

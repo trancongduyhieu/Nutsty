@@ -9,6 +9,12 @@ Số phiên bản có dạng `A.B.C`, ví dụ `1.2.0`:
 
 ## [Unreleased]
 
+## [3.5.1] - 2026-12-14
+
+### Fixed
+- **Đổi biểu tượng ứng dụng áp dụng ngay lên Desktop, Start Menu và Taskbar trên Windows**: Khi chọn một biểu tượng mới trong Cài đặt → Giao diện (kể cả linh vật tự pha màu hoặc không nền), lối tắt trên Desktop, mục Nutsty trong Start Menu và biểu tượng ứng dụng đang mở trên thanh Taskbar đều đổi theo ngay từ lần bấm đầu tiên thay vì bị giữ biểu tượng cũ hoặc chậm một nhịp.
+- **Chữ kiểu Lời nổi gợn nước và Phối cảnh không còn dính vào nhau**: Sửa lỗi đo khoảng cách chữ khi vừa nạp phông khiến các từ trong kiểu gợn nước đôi lúc bị đè sát vào nhau.
+
 ## [3.5.0] - 2026-12-14
 
 ### Added

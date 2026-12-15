@@ -627,11 +627,123 @@ def panel_box_covered(hwnd):
         gdi.DeleteObject(target)
 
 
+def _load_windows_app_icon_bundle(choice: str) -> tuple[QIcon, str]:
+    if "@" in choice:
+        app_icons.prepare_windows_icon(Path(APP_ROOT), pc.get_config_path(), choice)
+    ico_path = app_icons.windows_ico_path(Path(APP_ROOT), pc.get_config_path(), choice)
+    ico_str = str(ico_path) if ico_path.suffix.lower() == ".ico" and ico_path.is_file() else ""
+    icon = QIcon(str(ico_path))
+    if icon.isNull():
+        png_path = (app_icons.prepare_windows_icon(Path(APP_ROOT), pc.get_config_path(), choice)
+                    if "@" in choice else app_icons.icon_path(Path(APP_ROOT), choice))
+        icon = QIcon(str(png_path))
+    return icon, ico_str
+
+
 def _load_windows_app_icon(choice: str) -> QIcon:
-    path = (app_icons.prepare_windows_icon(Path(APP_ROOT), pc.get_config_path(), choice)
-            if "@" in choice else app_icons.icon_path(Path(APP_ROOT), choice))
-    icon = QIcon(str(path.with_suffix(".ico")))
-    return QIcon(str(path)) if icon.isNull() else icon
+    return _load_windows_app_icon_bundle(choice)[0]
+
+
+_current_app_ico_path = [""]
+
+
+def _apply_win32_taskbar_icon_to_window(w, ico_path: str, refresh_tab: bool = True) -> None:
+    if not pc.IS_WINDOWS or not ico_path or not hasattr(w, "winId"):
+        return
+    try:
+        if bool(w.property("isDesktopBottomPanel")):
+            return
+        hwnd = int(w.winId())
+        if hwnd > 0:
+            from win_shortcuts import apply_window_taskbar_icon
+            apply_window_taskbar_icon(hwnd, ico_path, refresh_tab=refresh_tab)
+    except Exception:
+        pass
+
+
+def _refresh_all_taskbar_tabs() -> None:
+    if not pc.IS_WINDOWS:
+        return
+    app = QGuiApplication.instance()
+    if app is None:
+        return
+    try:
+        from win_shortcuts import refresh_window_taskbar_tab
+    except Exception:
+        return
+    for w in app.topLevelWindows():
+        try:
+            if not _is_bottom_panel_window(w) and hasattr(w, "winId"):
+                hwnd = int(w.winId())
+                if hwnd > 0:
+                    refresh_window_taskbar_tab(hwnd)
+        except Exception:
+            pass
+
+
+def _is_bottom_panel_window(w) -> bool:
+    try:
+        return bool(w.property("isDesktopBottomPanel"))
+    except Exception:
+        return False
+
+
+def _apply_icon_to_windows(icon: QIcon, ico_path: str = "", refresh_tab: bool = True) -> None:
+    app = QGuiApplication.instance()
+    if app is None or icon.isNull():
+        return
+    if ico_path:
+        _current_app_ico_path[0] = ico_path
+    app.setWindowIcon(icon)
+    for w in app.topLevelWindows():
+        try:
+            w.setIcon(icon)
+            _apply_win32_taskbar_icon_to_window(w, _current_app_ico_path[0], refresh_tab=refresh_tab)
+        except Exception:
+            pass
+    if tray_icon_ref[0] is not None:
+        tray_icon_ref[0].setIcon(icon)
+
+
+_shortcut_icon_lock = threading.Lock()
+_shortcut_icon_pending = [None]
+_shortcut_icon_running = [False]
+
+
+def _sync_shortcut_icon_in_background(choice: str) -> bool:
+    if not (pc.IS_WINDOWS and getattr(sys, "frozen", False) and not os.environ.get("NUTSTY_PROFILE")):
+        return False
+    with _shortcut_icon_lock:
+        _shortcut_icon_pending[0] = choice
+        if _shortcut_icon_running[0]:
+            return True
+        _shortcut_icon_running[0] = True
+
+    def work():
+        while True:
+            with _shortcut_icon_lock:
+                next_choice = _shortcut_icon_pending[0]
+                _shortcut_icon_pending[0] = None
+                if next_choice is None:
+                    _shortcut_icon_running[0] = False
+                    if bridge_ref[0] is not None:
+                        bridge_ref[0].shortcutIconsSynced.emit()
+                    return
+            try:
+                from win_shortcuts import apply_shortcut_icon
+                icon_loc = app_icons.windows_shortcut_icon(
+                    Path(APP_ROOT), pc.get_config_path(), next_choice, sys.executable
+                )
+                updated = apply_shortcut_icon(
+                    sys.executable, icon_loc, config_dir=pc.get_config_path()
+                )
+                if updated:
+                    sys.stderr.write("shortcut icons: " + "; ".join(updated) + "\n")
+            except Exception as e:
+                sys.stderr.write(f"shortcut icon update skipped: {e}\n")
+
+    threading.Thread(target=work, name="nutsty-shortcut-icon", daemon=True).start()
+    return True
 
 
 class NutstyBridge(QObject):
@@ -645,6 +757,8 @@ class NutstyBridge(QObject):
     fileWritten = Signal(str)
     # Headset / media key from the Windows media session: "play", "pause", "next", "previous"
     mediaCommand = Signal(str)
+    # Emitted once shortcut .lnk updates + SHChangeNotify settle so Taskbar refreshes on click 1
+    shortcutIconsSynced = Signal()
 
     def startMediaSession(self):
         """Registers Nutsty with SystemMediaTransportControls (headset buttons, media keys)."""
@@ -696,7 +810,7 @@ class NutstyBridge(QObject):
     @Slot(str, result=bool)
     def selectAppIcon(self, choice: str) -> bool:
         try:
-            icon = _load_windows_app_icon(choice)
+            icon, ico_path = _load_windows_app_icon_bundle(choice)
             if icon.isNull():
                 return False
             app_icons.save_windows_choice(pc.get_config_path(), choice)
@@ -704,10 +818,8 @@ class NutstyBridge(QObject):
             sys.stderr.write(f"Application icon could not be saved: {error}\n")
             return False
 
-        app = QGuiApplication.instance()
-        app.setWindowIcon(icon)
-        if tray_icon_ref[0] is not None:
-            tray_icon_ref[0].setIcon(icon)
+        will_sync_shortcuts = _sync_shortcut_icon_in_background(choice)
+        _apply_icon_to_windows(icon, ico_path, refresh_tab=not will_sync_shortcuts)
         return True
 
     @Slot(int)
@@ -1441,6 +1553,7 @@ class NutstyBridge(QObject):
                     else:
                         user32.BringWindowToTop(hwnd)
                         user32.SetForegroundWindow(hwnd)
+                    _apply_win32_taskbar_icon_to_window(win_obj, _current_app_ico_path[0])
         except Exception as e:
             sys.stderr.write(f"restoreWindow error: {e}\n")
 
@@ -2145,10 +2258,21 @@ def _heal_shortcuts_in_background():
     unzipped somewhere new, old folder deleted). PowerShell takes about a second: off the UI thread."""
     def work():
         try:
-            from win_shortcuts import heal_shortcuts
-            fixed = heal_shortcuts(sys.executable, pc.get_config_dir())
+            from win_shortcuts import apply_shortcut_icon, heal_shortcuts, needs_icon_sync
+            cfg_dir = pc.get_config_dir()
+            choice = app_icons.read_windows_choice(Path(APP_ROOT), Path(cfg_dir))
+            icon_loc = app_icons.windows_shortcut_icon(
+                Path(APP_ROOT), Path(cfg_dir), choice, sys.executable
+            )
+            fixed = heal_shortcuts(sys.executable, cfg_dir, icon_location=icon_loc)
             if fixed:
                 sys.stderr.write("shortcuts: " + "; ".join(fixed) + "\n")
+            if needs_icon_sync(sys.executable, icon_loc, cfg_dir):
+                updated = apply_shortcut_icon(sys.executable, icon_loc, config_dir=cfg_dir)
+                if updated:
+                    sys.stderr.write("shortcut icons: " + "; ".join(updated) + "\n")
+                    if bridge_ref[0] is not None:
+                        bridge_ref[0].shortcutIconsSynced.emit()
         except Exception as e:
             sys.stderr.write(f"shortcut repair skipped: {e}\n")
     threading.Thread(target=work, name="nutsty-shortcuts", daemon=True).start()
@@ -2302,6 +2426,7 @@ def main():
 
     bridge = NutstyBridge()
     bridge_ref[0] = bridge
+    bridge.shortcutIconsSynced.connect(_refresh_all_taskbar_tabs)
     bridge.startMediaSession()
 
     def _open_full_window():
@@ -2316,6 +2441,7 @@ def main():
             start_hidden_pending[0] = False
             target_w.setProperty("visible", True)
             bridge.restoreWindow(target_w)
+            _apply_win32_taskbar_icon_to_window(target_w, _current_app_ico_path[0])
 
     pending_single_inst_show = [False]
     # A sign-in launch keeps the main window hidden until the user opens it (tray, taskbar, Start)
@@ -2352,11 +2478,13 @@ def main():
     app.setOrganizationName("Nutsty")
 
     try:
-        app_icon = _load_windows_app_icon(bridge.appIconChoice())
+        app_icon, initial_ico_path = _load_windows_app_icon_bundle(bridge.appIconChoice())
     except (OSError, ValueError, ImportError):
-        app_icon = QIcon()
+        app_icon, initial_ico_path = QIcon(), ""
     if app_icon.isNull():
-        app_icon = _load_windows_app_icon(app_icons.DEFAULT)
+        app_icon, initial_ico_path = _load_windows_app_icon_bundle(app_icons.DEFAULT)
+    if initial_ico_path:
+        _current_app_ico_path[0] = initial_ico_path
     if not app_icon.isNull():
         app.setWindowIcon(app_icon)
 
@@ -2524,12 +2652,20 @@ def main():
         else:
             if main_win_ref[0] is None and w.width() >= 500:
                 main_win_ref[0] = w
+            try:
+                win_icon = app.windowIcon()
+                if not win_icon.isNull():
+                    w.setIcon(win_icon)
+            except Exception:
+                pass
             _setup_frameless_window(w, radius=24)
             if start_hidden_pending[0]:
+                _apply_win32_taskbar_icon_to_window(w, _current_app_ico_path[0])
                 return
             w.show()
             w.raise_()
             w.requestActivate()
+            _apply_win32_taskbar_icon_to_window(w, _current_app_ico_path[0])
 
     main_win_ref[0] = None
     def _init_all_windows():
