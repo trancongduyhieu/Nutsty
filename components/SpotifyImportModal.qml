@@ -32,124 +32,82 @@ Rectangle {
     property bool importCompleted: false
     property string importedPlaylistId: ""
 
-    // Arc Rail Gunshot & Morphing properties
-    property bool discAtCenter: false
-    property bool isTransitioningToLeft: false
-    property var arcQueueTracks: [
-        "Nơi Này Có Anh - Sơn Tùng M-TP",
-        "Chúng Ta Của Hiện Tại - Sơn Tùng M-TP",
-        "Âm Thầm Bên Em - Sơn Tùng M-TP",
-        "Chạy Ngay Đi - Sơn Tùng M-TP",
-        "Lạc Trôi - Sơn Tùng M-TP",
-        "Cơn Mưa Ngang Qua - Sơn Tùng M-TP"
-    ]
-    property int nextQueueTrackIndex: 6
+    // Transfer ticker: every song of the list in order. The song being worked on sits in the
+    // second row, songs already done roll up above it, the next ones wait below.
+    property var tickerItems: []
+    property int tickerIndex: 0
+    // filled by shell.qml's test hook (testSpotifyImporting) and by the backend's status
+    property var arcQueueTracks: []
     property var allPlaylistTracks: []
+    property int nextQueueTrackIndex: 0
     property string lastFiredTrack: ""
+    readonly property bool motionLite: typeof win !== "undefined" && !!win.liteMode
 
     function formatTrackTitle(t) {
         if (!t) return "";
         if (typeof t === "string") return t;
-        var name = t.name || "";
+        var name = t.name || t.title || "";
         var artist = t.artist || "";
         return (name && artist) ? (name + " - " + artist) : (name || artist);
     }
 
-    NumberAnimation {
-        id: slideAnim
-        target: leftVinylDisc
-        property: "slideT"
-        from: 0.0
-        to: 1.0
-        duration: 1400
-        easing.type: Easing.InOutCubic
-        onFinished: {
-            root.isTransitioningToLeft = false;
-            if (root.isImporting && typeof arcGunshotStage !== "undefined" && arcGunshotStage && typeof arcGunshotStage.fireGunshot === "function") {
-                var firstTrack = (root.arcQueueTracks && root.arcQueueTracks.length > 0) ? root.arcQueueTracks[0] : root.importCurrentTrack;
-                root.lastFiredTrack = firstTrack;
-                arcGunshotStage.fireGunshot(firstTrack);
-            }
+    function resetTicker(items) {
+        var list = [];
+        for (var i = 0; items && i < items.length; i++) {
+            var s = root.formatTrackTitle(items[i]);
+            if (s) list.push(s);
         }
+        root.tickerItems = list;
+        root.tickerIndex = 0;
     }
 
+    // songs the backend names that the preview did not include (it sends only the first 50)
+    function mergeTicker(names) {
+        if (!names || !names.length) return;
+        var list = root.tickerItems.slice(0);
+        var changed = false;
+        for (var i = 0; i < names.length; i++) {
+            var s = root.formatTrackTitle(names[i]);
+            if (s && list.indexOf(s) === -1) { list.push(s); changed = true; }
+        }
+        if (changed) root.tickerItems = list;
+    }
+
+    function advanceTicker(name) {
+        if (!name) return;
+        var list = root.tickerItems.slice(0);
+        var at = list.indexOf(name, root.tickerIndex);
+        if (at === -1) at = list.indexOf(name);
+        if (at === -1) {
+            at = Math.min(root.tickerIndex + (list.length > 0 ? 1 : 0), list.length);
+            list.splice(at, 0, name);
+            root.tickerItems = list;
+        }
+        // several songs are matched at once, so the reported one can be behind: never roll back
+        if (at >= root.tickerIndex) root.tickerIndex = at;
+    }
+
+    // kept for shell.qml's test hooks
     function triggerCenterSlide() {
-        slideAnim.stop();
-        if (typeof leftVinylDisc !== "undefined" && leftVinylDisc) {
-            leftVinylDisc.slideT = 0.0;
-        }
-        if (typeof gunshotProjectile !== "undefined" && gunshotProjectile) {
-            gunshotProjectile.projOpacity = 0.0;
-        }
-        if (typeof projectileAnim !== "undefined" && projectileAnim) {
-            projectileAnim.stop();
-        }
-        root.discAtCenter = true;
-        root.isTransitioningToLeft = true;
-        discSlideTimer.interval = 800;
-        discSlideTimer.restart();
+        root.resetTicker(root.allPlaylistTracks.length > 0 ? root.allPlaylistTracks : root.arcQueueTracks);
     }
-
-    function shiftQueue() {
-        var list = root.arcQueueTracks ? root.arcQueueTracks.slice(0) : [];
-        if (list.length > 0) {
-            list.shift();
-        }
-        if (root.allPlaylistTracks && root.nextQueueTrackIndex < root.allPlaylistTracks.length) {
-            var nextItem = root.allPlaylistTracks[root.nextQueueTrackIndex];
-            root.nextQueueTrackIndex++;
-            var nextTitle = root.formatTrackTitle(nextItem);
-            if (nextTitle) {
-                list.push(nextTitle);
-            }
-        }
-        root.arcQueueTracks = list;
-    }
-
     function testGunshot(track) {
-        if (typeof arcGunshotStage !== "undefined" && arcGunshotStage && typeof arcGunshotStage.fireGunshot === "function") {
-            arcGunshotStage.fireGunshot(track);
-        }
+        root.advanceTicker(track || root.tickerItems[root.tickerIndex + 1] || "");
     }
 
-    Timer {
-        id: discSlideTimer
-        interval: 800
-        repeat: false
-        onTriggered: {
-            root.discAtCenter = false;
-            slideAnim.restart();
-        }
-    }
+    onImportCurrentTrackChanged: root.advanceTicker(root.importCurrentTrack)
 
-    property real spiralPhase: 0.0
-    property var recentTracks: []
+    // the counter rolls to each new number instead of jumping
+    property real shownCurrent: importCurrent
+    Behavior on shownCurrent { enabled: !root.motionLite; NumberAnimation { duration: 360; easing.type: Easing.OutCubic } }
 
-    NumberAnimation on spiralPhase {
-        from: 0.0
-        to: 2 * Math.PI
-        duration: 8000
-        loops: Animation.Infinite
-        running: root.isImporting
-    }
-
-    onImportCurrentTrackChanged: {
-        if (root.importCurrentTrack && root.importCurrentTrack.length > 0) {
-            var list = root.recentTracks ? root.recentTracks.slice(0) : [];
-            if (list.length === 0 || list[0] !== root.importCurrentTrack) {
-                list.unshift(root.importCurrentTrack);
-                if (list.length > 6) list.pop();
-                root.recentTracks = list;
-                if (!root.discAtCenter && !root.isTransitioningToLeft) {
-                    if (root.lastFiredTrack !== root.importCurrentTrack) {
-                        root.lastFiredTrack = root.importCurrentTrack;
-                        if (typeof arcGunshotStage !== "undefined" && arcGunshotStage && typeof arcGunshotStage.fireGunshot === "function") {
-                            arcGunshotStage.fireGunshot(root.importCurrentTrack);
-                        }
-                    }
-                }
-            }
-        }
+    // the one authored moment: the transfer view settles in when the transfer starts
+    property real enterT: 1.0
+    NumberAnimation { id: enterAnim; target: root; property: "enterT"; from: 0.0; to: 1.0; duration: 560; easing.type: Easing.OutExpo }
+    onIsImportingChanged: {
+        if (!isImporting) return;
+        if (root.motionLite) { root.enterT = 1.0; return; }
+        enterAnim.restart();
     }
 
     // Resolved link preview
@@ -226,21 +184,10 @@ Rectangle {
         root.opacity = 1.0;
         root.errorMessage = "";
         root.isImporting = false;
-        root.discAtCenter = false;
-        root.isTransitioningToLeft = false;
-        slideAnim.stop();
-        if (typeof leftVinylDisc !== "undefined" && leftVinylDisc) {
-            leftVinylDisc.slideT = 1.0;
-        }
-        if (typeof gunshotProjectile !== "undefined" && gunshotProjectile) {
-            gunshotProjectile.projOpacity = 0.0;
-        }
-        if (typeof projectileAnim !== "undefined" && projectileAnim) {
-            projectileAnim.stop();
-        }
+        root.tickerItems = [];
+        root.tickerIndex = 0;
         root.importCompleted = false;
         root.importPlaylistCover = "";
-        root.recentTracks = [];
         root.resolvedPlaylist = null;
         if (linkInput) {
             linkInput.text = "";
@@ -360,7 +307,6 @@ Rectangle {
 
     function startImport(playlistId, playlistTitle, coverUrl) {
         if (!playlistId) return;
-        root.triggerCenterSlide();
         root.isImporting = true;
         root.importCompleted = false;
         root.errorMessage = "";
@@ -374,25 +320,7 @@ Rectangle {
         root.importTotal = (root.resolvedPlaylist && root.resolvedPlaylist.trackCount) ? root.resolvedPlaylist.trackCount : 0;
         root.importPercent = 0;
         root.allPlaylistTracks = (root.resolvedPlaylist && root.resolvedPlaylist.tracks) ? root.resolvedPlaylist.tracks : [];
-        root.nextQueueTrackIndex = 0;
-        root.lastFiredTrack = "";
-        if (root.allPlaylistTracks.length > 0) {
-            var realList = [];
-            var initialCount = Math.min(6, root.allPlaylistTracks.length);
-            for (var i = 0; i < initialCount; i++) {
-                realList.push(root.formatTrackTitle(root.allPlaylistTracks[i]));
-            }
-            root.arcQueueTracks = realList;
-            root.nextQueueTrackIndex = initialCount;
-        } else {
-            root.arcQueueTracks = [
-                I18n.tr("Đang kết nối...", "Connecting..."),
-                I18n.tr("Đang nạp dữ liệu...", "Loading tracks..."),
-                I18n.tr("Đang chuẩn bị danh sách...", "Preparing queue..."),
-                I18n.tr("Đang phân giải audio...", "Resolving audio..."),
-                I18n.tr("Sắp hoàn tất kết nối...", "Almost ready...")
-            ];
-        }
+        root.resetTicker(root.allPlaylistTracks);
 
         if (root.linkSource === "soundcloud" || root.linkSource === "apple") {
             var hx = new XMLHttpRequest();
@@ -492,16 +420,7 @@ Rectangle {
                         root.importTotal = st.total || 0;
                         root.importPercent = st.percent || 0;
                         root.importCurrentTrack = st.currentTrack || "";
-                        if (st.upcomingTracks && Array.isArray(st.upcomingTracks) && st.upcomingTracks.length > 0) {
-                            if (!root.arcQueueTracks || root.arcQueueTracks.length === 0 || 
-                                (root.arcQueueTracks.length > 0 && root.arcQueueTracks[0].indexOf("...") !== -1)) {
-                                root.arcQueueTracks = st.upcomingTracks.slice(0, 6);
-                                if (!root.allPlaylistTracks || root.allPlaylistTracks.length === 0) {
-                                    root.allPlaylistTracks = st.upcomingTracks.slice(0);
-                                    root.nextQueueTrackIndex = Math.min(6, st.upcomingTracks.length);
-                                }
-                            }
-                        }
+                        if (Array.isArray(st.upcomingTracks)) root.mergeTicker(st.upcomingTracks);
                         statusPollTimer.start();
                     } else if (st.completed && root.isImporting && (!root.importPlaylistId || !st.playlistId || st.playlistId === root.importPlaylistId)) {
                         root.isImporting = false;
@@ -547,7 +466,7 @@ Rectangle {
     LiquidGlass {
         id: dialogCard
         width: root.importCompleted ? 380 : 440
-        height: root.importCompleted ? (root.importUnmatched > 0 ? 256 : 240) : (root.isImporting ? 420 : (root.resolvedPlaylist ? 360 : 230))
+        height: root.importCompleted ? (root.importUnmatched > 0 ? 256 : 240) : (root.isImporting ? 404 : (root.resolvedPlaylist ? 360 : 230))
         anchors.centerIn: parent
         radius: 20
         displacement: 22.0
@@ -691,463 +610,294 @@ Rectangle {
                 }
             }
 
-            // --- VIEW 1: IMPORTING PROGRESS VIEW ---
+            // --- VIEW 1: TRANSFER IN PROGRESS ---
+            // The cover and name of what is moving, then a ticker of its songs: the one being
+            // worked on is framed in accent, done songs roll up with a check, the rest wait below.
             ColumnLayout {
+                id: transferView
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                spacing: 10
+                spacing: 16
                 visible: root.isImporting
 
-                // 1. Header: Playlist Title & Subtitle
-                ColumnLayout {
+                readonly property bool viaSoundCloud: root.linkSource === "soundcloud"
+
+                // 1. What is moving
+                RowLayout {
                     Layout.fillWidth: true
-                    spacing: 3
+                    spacing: 16
+                    opacity: root.enterT
+                    transform: Translate { y: (1.0 - root.enterT) * 8 }
 
-                    Text {
-                        Layout.fillWidth: true
-                        text: root.importPlaylistTitle || (root.linkSource === "spotify" ? I18n.tr("Danh sách phát Spotify", "Spotify Playlist") : root.sourceLabel(root.linkSource))
-                        color: "#ffffff"
-                        font.family: Theme.fontFamily
-                        font.pixelSize: 15
-                        font.bold: true
-                        horizontalAlignment: Text.AlignHCenter
-                        elide: Text.ElideRight
-                    }
-
-                    Text {
-                        Layout.fillWidth: true
-                        text: I18n.tr("Đang hút và khớp nguồn âm thanh chất lượng cao...", "Siphoning and matching high-quality audio streams...")
-                        color: Theme.textSecondary
-                        font.family: Theme.fontFamily
-                        font.pixelSize: 11
-                        horizontalAlignment: Text.AlignHCenter
-                        elide: Text.ElideRight
-                    }
-                }
-
-                // 2. Arc Rail Gunshot Projectile Stage (Vinyl Disc + Shockwave + Curved Arc + Gunshot Projectile)
-                Item {
-                    id: arcGunshotStage
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 180
-                    clip: true
-
-                    property real arcShiftProgress: 0.0
-
-                    NumberAnimation {
-                        id: shiftAnim
-                        target: arcGunshotStage
-                        property: "arcShiftProgress"
-                        from: 0.0
-                        to: 1.0
-                        duration: 320
-                        easing.type: Easing.OutCubic
-                        onFinished: {
-                            root.shiftQueue();
-                            arcGunshotStage.arcShiftProgress = 0.0;
-                        }
-                    }
-
-                    // Shockwave Ripple Ring (Impact feedback)
-                    Rectangle {
-                        id: shockwaveRipple
-                        property real rippleSize: 88
-                        property real rippleOpacity: 0.0
-
-                        x: leftVinylDisc.x + (leftVinylDisc.width - rippleSize) / 2
-                        y: leftVinylDisc.y + (leftVinylDisc.height - rippleSize) / 2
-                        width: rippleSize
-                        height: rippleSize
-                        radius: rippleSize / 2
-                        color: "transparent"
-                        border.color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, rippleOpacity)
-                        border.width: 2
-                        z: 3
-                        visible: shockwaveAnim.running
-                    }
-
-                    ParallelAnimation {
-                        id: shockwaveAnim
-                        NumberAnimation {
-                            target: shockwaveRipple
-                            property: "rippleSize"
-                            from: 88
-                            to: 175
-                            duration: 380
-                            easing.type: Easing.OutCubic
-                        }
-                        NumberAnimation {
-                            target: shockwaveRipple
-                            property: "rippleOpacity"
-                            from: 0.85
-                            to: 0.0
-                            duration: 380
-                            easing.type: Easing.OutCubic
-                        }
-                    }
-
-
-                    // Left Rotating Vinyl Disc (Recoil Pulse on impact & Morphing Center to Left)
-                    Rectangle {
-                        id: leftVinylDisc
-                        property real discRecoilScale: 1.0
-                        property real slideT: 1.0
-
-                        readonly property real centerDiscX: (arcGunshotStage.width > 100 ? (arcGunshotStage.width - width) / 2 : 156)
-                        x: (1.0 - slideT) * centerDiscX + slideT * 28
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: 88
-                        height: 88
-                        radius: 44
-                        color: "#111116"
-                        border.color: Qt.rgba(255, 255, 255, 0.16)
-                        border.width: 1
-                        scale: discRecoilScale
-                        z: 5
-
-                        // Outer Vinyl Groove
-                        Rectangle {
-                            anchors.centerIn: parent
-                            width: 74
-                            height: 74
-                            radius: 37
-                            color: "transparent"
-                            border.color: Qt.rgba(255, 255, 255, 0.08)
-                            border.width: 1
-                        }
-
-                        // Inner Vinyl Groove
-                        Rectangle {
-                            anchors.centerIn: parent
-                            width: 60
-                            height: 60
-                            radius: 30
-                            color: "transparent"
-                            border.color: Qt.rgba(255, 255, 255, 0.06)
-                            border.width: 1
-                        }
-
-                        // Center Playlist Cover via RoundedImage
-                        Item {
-                            anchors.centerIn: parent
-                            width: 44
-                            height: 44
-
-                            RoundedImage {
-                                anchors.fill: parent
-                                radius: 22
-                                source: root.importPlaylistCover || (root.resolvedPlaylist ? root.resolvedPlaylist.image : "")
-                                fallbackIcon: "../assets/icons/media-playlist-consecutive-symbolic.svg"
-                            }
-
-                            Rectangle {
-                                anchors.fill: parent
-                                radius: 22
-                                color: "transparent"
-                                border.color: Qt.rgba(255, 255, 255, 0.25)
-                                border.width: 1
-                            }
-                        }
-
-                        // Spindle Hole
-                        Rectangle {
-                            anchors.centerIn: parent
-                            width: 8
-                            height: 8
-                            radius: 4
-                            color: "#09090c"
-                            border.color: Qt.rgba(255, 255, 255, 0.40)
-                            border.width: 1
-                            z: 6
-                        }
-
-                        RotationAnimation on rotation {
-                            from: 0
-                            to: 360
-                            duration: 10000
-                            loops: Animation.Infinite
-                            running: root.isImporting
-                        }
-                    }
-
-                    SequentialAnimation {
-                        id: discRecoilAnim
-                        NumberAnimation {
-                            target: leftVinylDisc
-                            property: "discRecoilScale"
-                            to: 1.08
-                            duration: 80
-                            easing.type: Easing.OutQuad
-                        }
-                        NumberAnimation {
-                            target: leftVinylDisc
-                            property: "discRecoilScale"
-                            to: 1.0
-                            duration: 180
-                            easing.type: Easing.InOutQuad
-                        }
-                    }
-
-                    // Right Curved Arc Rail Queue (5 Upcoming Tracks)
                     Item {
-                        id: rightArcRail
-                        anchors.fill: parent
-                        opacity: leftVinylDisc.slideT
-                        transform: Translate {
-                            x: (1.0 - leftVinylDisc.slideT) * 60
+                        Layout.preferredWidth: 88
+                        Layout.preferredHeight: 88
+                        scale: 0.94 + 0.06 * root.enterT
+
+                        RoundedImage {
+                            anchors.fill: parent
+                            radius: 12
+                            source: root.importPlaylistCover || (root.resolvedPlaylist ? root.resolvedPlaylist.image : "")
+                            fallbackIcon: "../assets/icons/media-playlist-consecutive-symbolic.svg"
                         }
-
-                        Repeater {
-                            model: root.arcQueueTracks ? Math.min(6, root.arcQueueTracks.length) : 0
-                            delegate: Item {
-                                id: arcTrackItem
-                                readonly property int k: index
-                                readonly property real slot: k - arcGunshotStage.arcShiftProgress
-                                readonly property real clampedSlot: Math.max(0.0, Math.min(4.0, slot))
-                                readonly property real arcOffset: Math.sin(clampedSlot / 4.0 * Math.PI) * 20.0
-
-                                x: arcGunshotStage.width - 230 + arcOffset
-                                y: 12 + slot * 31
-                                width: 175
-                                height: 26
-                                z: 10 - Math.min(6, Math.max(0, Math.floor(slot)))
-                                visible: slot >= -0.8 && slot <= 5.2
-                                opacity: {
-                                    if (slot < 0.0) return Math.max(0.0, 1.0 + slot);
-                                    if (slot > 4.0) return Math.max(0.0, 1.0 - (slot - 4.0));
-                                    return 1.0;
-                                }
-
-                                Rectangle {
-                                    anchors.fill: parent
-                                    radius: 13
-                                    readonly property real highlight: Math.max(0.0, Math.min(1.0, 1.0 - arcTrackItem.slot))
-                                    // hairline cards; the one in focus lights its edge in accent (no muddy fill)
-                                    color: "transparent"
-                                    border.color: highlight > 0.5 ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.20 + highlight * 0.55)
-                                                                  : Qt.rgba(1, 1, 1, 0.16)
-                                    border.width: 1
-
-                                    RowLayout {
-                                        anchors.fill: parent
-                                        anchors.leftMargin: 8
-                                        anchors.rightMargin: 8
-                                        spacing: 6
-
-                                        AppIcon {
-                                            source: arcTrackItem.slot <= 0.5 ? "../assets/icons/audio-volume-high-symbolic.svg" : "../assets/icons/folder-music-symbolic.svg"
-                                            iconSize: 11
-                                            color: arcTrackItem.slot <= 0.5 ? root.accentColor : Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.70)
-                                        }
-
-                                        Text {
-                                            Layout.fillWidth: true
-                                            text: root.arcQueueTracks && root.arcQueueTracks[index] ? root.arcQueueTracks[index] : ""
-                                            color: arcTrackItem.slot <= 0.5 ? "#ffffff" : Qt.rgba(255, 255, 255, 0.75)
-                                            font.family: Theme.fontFamily
-                                            font.pixelSize: 10
-                                            font.bold: arcTrackItem.slot <= 0.5
-                                            elide: Text.ElideRight
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // Gunshot Projectile (Shoots directly into leftVinylDisc on track intake)
-                    Item {
-                        id: gunshotProjectile
-                        property string trackTitle: ""
-                        property real projX: 0
-                        property real projY: 0
-                        property real projScale: 1.0
-                        property real projOpacity: 0.0
-
-                        x: projX
-                        y: projY
-                        scale: projScale
-                        opacity: projOpacity
-                        width: 175
-                        height: 24
-                        z: 10
-                        visible: projOpacity > 0.01
 
                         Rectangle {
                             anchors.fill: parent
                             radius: 12
-                            color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.85)
-                            border.color: "#ffffff"
-                            border.width: 1.5
+                            color: "transparent"
+                            border.color: Qt.rgba(1, 1, 1, 0.16)
+                            border.width: 1
+                        }
+                    }
+
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        Layout.alignment: Qt.AlignVCenter
+                        spacing: 6
+
+                        Text {
+                            id: transferTitle
+                            readonly property bool hasVietnamese: /[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/i.test(text)
+                            Layout.fillWidth: true
+                            text: root.importPlaylistTitle || root.sourceLabel(root.linkSource)
+                            color: "#ffffff"
+                            font.family: hasVietnamese ? "Noto Serif" : "Instrument Serif"
+                            font.pixelSize: hasVietnamese ? 21 : 26
+                            wrapMode: Text.WordWrap
+                            maximumLineCount: 2
+                            elide: Text.ElideRight
+                            lineHeight: 0.95
+                        }
+
+                        Text {
+                            Layout.fillWidth: true
+                            text: transferView.viaSoundCloud
+                                  ? I18n.tr("Giữ bài trên SoundCloud, tìm phần còn lại trên YouTube Music", "Keeping SoundCloud songs, finding the rest on YouTube Music")
+                                  : I18n.tr("Tìm từng bài trên YouTube Music", "Finding each song on YouTube Music")
+                            color: Theme.textSecondary
+                            font.family: Theme.fontFamily
+                            font.pixelSize: 11
+                            wrapMode: Text.WordWrap
+                            maximumLineCount: 2
+                            elide: Text.ElideRight
+                        }
+                    }
+
+                    // the count, set large: the one number the user waits on
+                    RowLayout {
+                        Layout.alignment: Qt.AlignBottom
+                        spacing: 3
+
+                        Text {
+                            text: Math.round(root.shownCurrent)
+                            color: root.accentColor
+                            font.family: "Instrument Serif"
+                            font.pixelSize: 38
+                            font.features: { "tnum": 1 }
+                        }
+
+                        Text {
+                            Layout.alignment: Qt.AlignBaseline
+                            visible: root.importTotal > 0
+                            text: "/" + root.importTotal
+                            color: Theme.textSecondary
+                            font.family: "Instrument Serif"
+                            font.pixelSize: 18
+                        }
+                    }
+                }
+
+                // 2. The songs, rolling past
+                Item {
+                    id: ticker
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: rowH * 4
+                    readonly property int rowH: 34
+                    clip: true
+                    opacity: root.enterT
+                    transform: Translate { y: (1.0 - root.enterT) * 14 }
+
+                    ListView {
+                        id: tickerList
+                        anchors.fill: parent
+                        interactive: false
+                        model: root.tickerItems.length > 0 ? root.tickerItems : [I18n.tr("Đang đọc danh sách bài hát", "Reading the song list")]
+                        currentIndex: Math.max(0, Math.min(root.tickerIndex, count - 1))
+                        // the first song starts at the top; from the second on, the current song stays in
+                        // the second row with the last done song above it
+                        highlightRangeMode: ListView.StrictlyEnforceRange
+                        preferredHighlightBegin: currentIndex > 0 ? ticker.rowH : 0
+                        preferredHighlightEnd: preferredHighlightBegin + ticker.rowH
+                        highlightFollowsCurrentItem: true
+                        highlightMoveVelocity: -1
+                        highlightMoveDuration: root.motionLite ? 0 : 420
+                        highlightResizeDuration: 0
+
+                        highlight: Rectangle {
+                            width: tickerList.width
+                            height: ticker.rowH
+                            radius: 8
+                            color: "transparent"
+                            border.color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.45)
+                            border.width: 1
+                        }
+
+                        delegate: Item {
+                            id: tickRow
+                            width: tickerList.width
+                            height: ticker.rowH
+                            readonly property int rel: index - tickerList.currentIndex   // < 0 done, 0 now, > 0 waiting
+                            readonly property string full: String(modelData || "")
+                            readonly property int cut: full.lastIndexOf(" - ")
+                            readonly property string songTitle: cut > 0 ? full.slice(0, cut) : full
+                            readonly property string songArtist: cut > 0 ? full.slice(cut + 3) : ""
+
+                            opacity: rel < 0 ? 0.45 : (rel === 0 ? 1.0 : Math.max(0.3, 0.75 - (rel - 1) * 0.22))
+                            Behavior on opacity { enabled: !root.motionLite; NumberAnimation { duration: 280; easing.type: Easing.OutCubic } }
 
                             RowLayout {
                                 anchors.fill: parent
-                                anchors.leftMargin: 8
-                                anchors.rightMargin: 8
-                                spacing: 4
+                                anchors.leftMargin: 12
+                                anchors.rightMargin: 12
+                                spacing: 10
 
-                                AppIcon {
-                                    source: "../assets/icons/media-playback-start-symbolic.svg"
-                                    iconSize: 10
-                                    color: "#ffffff"
+                                // marker: a check once done, moving bars while it is worked on, its number while waiting
+                                Item {
+                                    Layout.preferredWidth: 16
+                                    Layout.preferredHeight: 16
+
+                                    AppIcon {
+                                        anchors.centerIn: parent
+                                        source: "../assets/icons/emblem-ok-symbolic.svg"
+                                        iconSize: 12
+                                        color: root.accentColor
+                                        opacity: tickRow.rel < 0 ? 1.0 : 0.0
+                                        scale: tickRow.rel < 0 ? 1.0 : 0.6
+                                        Behavior on opacity { enabled: !root.motionLite; NumberAnimation { duration: 220 } }
+                                        Behavior on scale { enabled: !root.motionLite; NumberAnimation { duration: 320; easing.type: Easing.OutBack } }
+                                    }
+
+                                    Item {
+                                        anchors.centerIn: parent
+                                        width: 10
+                                        height: 12
+                                        opacity: tickRow.rel === 0 ? 1.0 : 0.0
+                                        Behavior on opacity { enabled: !root.motionLite; NumberAnimation { duration: 180 } }
+
+                                        Repeater {
+                                            model: 3
+                                            delegate: Rectangle {
+                                                x: index * 4
+                                                y: 12 - height
+                                                width: 2
+                                                height: 5
+                                                color: root.accentColor
+                                                SequentialAnimation on height {
+                                                    running: tickRow.rel === 0 && root.isImporting && !root.motionLite
+                                                    loops: Animation.Infinite
+                                                    NumberAnimation { to: 12; duration: 260 + index * 90; easing.type: Easing.OutCubic }
+                                                    NumberAnimation { to: 4; duration: 300 + index * 70; easing.type: Easing.InOutCubic }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    Text {
+                                        anchors.centerIn: parent
+                                        visible: tickRow.rel > 0 && root.tickerItems.length > 0
+                                        text: index + 1
+                                        color: Theme.textSecondary
+                                        font.family: Theme.fontFamily
+                                        font.pixelSize: 10
+                                        font.features: { "tnum": 1 }
+                                    }
+                                }
+
+                                Text {
+                                    Layout.maximumWidth: tickRow.width * 0.6
+                                    text: tickRow.songTitle
+                                    color: tickRow.rel === 0 ? "#ffffff" : Theme.textSecondary
+                                    font.family: Theme.fontFamily
+                                    font.pixelSize: 12
+                                    font.weight: tickRow.rel === 0 ? Font.DemiBold : Font.Normal
+                                    elide: Text.ElideRight
                                 }
 
                                 Text {
                                     Layout.fillWidth: true
-                                    text: gunshotProjectile.trackTitle || root.importCurrentTrack || I18n.tr("Nạp thành công", "Loaded")
-                                    color: "#ffffff"
+                                    text: tickRow.songArtist
+                                    visible: text !== ""
+                                    color: Theme.textSecondary
                                     font.family: Theme.fontFamily
-                                    font.pixelSize: 10
-                                    font.bold: true
+                                    font.pixelSize: 11
                                     elide: Text.ElideRight
                                 }
+
+                                Item { Layout.fillWidth: tickRow.songArtist === "" }
                             }
                         }
                     }
-
-                    ParallelAnimation {
-                        id: projectileAnim
-                        NumberAnimation {
-                            target: gunshotProjectile
-                            property: "projX"
-                            to: leftVinylDisc.x + (leftVinylDisc.width - gunshotProjectile.width) / 2
-                            duration: 320
-                            easing.type: Easing.InQuad
-                        }
-                        NumberAnimation {
-                            target: gunshotProjectile
-                            property: "projY"
-                            to: leftVinylDisc.y + (leftVinylDisc.height - gunshotProjectile.height) / 2
-                            duration: 320
-                            easing.type: Easing.InQuad
-                        }
-                        NumberAnimation {
-                            target: gunshotProjectile
-                            property: "projScale"
-                            from: 1.0
-                            to: 0.3
-                            duration: 320
-                            easing.type: Easing.InQuad
-                        }
-                        NumberAnimation {
-                            target: gunshotProjectile
-                            property: "projOpacity"
-                            from: 1.0
-                            to: 0.2
-                            duration: 320
-                            easing.type: Easing.InQuad
-                        }
-                        onFinished: {
-                            gunshotProjectile.projOpacity = 0.0;
-                            shockwaveAnim.restart();
-                            discRecoilAnim.restart();
-                        }
-                    }
-
-                    function fireGunshot(loadedTitle) {
-                        if (root.discAtCenter || root.isTransitioningToLeft) return;
-                        if (shiftAnim.running) {
-                            shiftAnim.stop();
-                            root.shiftQueue();
-                            arcGunshotStage.arcShiftProgress = 0.0;
-                        }
-                        var trackName = loadedTitle || (root.arcQueueTracks && root.arcQueueTracks.length > 0 ? root.arcQueueTracks[0] : root.importCurrentTrack);
-                        gunshotProjectile.trackTitle = trackName;
-                        gunshotProjectile.projX = arcGunshotStage.width - 230;
-                        gunshotProjectile.projY = 12;
-                        gunshotProjectile.projScale = 1.0;
-                        gunshotProjectile.projOpacity = 1.0;
-                        projectileAnim.restart();
-                        shiftAnim.restart();
-                    }
                 }
 
-                // 3. Progress Bar Container
+                // 3. How far along: a hairline, filled in accent
                 Rectangle {
                     Layout.fillWidth: true
-                    height: 6
-                    radius: 3
-                    color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.15)
-                    border.color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.25)
-                    border.width: 1
-                    clip: true
+                    Layout.preferredHeight: 2
+                    color: Qt.rgba(1, 1, 1, 0.10)
+                    opacity: root.enterT
 
                     Rectangle {
                         height: parent.height
                         width: parent.width * (Math.max(0, Math.min(100, root.importPercent)) / 100.0)
-                        radius: 3
                         color: root.accentColor
-
-                        Behavior on width { NumberAnimation { duration: 250; easing.type: Easing.OutCubic } }
+                        Behavior on width { enabled: !root.motionLite; NumberAnimation { duration: 420; easing.type: Easing.OutCubic } }
                     }
                 }
 
-                // 4. Stats & Current Track Text
+                // 4. Songs not found so far, and stopping
                 RowLayout {
                     Layout.fillWidth: true
+                    spacing: 12
+                    opacity: root.enterT
 
                     Text {
                         Layout.fillWidth: true
-                        elide: Text.ElideRight
-                        text: root.importCurrentTrack ? (I18n.tr("Đang xử lý: ", "Processing: ") + root.importCurrentTrack) : ""
+                        text: root.importUnmatched > 0
+                              ? I18n.tr("%1 bài chưa tìm thấy", "%1 not found so far").arg(root.importUnmatched)
+                              : (root.importTotal > 0 ? I18n.tr("%1% xong", "%1% done").arg(root.importPercent) : "")
                         color: Theme.textSecondary
                         font.family: Theme.fontFamily
                         font.pixelSize: 11
+                        elide: Text.ElideRight
                     }
-
-                    Text {
-                        text: (root.importTotal > 0 ? (root.importCurrent + "/" + root.importTotal) : (root.importPercent + "%"))
-                        color: "#ffffff"
-                        font.pixelSize: 11
-                        font.bold: true
-                    }
-                }
-
-                // Cancel Button (Flat Ghost Text Button, Muted Rose)
-                Item {
-                    Layout.alignment: Qt.AlignHCenter
-                    implicitWidth: cancelRow.implicitWidth + 24
-                    implicitHeight: 30
 
                     Rectangle {
-                        anchors.fill: parent
+                        Layout.preferredWidth: stopLabel.implicitWidth + 28
+                        Layout.preferredHeight: 30
                         radius: 8
-                        color: cancelMouse.containsMouse ? Qt.rgba(244, 63, 94, 0.10) : "transparent"
+                        color: cancelMouse.containsMouse ? Qt.rgba(244 / 255, 63 / 255, 94 / 255, 0.12) : "transparent"
+                        border.color: cancelMouse.containsMouse ? Qt.rgba(244 / 255, 63 / 255, 94 / 255, 0.45) : Qt.rgba(1, 1, 1, 0.16)
+                        border.width: 1
                         Behavior on color { ColorAnimation { duration: 120 } }
-                    }
-
-                    RowLayout {
-                        id: cancelRow
-                        anchors.centerIn: parent
-                        spacing: 6
-
-                        AppIcon {
-                            source: "../assets/icons/window-close-symbolic.svg"
-                            iconSize: 12
-                            color: cancelMouse.containsMouse ? "#fda4af" : "#f87171"
-                            opacity: cancelMouse.containsMouse ? 1.0 : 0.75
-                            Behavior on color { ColorAnimation { duration: 120 } }
-                            Behavior on opacity { NumberAnimation { duration: 120 } }
-                        }
+                        Behavior on border.color { ColorAnimation { duration: 120 } }
 
                         Text {
-                            text: I18n.tr("Hủy Quá Trình Chuyển Giao", "Cancel Transfer")
-                            color: cancelMouse.containsMouse ? "#fda4af" : "#f87171"
+                            id: stopLabel
+                            anchors.centerIn: parent
+                            text: I18n.tr("Dừng chuyển giao", "Stop transfer")
+                            color: cancelMouse.containsMouse ? "#fda4af" : Theme.textSecondary
                             font.family: Theme.fontFamily
                             font.pixelSize: 12
-                            font.bold: false
-                            opacity: cancelMouse.containsMouse ? 1.0 : 0.80
                             Behavior on color { ColorAnimation { duration: 120 } }
-                            Behavior on opacity { NumberAnimation { duration: 120 } }
                         }
-                    }
 
-                    MouseArea {
-                        id: cancelMouse
-                        anchors.fill: parent
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: root.cancelImport()
+                        MouseArea {
+                            id: cancelMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: root.cancelImport()
+                        }
                     }
                 }
             }
