@@ -10,6 +10,7 @@ The UI sends the file it picked as a file:// URL or a plain path on this machine
 """
 import csv
 import io
+import math
 import os
 import re
 import sys
@@ -80,13 +81,18 @@ def _duration_ms(value, header):
         total = 0
         for part in v.split(":"):
             try:
-                total = total * 60 + int(float(part))
+                n = float(part)
+                if not math.isfinite(n) or n < 0:
+                    return 0
+                total = total * 60 + int(n)
             except ValueError:
                 return 0
         return total * 1000
     try:
         n = float(v)
     except ValueError:
+        return 0
+    if not math.isfinite(n) or n < 0:
         return 0
     if "ms" in header or n > 10000:
         return int(n)
@@ -100,12 +106,21 @@ def _first_artist_list(value):
 
 def parse_text(text, name="Playlist"):
     sample = text[:4096]
-    try:
-        dialect = csv.Sniffer().sniff(sample, delimiters=",;\t|")
-    except csv.Error:
-        dialect = csv.excel_tab if "\t" in sample else csv.excel
-    rows = list(csv.reader(io.StringIO(text), dialect))
-    rows = [r for r in rows if any(c.strip() for c in r)]
+    first = next((line for line in sample.splitlines() if line.strip()), "")
+    unquoted = re.sub(r'"[^"]*"', "", first)
+    delimiter = max(",;\t|", key=unquoted.count)
+    reader = csv.reader(io.StringIO(text), delimiter=delimiter, strict=True)
+    rows, malformed = [], False
+    while len(rows) <= MAX_TRACKS + 1:
+        try:
+            row = next(reader)
+        except StopIteration:
+            break
+        except csv.Error:
+            malformed = True
+            continue
+        if any(c.strip() for c in row):
+            rows.append(row)
     if not rows:
         raise CsvImportError("empty")
     header = [_norm(h) for h in rows[0]]
@@ -125,6 +140,10 @@ def parse_text(text, name="Playlist"):
     playlist_title = ""
     tracks = []
     for r in body[:MAX_TRACKS]:
+        if body is not rows and len(r) != len(header):
+            malformed = True
+            continue
+
         def cell(field):
             i = cols.get(field)
             return r[i].strip() if i is not None and i < len(r) else ""
@@ -132,6 +151,7 @@ def parse_text(text, name="Playlist"):
         if not artist and " - " in title:
             artist, title = [s.strip() for s in title.split(" - ", 1)]
         if not title:
+            malformed = True
             continue
         t = {"title": title, "artist": artist, "album": cell("album"),
              "durationMs": _duration_ms(cell("duration"), dur_header),
@@ -144,6 +164,8 @@ def parse_text(text, name="Playlist"):
     if not tracks:
         raise CsvImportError("empty")
     warnings = ["truncated"] if len(body) > MAX_TRACKS else []
+    if malformed:
+        warnings.append("malformed_rows")
     return {"kind": "playlist", "title": playlist_title or name, "owner": "", "image": "",
             "tracks": tracks, "warnings": warnings}
 

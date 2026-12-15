@@ -145,13 +145,13 @@ def dispatch_request(method, path, query_dict, body_str):
         elif clean_path == "/api/spotify/playlists":
             music_routes.handle_get_spotify_playlists(handler, query_dict)
         elif clean_path == "/api/spotify/import_status":
-            music_routes.handle_get_spotify_import_status(handler)
+            music_routes.handle_get_spotify_import_status(handler, profile=query_dict.get("profile", [""])[0])
         elif clean_path == "/api/import/status":
             try:
                 from . import import_hub
             except (ImportError, ValueError):
                 import import_hub
-            import_hub.handle_http(handler, "GET", clean_path)
+            import_hub.handle_http(handler, "GET", clean_path, profile=query_dict.get("profile", [""])[0])
         elif clean_path == "/api/check_update":
             force = query_dict.get("force", ["0"])[0] in ("1", "true", "True")
             mock = query_dict.get("mock", ["0"])[0] in ("1", "true", "True")
