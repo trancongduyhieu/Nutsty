@@ -101,6 +101,11 @@ Rectangle {
     property real shownCurrent: importCurrent
     Behavior on shownCurrent { enabled: !root.motionLite; NumberAnimation { duration: 360; easing.type: Easing.OutCubic } }
 
+    // the done count rolls up from zero to what came across
+    readonly property int movedCount: root.linkSource === "spotify" ? (root.importTotal > 0 ? root.importTotal : root.importCurrent) : root.importCurrent
+    property real doneShown: importCompleted ? movedCount : 0
+    Behavior on doneShown { enabled: !root.motionLite && root.importCompleted; NumberAnimation { duration: 900; easing.type: Easing.OutCubic } }
+
     // the one authored moment: the transfer view settles in when the transfer starts
     property real enterT: 1.0
     NumberAnimation { id: enterAnim; target: root; property: "enterT"; from: 0.0; to: 1.0; duration: 560; easing.type: Easing.OutExpo }
@@ -473,7 +478,7 @@ Rectangle {
     LiquidGlass {
         id: dialogCard
         width: 440
-        height: root.importCompleted ? (330 + (root.importUnmatched > 0 ? 30 + 22 * Math.min(4, root.importUnmatched) : 0) + ((root.linkSource === "soundcloud" && root.importDirect > 0) ? 30 : 0)) : (root.isImporting ? 404 : (root.resolvedPlaylist ? 360 : 230))
+        height: root.importCompleted ? (304 + (root.importUnmatched > 0 ? 30 + 22 * Math.min(4, root.importUnmatched) : 0) + ((root.linkSource === "soundcloud" && root.importDirect > 0) ? 30 : 0)) : (root.isImporting ? 404 : (root.resolvedPlaylist ? 360 : 230))
         anchors.centerIn: parent
         radius: 20
         displacement: 22.0
@@ -919,7 +924,7 @@ Rectangle {
                 spacing: 16
                 visible: root.importCompleted && !root.isImporting
 
-                readonly property int movedCount: root.linkSource === "spotify" ? (root.importTotal > 0 ? root.importTotal : root.importCurrent) : root.importCurrent
+                readonly property int movedCount: root.movedCount
                 readonly property string doneTitle: root.importPlaylistTitle || (root.resolvedPlaylist ? (root.resolvedPlaylist.title || root.resolvedPlaylist.name || "") : "") || root.sourceLabel(root.linkSource)
 
                 RowLayout {
@@ -1001,7 +1006,7 @@ Rectangle {
                         spacing: 3
 
                         Text {
-                            text: doneView.movedCount
+                            text: Math.round(root.doneShown)
                             color: root.accentColor
                             font.family: "Instrument Serif"
                             font.pixelSize: 38
@@ -1353,6 +1358,70 @@ Rectangle {
                     Layout.fillHeight: true
                     visible: root.resolvedPlaylist === null
                 }
+            }
+        }
+    }
+
+    // Once the music has moved in, the mascot rises from behind the card's top edge with the
+    // moving box. Her own moment, only on a finished transfer; entrance only, no bounce, no
+    // idle loop (nutsty-mascot skill). A click on her gets a small wiggle.
+    Item {
+        id: doneMascot
+        readonly property bool show: root.importCompleted && !root.isImporting && mascotImage.status === Image.Ready
+        readonly property real peek: 132   // how much of her shows above the card
+        width: 176
+        height: peek
+        x: dialogCard.x + dialogCard.width - width - 18
+        y: dialogCard.y - peek
+        z: 1
+        clip: true
+        visible: root.importCompleted
+
+        Image {
+            id: mascotImage
+            width: parent.width
+            height: width
+            y: doneMascot.show ? 0 : 34
+            opacity: doneMascot.show ? 1.0 : 0.0
+            source: "../assets/mascot/update-done.png"
+            sourceSize.width: 352
+            sourceSize.height: 352
+            fillMode: Image.PreserveAspectFit
+            smooth: true
+            mipmap: true
+            asynchronous: true
+            transformOrigin: Item.Bottom
+
+            Behavior on y {
+                enabled: !root.motionLite
+                SequentialAnimation {
+                    PauseAnimation { duration: doneMascot.show ? 220 : 0 }
+                    NumberAnimation { duration: 640; easing.type: Easing.BezierSpline; easing.bezierCurve: [0.22, 1, 0.36, 1, 1, 1] }
+                }
+            }
+            Behavior on opacity {
+                SequentialAnimation {
+                    PauseAnimation { duration: doneMascot.show && !root.motionLite ? 220 : 0 }
+                    NumberAnimation { duration: root.motionLite ? 0 : 640; easing.type: Easing.BezierSpline; easing.bezierCurve: [0.22, 1, 0.36, 1, 1, 1] }
+                }
+            }
+
+            SequentialAnimation {
+                id: wiggleAnim
+                NumberAnimation { target: mascotImage; property: "rotation"; to: -4; duration: 90; easing.type: Easing.OutQuad }
+                NumberAnimation { target: mascotImage; property: "rotation"; to: 3; duration: 140; easing.type: Easing.InOutQuad }
+                NumberAnimation { target: mascotImage; property: "rotation"; to: 0; duration: 160; easing.type: Easing.OutQuad }
+            }
+        }
+
+        MouseArea {
+            anchors.fill: parent
+            anchors.margins: 20
+            enabled: doneMascot.show
+            cursorShape: Qt.PointingHandCursor
+            onClicked: (mouse) => {
+                mouse.accepted = true;
+                if (!root.motionLite) wiggleAnim.restart();
             }
         }
     }
