@@ -41,6 +41,7 @@ function makeWin(startPos, onTrackSet) {
     };
     w.isSameTrack = PE.isSameTrack;
     w.roomQueueForTrackChange = trk => SE.roomQueueForTrackChange(w, trk);
+    w.isLegacyRoomHost = () => SE.isLegacyRoomHost(w);
     let cur = A;
     Object.defineProperty(w, 'currentTrack', { get: () => cur, set: (v) => { cur = v; if (onTrackSet) onTrackSet(w, v); } });
     w.playNext = (auto) => PE.playNext(w, auto);
@@ -283,6 +284,88 @@ console.log("a Listen Along guest does not move on by itself when its copy of th
     const tc = sent.find(e => e.t === "track_change");
     assert.ok(tc && tc.to === "host-id", "manual skip reaches the host");
     assert.ok(!tc.d.auto, "a pressed skip is not marked automatic");
+}
+
+console.log("guest selection survives legacy host snapshots and old events until acknowledgement...");
+{
+    const w = makeWin(10);
+    w.listeningAlongFriend = {user_id:"host-id"};
+    w.guestCanControlHost = true;
+    w.startListeningAlong = peer => SE.startListeningAlong(w, peer);
+    const peer = (track, stamp) => ({user_id:"host-id", last_active_at:stamp, now_playing:{
+        videoId:track.videoId, title:track.title, position:0, duration:track.duration,
+        is_playing:true, timestamp:stamp}});
+    w.playOnlineTrack(B, false);
+    NOW += 10000;
+    SE.syncWithHostPeer(w, peer(A, NOW / 1000 - 10));
+    SE.handleSocialEvents(w,[{event:"track_change",from_id:"host-id",data:{track:A}}]);
+    assert.equal(w.currentTrack.videoId,B.videoId);
+    const ack = peer(B, NOW / 1000);
+    SE.syncWithHostPeer(w, ack);
+    assert.equal(w.pendingGuestTrack,null);
+    SE.handleSocialEvents(w,[{event:"track_change",from_id:"host-id",timestamp:ack.last_active_at-1,data:{track:A}}]);
+    assert.equal(w.currentTrack.videoId,B.videoId);
+    // A prior response arriving after the acknowledgement is still stale.
+    NOW += 3000;
+    SE.syncWithHostPeer(w, peer(A, ack.now_playing.timestamp - 1));
+    assert.equal(w.currentTrack.videoId,B.videoId);
+    // A later genuine host song change is applied without reopening Now Playing.
+    w.isNowPlayingOpen = false;
+    SE.syncWithHostPeer(w, peer(C, NOW / 1000));
+    assert.equal(w.currentTrack.videoId,C.videoId);
+    assert.equal(w.isNowPlayingOpen,false);
+}
+
+console.log("an idle guest stops the UI clock, waits at host EOF, and reopens when the host restarts the song...");
+{
+    const w = makeWin(255);
+    w.listeningAlongFriend = {user_id: "host-id", now_playing: {videoId:A.videoId, position:259.5, duration:260, is_playing:true, is_loading:false}};
+    w.guestCanControlHost = true;
+    NOW += 1000;
+    PE.handlePlayerStatus(w, status(PATH_A,259.5,true,260),null,null);
+    NOW += 1000;
+    PE.handlePlayerStatus(w, idle, null, null);
+    assert.equal(w.isPlaying, false, "mpv is idle, so the playback clock must stop");
+    assert.equal(w.lastSyncTimestamp, 0);
+    execLog.length = 0;
+    NOW += 2000;
+    SE.syncWithHostPeer(w, {user_id:"host-id", now_playing:{videoId:A.videoId, position:260, duration:260, is_playing:true, is_loading:false}});
+    assert.equal(w.isPlaying, false);
+    assert.equal(execLog.length, 0, "do not resume or seek into a closed file at EOF");
+    NOW += 2000;
+    SE.syncWithHostPeer(w, {user_id:"host-id", now_playing:{videoId:A.videoId, position:1.5, duration:260, is_playing:true, is_loading:false}});
+    assert.equal(w.isLoadingAudio, true);
+    assert.equal(w.pendingListenAlongSeekPosition, 1.5);
+    assert.ok(execLog.some(c => c.includes("player_daemon.py play ytdl://AAAAAAAAAAA")));
+    assert.ok(!execLog.some(c => c.includes(" seek ")), "seek only after mpv opens the replay");
+}
+
+console.log("a standalone guest selection with a legacy host can build and continue a radio queue after confirmed EOF...");
+{
+    const w = makeWin(10);
+    const legacy = pos => ({user_id:"host-id", now_playing:{videoId:B.videoId, position:pos, duration:200, is_playing:true}});
+    w.listeningAlongFriend = legacy(10);
+    w.guestCanControlHost = true;
+    w.currentTracks = [B];
+    const radio = {running:false,targetVid:""};
+    PE.playOnlineTrack(w, B, true, radio, null, null);
+    assert.equal(radio.running, true, "legacy hosts cannot send a shared queue");
+    PE.handleRadioResponse(w, JSON.stringify([C]), B.videoId);
+    assert.deepStrictEqual(Array.from(w.currentTracks,t=>t.videoId),[B.videoId,C.videoId]);
+    NOW += 1000;
+    PE.handlePlayerStatus(w,status(PATH_B,1,true,200),null,null);
+    NOW += 200000;
+    PE.handlePlayerStatus(w,status(PATH_B,199.6,true,200),null,null);
+    NOW += 1000;
+    PE.handlePlayerStatus(w,idle,null,null);
+    assert.equal(w.isPlaying,false);
+    SE.syncWithHostPeer(w,legacy(200));
+    assert.equal(w.currentTrack.videoId,B.videoId,"a single end snapshot may precede the host switch");
+    NOW += 4000;
+    const stopped = legacy(200);
+    stopped.now_playing.is_playing = false;
+    SE.syncWithHostPeer(w,stopped);
+    assert.equal(w.currentTrack.videoId,C.videoId,"guest-selected radio can continue only after legacy host remains at EOF");
 }
 
 console.log("the host's song ending is not shown to guests as a track change...");

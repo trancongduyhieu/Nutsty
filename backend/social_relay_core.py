@@ -43,7 +43,7 @@ except (ImportError, ValueError):
 pc.configure_windows_ssl()
 
 NOTE_TTL_SECONDS = 86400  # 24 hours
-PRESENCE_ONLINE_THRESHOLD = 25.0  # seconds
+PRESENCE_ONLINE_THRESHOLD = 35.0  # seconds
 
 
 class SocialRelayCore:

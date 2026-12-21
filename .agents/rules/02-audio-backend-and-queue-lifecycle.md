@@ -30,15 +30,15 @@ Daemon phát nhạc, IPC mpv, YouTube Music engine và vòng đời hàng đợi
 
 ## 8. Friends 24h Notes, Listen Along & PlaybackEngine Consolidate
 - **PlaybackEngine (`components/playback_engine.js`)**: Tập trung toàn bộ logic `playOnlineTrack`, `playTrack`, `togglePlay`, `playNext`, `seekAudio`, `handlePlayerStatus` (bù trôi, sleep timer, auto-advance). `shell.qml` chỉ giữ 1-line delegates.
-- **Đồng bộ 2 chiều**: FIFO `/api/notes/events` (`join`, `leave`, `play`, `pause`, `seek`, `chat_message`) < 50ms. Drift: `expectedPos = np.position + elapsed`. Tua khi lệch > 0,45 s lúc đang phát (cooldown 900 ms); lệnh thủ công và lúc mở bài dùng 0,16 s. Không chỉnh tốc độ/cao độ để bù lệch.
+- **Đồng bộ 2 chiều**: FIFO `/api/notes/events` (`join`, `leave`, `play`, `pause`, `seek`, `chat_message`) < 50ms. Drift: `expectedPos = np.position + elapsed`. Lệch >1,5s qua 2 snapshot (≥5s sửa ngay), cooldown 10s; lệnh trực tiếp 0,16s. Giữ tốc độ/cao độ. Giữ bài khách chọn tới host xác nhận (tối đa 25s).
 - **Bẫy lỗi**: Host khi pause vẫn phải gửi `now_playing` kèm `is_playing: false` thay vì `null`. Cờ `isSyncingFromFriend` chặn loop phản hồi ngược. **Sự kiện kèm bài**: `play`/`pause`/`seek` gửi `listenSyncData` = `{videoId, position}`; khách bỏ qua sự kiện của bài khác (`_eventIsForOtherTrack`), pause dừng đúng vị trí host. Giờ host lệch giờ khách: `hostStampAgeSec` trừ độ lệch nhỏ nhất của 20 mẫu gần nhất (lọc min kiểu NTP).
-- **Hàng đợi Nghe Cùng** — khách có quyền điều khiển gửi hàng đợi khi chọn nguồn phát mới qua `track_change.queue`; host nhận, phát tiếp và đồng bộ `room_queue` khi có người vào hoặc hàng đợi đổi. Chỉ chia sẻ ID YouTube/URL SoundCloud phát được trên máy khác; khách chờ snapshot khớp với bài hiện tại, bỏ bản cũ hoặc từ người ngoài phòng và không tự chạy radio/auto-advance.
+- **Hàng đợi Nghe Cùng** — khách có quyền điều khiển gửi hàng đợi khi chọn nguồn phát mới qua `track_change.queue`; host nhận, phát tiếp và đồng bộ `room_queue` khi có người vào hoặc hàng đợi đổi. Chỉ chia sẻ ID YouTube/URL SoundCloud phát được trên máy khác; khách theo host, riêng host cũ thiếu queue: khách chọn bài được tạo radio, chỉ tiếp tục sau EOF hai phía. Đồng bộ bài không tự mở màn hình phát.
 - **Lặp bài khi EOF** — mpv về idle và mất file nên seek 0 không còn tác dụng. `handlePlayerStatus` dùng đường mở bài thông thường để phát lại khi hết bài (lặp một bài hoặc hàng đợi chỉ có một bài). Host gửi `restart: true` để khách mở lại cùng bài; Sleep Timer được ưu tiên. Test: `node scripts/test_playback_race.cjs`, `node --test scripts/test_listen_watch.cjs`.
 - **Footgun đổi bài**: mpv còn giữ bài cũ (đang pause) suốt lúc yt-dlp resolve bài mới, daemon ghi `prev_mpv_path`, bridge (`loading_verdict`) giữ loading tới khi path đổi; JS `armStaleStatusGuard` ghi `staleStatusPath`, `handlePlayerStatus` bỏ qua status của đường dẫn đó cho tới khi mpv mở file khác. Gán `totalDuration` **trước** `currentTrack` (lyric đọc đồng bộ). Test: `node scripts/test_playback_race.cjs`, `cargo test -p nutsty-bridge loading_tests`. Chi tiết: `.agents/footguns/`.
 
 ## 9. Cài Đặt (`nutsty_settings.json`) & Presence
 - `shell.qml` nạp qua `FileView` + timer `delayedSettingsRead` (100ms); Shuffle/Repeat chỉ phát signal để `shell.qml` gọi `saveSettings()`.
-- Presence: ngưỡng online 25s (`ONLINE_THRESHOLD_MS`); thoát app gọi `/api/users/offline` xóa `now_playing`, `last_active_at = 0`.
+- Presence: ngưỡng online 35s (`ONLINE_THRESHOLD_MS`); thoát app gọi `/api/users/offline` xóa `now_playing`, `last_active_at = 0`.
 
 ## 10. Spotify: Import Embed & Đồng Bộ Hai Chiều (`spotify_importer.py`, `spotify_sync*.py`, `spotify_web.py`)
 - **Import**: đọc `__NEXT_DATA__` của `open.spotify.com/embed/playlist/{id}`, không token, không 429.

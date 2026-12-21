@@ -346,7 +346,7 @@ class CloudRelayEngine:
             friends_list = []
             for r in friends_rows:
                 d = dict(r)
-                is_online = (now_ms - (d.get("last_active_at") or 0)) < 25000
+                is_online = (now_ms - (d.get("last_active_at") or 0)) < 35000
                 d["is_online"] = is_online
                 if not is_online:
                     d["now_playing"] = ""

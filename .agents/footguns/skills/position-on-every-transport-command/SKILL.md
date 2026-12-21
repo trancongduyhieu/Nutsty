@@ -11,7 +11,7 @@ phòng thẳng hàng mà không bắt ai chờ, nếu có đủ ba thứ:
 1. lệnh mang vị trí của host (`listenSyncData(win, position)`);
 2. vị trí đó được cộng thêm thời gian bản tin nằm trên đường, chỉ khi host đang phát
    (`peer-clock-offset-min-filter`);
-3. bên nhận chỉ seek khi vượt ngưỡng tương ứng, 0,45 s với snapshot/catch-up đang phát và 0,16 s với lệnh thủ công hoặc lúc mới mở bài.
+3. bên nhận chỉ seek khi vượt ngưỡng tương ứng, 1,5 s với snapshot/catch-up đang phát và 0,16 s với lệnh thủ công hoặc lúc mới mở bài.
 
 ```js
 // adapted: components/social_engine.js, receiver
@@ -35,9 +35,9 @@ seek không gây giật).
 `_eventPositionForMe` coi bài như đã mở và seek vào một bài đang loading. Thứ tự đúng là đọc,
 rồi đổi state, rồi hành động. Cùng họ với `assign-dependents-before-trigger-property`.
 
-**Lệch nhỏ không tự chỉnh tốc độ.** Đồng bộ định kỳ dùng `PLAYING_DRIFT_TOLERANCE_SEC = 0.45`;
+**Lệch nhỏ không tự chỉnh tốc độ.** Đồng bộ định kỳ dùng `PLAYING_DRIFT_TOLERANCE_SEC = 1.5`;
 lệnh trực tiếp và lần mở bài dùng `DRIFT_TOLERANCE_SEC = 0.16`. Snapshot đang phát chỉ tua khi
-vượt ngưỡng và qua cooldown 900 ms. Từng dùng tốc độ 0,98x/1,02x để bù lệch, gây thay đổi
+vượt ngưỡng qua hai snapshot khác nhau cùng chiều (hoặc ≥5 s), cooldown 10 s; mỗi snapshot chỉ sửa một lần. Từng dùng tốc độ 0,98x/1,02x để bù lệch, gây thay đổi
 cao độ khi liên kết tốc độ với cao độ. Bỏ hệ số đó và giữ hiệu ứng âm thanh người dùng đã chọn.
 Các ngưỡng được kiểm tra bằng `scripts/test_listen_watch.cjs`, chưa đo độ lệch giữa hai máy thật.
 

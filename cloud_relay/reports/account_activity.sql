@@ -29,10 +29,10 @@ signals AS (
                   AND neighbor.created_at BETWEEN u.created_at - 250 AND u.created_at + 250
                   AND lower(trim(neighbor.username)) IN ('', 'user', 'nutsty user', 'khách', 'guest')
         ) AS nearby_registration,
-        u.last_active_at >= unixepoch('now') * 1000 - 25000 AS online,
+        u.last_active_at >= unixepoch('now') * 1000 - 35000 AS online,
         CASE WHEN json_valid(u.now_playing)
              THEN json_extract(u.now_playing, '$.is_playing') = 1
-                  AND u.last_active_at >= unixepoch('now') * 1000 - 25000
+                  AND u.last_active_at >= unixepoch('now') * 1000 - 35000
              ELSE 0 END AS playing_now,
         COALESCE(s.listening_history, 0) AS listening_history,
         COALESCE(s.saved_music, 0) AS saved_music,

@@ -17,7 +17,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const DEFAULT_RELAY_URL: &str = "https://nutsty-global-relay.nutsty-global-relay.workers.dev";
 const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36 NutstyClient/1.0";
-const PRESENCE_ONLINE_THRESHOLD: f64 = 25.0;
+const PRESENCE_ONLINE_THRESHOLD: f64 = 35.0;
 const PLACEHOLDER_NAMES: [&str; 5] = ["", "User", "Nutsty User", "Khách", "Guest"];
 const INVALID_FALLBACK_NAMES: [&str; 5] = ["User", "Nutsty User", "Shiraori", "Khách", "Guest"];
 
@@ -266,7 +266,7 @@ fn now_playing(body: &str) -> Option<Value> {
 // Presence write skipping
 // ---------------------------------------------------------------------------------------------
 
-/// The relay counts a user as online for 25 s after their last presence write, so an unchanged
+/// The relay counts a user as online for 35 s after their last presence write, so an unchanged
 /// presence is still re-sent once this much time has passed.
 const PRESENCE_HEARTBEAT: Duration = Duration::from_secs(15);
 /// Listeners extrapolate the host's position from `position + (now - timestamp)`, so a write is

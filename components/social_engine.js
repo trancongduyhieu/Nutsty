@@ -180,7 +180,7 @@ function syncNowPlaying(win, force) {
 
 // ---------------------------------------------------------------------------------------------
 // One social poll (POST /api/social/tick): unread events every tick, presence when it changed or
-// every PRESENCE_HEARTBEAT_MS (under the relay's 25 s online window), the notes feed every
+// every PRESENCE_HEARTBEAT_MS (under the relay's 35 s online window), the notes feed every
 // notesEveryMs, and the Listen Along host's presence every tick while listening along.
 // One relay request per tick instead of three (Cloudflare free plan: 100k requests a day).
 // ---------------------------------------------------------------------------------------------
@@ -728,6 +728,24 @@ function applyNotesFeed(win, parsed, seqAtStart, skipHostSync) {
     }
 }
 
+// A guest selection stays pending until the host publishes the selected song.
+function waitingForGuestTrack(win, trackId, confirm) {
+    var pending = win.pendingGuestTrack;
+    if (!pending) return false;
+    if (!win.guestCanControlHost || Date.now() - pending.at >= 25000) {
+        win.pendingGuestTrack = null;
+        return false;
+    }
+    if (trackId !== pending.key) return true;
+    if (confirm) win.pendingGuestTrack = null;
+    return false;
+}
+
+function isLegacyRoomHost(win) {
+    var np = win.listeningAlongFriend && win.listeningAlongFriend.now_playing;
+    return Boolean(np && np.is_loading === undefined && np.next_video_id === undefined && !win.lastHostRoomQueueKey);
+}
+
 // Guest side of Listen Along: follow the host's reported song, play state and position
 // (position moved on by the time since the host stamped it, so a slow poll still lands on time).
 function syncWithHostPeer(win, updated) {
@@ -740,12 +758,20 @@ function syncWithHostPeer(win, updated) {
     if (np.allow_control !== undefined) {
         win.guestCanControlHost = Boolean(np.allow_control);
     }
+    var stamp = Number(np.timestamp) || 0;
+    if (stamp && stamp < (win.lastHostPresenceStamp || 0)) return;
+    var acknowledging = Boolean(win.pendingGuestTrack && _trackIdOf(np) === win.pendingGuestTrack.key);
+    if (waitingForGuestTrack(win, _trackIdOf(np), true)) return;
+    if (stamp) win.lastHostPresenceStamp = stamp;
+    var relayStamp = Number(updated.last_active_at) || 0;
+    if (relayStamp > 1e11) relayStamp /= 1000;
+    if (relayStamp) win.lastHostPresenceRelayAt = relayStamp;
     // A confirmed host switch is not a local action. Use its first ready snapshot
     // immediately, but never undo a later guest seek or switch to an older song.
     var lastAction = Math.max(win.lastTrackSwitchTimestamp || 0, win.lastLocalActionTimestamp || 0);
     var hostSwitch = lastAction && lastAction === win.lastHostSwitchTimestamp &&
         _trackIdOf(np) && _trackIdOf(np) === _trackIdOf(win.currentTrack);
-    if (!hostSwitch && win.guestCanControlHost && Date.now() - lastAction < 1800) {
+    if (!hostSwitch && !acknowledging && win.guestCanControlHost && Date.now() - lastAction < 1800) {
         return;
     }
     win.listeningAlongFriend = updated;
@@ -753,6 +779,8 @@ function syncWithHostPeer(win, updated) {
     var curVid = _trackIdOf(win.currentTrack);
 
     if (npVid && npVid !== curVid) {
+        win.legacyRoomSelectionKey = "";
+        win.legacyRoomEndSince = 0;
         win.isSyncingFromFriend = true;
         win.startListeningAlong(updated);
         applyPendingHostRoomQueue(win, win.currentTrack);
@@ -760,6 +788,38 @@ function syncWithHostPeer(win, updated) {
     } else if (npVid && curVid && npVid === curVid) {
         if (np.is_loading) return;
         win.isSyncingFromFriend = true;
+
+        var expectedPos = Number(np.position || 0);
+        var npAge = np.timestamp ? hostStampAgeSec(targetUserId || targetEmail || targetName || "", np.timestamp, win.totalDuration || 600, np.relay_ms) : 0;
+        if (np.is_playing === true) expectedPos += npAge;
+
+        if (win.idleAudioTrackKey === curVid && !win.isLoadingAudio) {
+            var duration = Number(np.duration || win.totalDuration) || 0;
+            var hostAtEnd = duration > 0 && Number(np.position) >= duration - 1;
+            if (hostAtEnd && isLegacyRoomHost(win) && win.guestCanControlHost &&
+                    win.legacyRoomSelectionKey === curVid && win.queueEndedKey !== curVid &&
+                    (win.currentTracks || []).some(t => _trackIdOf(t) !== curVid)) {
+                // An old host cannot publish a queue. Give it time to advance first.
+                if (!win.legacyRoomEndSince) win.legacyRoomEndSince = Date.now();
+                else if (Date.now() - win.legacyRoomEndSince >= 3500) {
+                    win.legacyRoomEndSince = 0;
+                    win.isSyncingFromFriend = false;
+                    win.playNext(false);
+                    return;
+                }
+            } else win.legacyRoomEndSince = 0;
+            if (np.is_playing && !hostAtEnd && (!duration || expectedPos < duration - 1) &&
+                    Date.now() - (win.lastIdleGuestReloadAt || 0) >= 8000) {
+                win.lastIdleGuestReloadAt = Date.now();
+                win.pendingListenAlongSeekPosition = expectedPos;
+                win.pendingListenAlongSeekAt = Date.now();
+                win.isPendingTrackSwitch = true;
+                if (_vidOf(win.currentTrack)) win.playOnlineTrack(win.currentTrack, false);
+                else win.playTrack(win.currentTrack);
+            }
+            win.isSyncingFromFriend = false;
+            return;
+        }
 
         if (np.is_playing === false && win.isPlaying === true) {
             win.isPlaying = false;
@@ -770,9 +830,6 @@ function syncWithHostPeer(win, updated) {
             Quickshell.execDetached(["python3", win.appDir + "/backend/player_daemon.py", "resume", win.currentTrack.path || ""]);
         }
 
-        var expectedPos = Number(np.position || 0);
-        var npAge = np.timestamp ? hostStampAgeSec(targetUserId || targetEmail || targetName || "", np.timestamp, win.totalDuration || 600, np.relay_ms) : 0;
-        if (np.is_playing === true) expectedPos += npAge;
         if (win.isLoadingAudio) {
             win.pendingListenAlongSeekPosition = expectedPos;
             win.pendingListenAlongSeekAt = np.is_playing ? Date.now() : 0;
@@ -789,14 +846,23 @@ function syncWithHostPeer(win, updated) {
             var openingSeek = hostSwitch && win.postLoadGraceTimestamp > 0 &&
                 Date.now() - win.postLoadGraceTimestamp < 3000 &&
                 Math.abs(win.lastSeekTimestamp - win.postLoadGraceTimestamp) < 30;
-            var cooldown = openingSeek ? 350 : 900;
+            var manualCatchup = win.lastManualSeekTimestamp && elapsed >= 0 && elapsed < 8000;
+            var periodic = np.is_playing === true && !openingSeek && !manualCatchup;
+            var cooldown = openingSeek ? 350 : (periodic ? 3000 : 900);
+            var periodicCooldown = !periodic || Date.now() - (win.lastDriftCorrectionAt || 0) >= 10000;
             if (!waitingForSeek && expectedPos >= 0) {
                 // Keep the selected audio rate and pitch intact. Ignore small jitter
                 // during playback; correct larger errors with a bounded seek cadence.
                 var tolerance = np.is_playing === true && !openingSeek ?
                     PLAYING_DRIFT_TOLERANCE_SEC : DRIFT_TOLERANCE_SEC;
-                if (drift > tolerance && Date.now() - (win.lastSeekTimestamp || 0) >= cooldown) {
+                var settled = !periodic || stablePlayingDrift(win, np, expectedPos - win.currentTime);
+                if (settled && periodicCooldown && drift > tolerance && Date.now() - (win.lastSeekTimestamp || 0) >= cooldown) {
                     win.seekLocalOnly(expectedPos);
+                    win.periodicDrift = null;
+                    if (periodic) {
+                        win.lastDriftCorrectionStamp = stamp;
+                        win.lastDriftCorrectionAt = Date.now();
+                    }
                 }
             }
         }
@@ -808,7 +874,25 @@ function syncWithHostPeer(win, updated) {
 // Explicit transport and first audio use the tighter tolerance. Periodic playing
 // snapshots allow small network jitter without audible rate changes or repeated seeks.
 var DRIFT_TOLERANCE_SEC = 0.16;
-var PLAYING_DRIFT_TOLERANCE_SEC = 0.45;
+var PLAYING_DRIFT_TOLERANCE_SEC = 1.5;
+
+// Presence is sampled, so a repeated poll is not independent evidence of drift.
+function stablePlayingDrift(win, np, drift) {
+    var stamp = Number(np.timestamp) || 0;
+    var key = _trackIdOf(np);
+    if (Math.abs(drift) <= PLAYING_DRIFT_TOLERANCE_SEC) {
+        win.periodicDrift = null;
+        return false;
+    }
+    if (stamp && stamp === win.lastDriftCorrectionStamp) return false;
+    if (!stamp || Math.abs(drift) >= 5) return true;
+    var previous = win.periodicDrift;
+    if (!previous || previous.key !== key || previous.drift * drift <= 0) {
+        win.periodicDrift = {key: key, stamp: stamp, drift: drift};
+        return false;
+    }
+    return stamp !== previous.stamp;
+}
 
 function _vidOf(trk) {
     if (!trk) return "";
@@ -881,6 +965,8 @@ function applyRoomQueue(win, tracks, current) {
         previous.every((t, index) => _trackIdOf(t) === _trackIdOf(queue[index]));
     if (guest) {
         win.lastHostRoomQueueKey = JSON.stringify(queue.map(_trackIdOf));
+        win.legacyRoomSelectionKey = "";
+        win.legacyRoomEndSince = 0;
         win.upNext = [];
         win.playingPlaylistId = "";
         win.playingSourceTitle = "";
@@ -1209,6 +1295,7 @@ function handleSocialEvents(win, events) {
             var role = sessionRole(win, ev);
             if (!role) continue;
             if (_eventIsForOtherTrack(win, ev)) continue;
+            if (role === "host" && waitingForGuestTrack(win, _eventTrackId(ev), false)) continue;
             if (role === "listener" && !win.allowCoListenerControl) {
                 _forceResyncUnauthorizedGuest(win, ev);
                 continue;
@@ -1216,6 +1303,11 @@ function handleSocialEvents(win, events) {
             win.lastLocalActionTimestamp = Date.now();
             // Read before the pause below clears isLoadingAudio (no seek into a song still loading)
             var pPos = _eventPositionForMe(win, ev);
+            if (role === "host" && !(ev.data && ev.data.sync)) {
+                win.legacyRoomSelectionKey = "";
+                win.legacyRoomEndSince = 0;
+            }
+            if (role === "host" && win.idleAudioTrackKey && win.idleAudioTrackKey === _trackIdOf(win.currentTrack)) continue;
             if (win.isPlaying) {
                 win.isSyncingFromFriend = true;
                 win.isPlaying = false;
@@ -1238,12 +1330,14 @@ function handleSocialEvents(win, events) {
                 continue;
             }
             if (_eventIsForOtherTrack(win, ev)) continue;
+            if (role === "host" && waitingForGuestTrack(win, _eventTrackId(ev), false)) continue;
             // A redundant host play while opening the new song must not block
             // the matching watch response behind the local-action guard.
             if (role === "host" && win.isPlaying && win.isLoadingAudio &&
                     win.lastHostSwitchTimestamp && win.lastHostSwitchTimestamp === win.lastLocalActionTimestamp) continue;
             win.lastLocalActionTimestamp = Date.now();
             var plPos = _eventPositionForMe(win, ev);
+            if (role === "host" && win.idleAudioTrackKey && win.idleAudioTrackKey === _trackIdOf(win.currentTrack)) continue;
             var playTolerance = win.isPlaying && ev.data && ev.data.sync ?
                 PLAYING_DRIFT_TOLERANCE_SEC : DRIFT_TOLERANCE_SEC;
             if (plPos >= 0 && Math.abs(win.currentTime - plPos) > playTolerance) {
@@ -1269,6 +1363,7 @@ function handleSocialEvents(win, events) {
             }
             // A seek made on the previous song, arriving after the switch
             if (_eventIsForOtherTrack(win, ev)) continue;
+            if (role === "host" && waitingForGuestTrack(win, _eventTrackId(ev), false)) continue;
             var key = seekKey(ev);
             if (key) {
                 var stamps = win.receivedSeekStamps || {};
@@ -1287,6 +1382,7 @@ function handleSocialEvents(win, events) {
                 }
                 continue;
             }
+            if (role === "host" && win.idleAudioTrackKey && win.idleAudioTrackKey === _trackIdOf(win.currentTrack)) continue;
             var sPos = (ev.data && ev.data.position !== undefined) ? Number(ev.data.position) : (ev.position !== undefined ? Number(ev.position) : -1);
             if (sPos >= 0) sPos += _eventTransitSec(win, ev);
             // A catch-up (or an older host's seek, which has no `at`) that lands where we already are:
@@ -1312,6 +1408,7 @@ function handleSocialEvents(win, events) {
             }
         } else if (ev.event === "room_queue") {
             if (sessionRole(win, ev) !== "host" || !ev.data || !Array.isArray(ev.data.queue)) continue;
+            if (waitingForGuestTrack(win, ev.data.trackId, false)) continue;
             var roomQueueAt = Number(ev.data.queue_at) || 0;
             if (roomQueueAt < (win.lastHostRoomQueueAt || 0)) continue;
             if (ev.data.trackId === _trackIdOf(win.currentTrack)) {
@@ -1330,7 +1427,12 @@ function handleSocialEvents(win, events) {
             if (ev.data && ev.data.track && canAcceptTrackChange) {
                 var newTrk = ev.data.track;
                 var newVid = _trackIdOf(newTrk);
+                if (tcRole === "host" && waitingForGuestTrack(win, newVid, false)) continue;
                 var myVid = _trackIdOf(win.currentTrack);
+                // The event and the presence update share the relay clock. A queued event
+                // describing a superseded song cannot replace a newer accepted snapshot.
+                if (tcRole === "host" && newVid !== myVid && ev.timestamp &&
+                        ev.timestamp < (win.lastHostPresenceRelayAt || 0)) continue;
                 var transferred = tcRole === "host" ? acceptHostRoomQueue(win, ev.data, newTrk) :
                     applyRoomQueue(win, ev.data.queue, newTrk);
                 if (tcRole === "host" && !transferred) applyPendingHostRoomQueue(win, newTrk);
@@ -1343,6 +1445,10 @@ function handleSocialEvents(win, events) {
                     win.currentTracks = [newTrk];
                 }
                 if (newVid !== myVid || (tcRole === "host" && ev.data.restart === true)) {
+                    if (tcRole === "host" && newVid !== myVid) {
+                        win.legacyRoomSelectionKey = "";
+                        win.legacyRoomEndSince = 0;
+                    }
                     win.isSyncingFromFriend = true;
                     // Start near the sender even before the first post-load presence arrives.
                     // A backed-up queue is unreliable: let the live host snapshot recover it.
@@ -1685,6 +1791,14 @@ function startListeningAlong(win, friend) {
         from_id: friend.user_id || friend.id, from_email: friend.user_email || friend.email, from_tag: friend.tag
     });
     if (!wasAlreadyListening) {
+        win.pendingGuestTrack = null;
+        win.lastHostPresenceStamp = 0;
+        win.lastHostPresenceRelayAt = 0;
+        win.lastDriftCorrectionStamp = 0;
+        win.lastDriftCorrectionAt = 0;
+        win.periodicDrift = null;
+        win.legacyRoomSelectionKey = "";
+        win.legacyRoomEndSince = 0;
         win.lastHostRoomQueueAt = 0;
         win.lastHostRoomQueueKey = "";
         win.pendingHostRoomQueue = null;
@@ -1761,7 +1875,7 @@ function startListeningAlong(win, friend) {
             win.isSyncingFromFriend = false;
         }
     }
-    win.isNowPlayingOpen = true;
+    if (!wasAlreadyListening) win.isNowPlayingOpen = true;
     if (friend.now_playing && friend.now_playing.allow_control !== undefined) {
         win.guestCanControlHost = Boolean(friend.now_playing.allow_control);
     } else if (!wasAlreadyListening) {
@@ -1882,6 +1996,9 @@ function exitListeningAlong(win) {
     var friendEmail = friend.tag || friend.user_id || friend.user_email || "";
     var friendName = friend.user_name || I18n.tr("Bạn bè", "Friend");
     win.listeningAlongFriend = null;
+    win.pendingGuestTrack = null;
+    win.legacyRoomSelectionKey = "";
+    win.legacyRoomEndSince = 0;
     win.showToast(I18n.tr("Đã rời chế độ nghe cùng với " + friendName, "Left listen along with " + friendName));
     if (friendEmail) {
         win.sendSocialEventFast("leave", friendEmail);

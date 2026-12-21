@@ -121,6 +121,23 @@ test('a guest keeps the original playback speed and seeks only for meaningful dr
     assert.equal(seeks.length, 1);
 });
 
+test('periodic drift needs two distinct host reports and corrects each report at most once', () => {
+    const { win, engine } = setup({ user_id: 'A' });
+    const seeks = [];
+    const clock = Date.now();
+    Object.assign(win, {currentTrack:{videoId:'song'}, isPlaying:true, currentTime:10,
+        seekLocalOnly:pos => seeks.push(pos)});
+    const follow = (position, timestamp) => engine.syncWithHostPeer(win, {user_id:'A',
+        now_playing:{videoId:'song', is_playing:true, position, timestamp}});
+    follow(12, clock / 1000);
+    follow(12, clock / 1000);
+    assert.deepEqual(seeks, []);
+    follow(12, (clock + 1000) / 1000);
+    assert.deepEqual(seeks, [12]);
+    follow(20, (clock + 1000) / 1000);
+    assert.deepEqual(seeks, [12]);
+});
+
 test('quiet join catch-up ignores a small playing drift but a manual command still aligns it', () => {
     const { win, engine } = setup({ user_id: 'A' });
     const seeks = [];

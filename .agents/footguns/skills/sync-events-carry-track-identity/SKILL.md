@@ -64,7 +64,7 @@ mặc dù ID bài không đổi.
 **Hàng đợi của phòng do host quản lý.** Khi khách có quyền chọn một nguồn mới, `track_change.queue`
 mang danh sách bài có thể phát trên cả hai máy. Host tiếp nhận và phát tiếp, đồng bộ
 `room_queue` khi vào phòng hoặc hàng đợi thay đổi. Nếu khách chỉ lướt tiếp trong hàng đợi
-đã nhận từ host, không gửi lại bản cũ của cả hàng đợi. Khách không tự tạo radio.
+đã nhận từ host, không gửi lại bản cũ của cả hàng đợi. Khách theo queue host. Ngoại lệ host cũ thiếu queue: khách có quyền chọn bài có thể tạo radio và tiếp tục khi cả hai đến EOF, host vẫn ở bài cũ sau thời gian chờ.
 Snapshot phải đến từ host của phòng, có ID bài phù hợp và thứ tự thời gian hợp lệ.
 
 ## Verifying it

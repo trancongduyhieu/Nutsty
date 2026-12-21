@@ -3,6 +3,8 @@
  * Fully Serverless Backend on Cloudflare Edge + D1 SQLite
  */
 
+const ONLINE_THRESHOLD_MS = 35000;
+
 function jsonResponse(data, status = 200) {
   return new Response(JSON.stringify(data), {
     status,
@@ -107,7 +109,6 @@ async function buildNotesFeed(db, caller, userId) {
     .bind(userId, now, userId, userId)
     .all();
 
-  const ONLINE_THRESHOLD_MS = 25000;
   const notesList = (friendsWithNotes.results || []).map((row) => {
     let trk = null;
     if (row.note_track) {
@@ -857,7 +858,6 @@ export default {
           .all();
 
         const now = Date.now();
-        const ONLINE_THRESHOLD_MS = 25000;
         const processedFriends = (friendsQuery.results || []).map((u) => {
           const isOnline = (now - (u.last_active_at || 0)) < ONLINE_THRESHOLD_MS;
           let npVal = "";
@@ -1190,7 +1190,7 @@ export default {
             .bind(user_id, user_id, user_id, body.watch)
             .first();
           if (w) {
-            const isOnline = (now - (w.last_active_at || 0)) < 25000;
+            const isOnline = (now - (w.last_active_at || 0)) < ONLINE_THRESHOLD_MS;
             let npVal = "";
             if (isOnline && w.now_playing) {
               try {

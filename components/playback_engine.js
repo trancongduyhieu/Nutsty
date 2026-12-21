@@ -480,6 +480,7 @@ function playOnlineTrack(win, trk, startRadio, radioProc, prewarmTimer, pollTime
     var hasLocalFile = Boolean(localMatch && localMatch.path);
 
     win.trackChangeTimestamp = Date.now();
+    win.idleAudioTrackKey = "";
     win.postLoadGraceTimestamp = Date.now();
     // AutoMix switch: the incoming song is not audible until the blend point. Stay "loading" so the
     // blend clock drives the time, and keep the length already measured for it
@@ -531,6 +532,9 @@ function playOnlineTrack(win, trk, startRadio, radioProc, prewarmTimer, pollTime
         if (win.listeningAlongFriend && win.guestCanControlHost) {
             var hostTarget = win.listeningAlongFriend.tag || win.listeningAlongFriend.user_id || win.listeningAlongFriend.user_email || "";
             if (hostTarget) {
+                win.pendingGuestTrack = {key: trackKeyOf(trk), at: Date.now()};
+                win.legacyRoomSelectionKey = trackKeyOf(trk);
+                win.legacyRoomEndSince = 0;
                 win.sendSocialEventFast("track_change", hostTarget, tcPayload);
             }
         }
@@ -558,7 +562,7 @@ function playOnlineTrack(win, trk, startRadio, radioProc, prewarmTimer, pollTime
     if (radioProc) {
         radioProc.running = false;
         radioProc.targetVid = "";
-        if (!isListenAlongGuest(win) && (startRadio || (!win.playingPlaylistId && (!win.currentTracks || win.currentTracks.length <= 1))) && rVid) {
+        if ((!isListenAlongGuest(win) || legacyGuestRadio(win)) && (startRadio || (!win.playingPlaylistId && (!win.currentTracks || win.currentTracks.length <= 1))) && rVid) {
             radioProc.targetVid = rVid;
             radioProc.command = ["python3", "-u", win.appDir + "/backend/ytmusic_helper.py", "radio", rVid];
             radioProc.running = true;
@@ -600,6 +604,7 @@ function playTrack(win, trk, pollTimer) {
     var currentEpoch = win.playEpoch;
 
     win.trackChangeTimestamp = Date.now();
+    win.idleAudioTrackKey = "";
     win.postLoadGraceTimestamp = Date.now();
     var mixSwitch = isMixSwitchTo(win, trk);
     var keptDur = mixSwitch ? win.totalDuration : 0;
@@ -632,6 +637,9 @@ function playTrack(win, trk, pollTimer) {
         if (win.listeningAlongFriend && win.guestCanControlHost) {
             var hostTarget2 = win.listeningAlongFriend.tag || win.listeningAlongFriend.user_id || win.listeningAlongFriend.user_email || "";
             if (hostTarget2) {
+                win.pendingGuestTrack = {key: trackKeyOf(trk), at: Date.now()};
+                win.legacyRoomSelectionKey = trackKeyOf(trk);
+                win.legacyRoomEndSince = 0;
                 win.sendSocialEventFast("track_change", hostTarget2, tcPayload2);
             }
         }
@@ -708,6 +716,9 @@ function triggerRapidTrackSwitch(win, targetTrack) {
         __NutstyBridge.pauseImmediate();
     } else {
         Quickshell.execDetached([win.appDir + "/bin/nutsty-bridge", "pause"]);
+    }
+    if (isListenAlongGuest(win) && win.guestCanControlHost && !win.isSyncingFromFriend) {
+        win.pendingGuestTrack = {key: trackKeyOf(targetTrack), at: Date.now()};
     }
     armStaleStatusGuard(win, win.currentTrack, targetTrack);
     win.currentTime = 0.0;
@@ -1403,6 +1414,7 @@ function recoverMidSongDrop(win, s) {
     var key = trackKeyOf(win.currentTrack) + "@" + (win.trackChangeTimestamp || 0);
     if (!isMidSongDrop(win, s) || win.streamRecoverKey === key) return false;
     win.streamRecoverKey = key;
+    win.streamRecoverAt = Date.now();
     Quickshell.execDetached(["python3", win.appDir + "/backend/player_daemon.py", "stream_failed", String(win.currentTime)]);
     return true;
 }
@@ -1471,13 +1483,18 @@ function handlePlayerStatus(win, data, listenAlongSeekSafetyTimer, sessionFileVi
                 // Still the previous song: only the "new song never opened" timeout applies
                 if (win.isLoadingAudio && Date.now() - win.trackChangeTimestamp > 25000) {
                     win.isLoadingAudio = false;
-                    if (!skipUnplayable(win)) win.isPlaying = false;
+                    if (!skipUnplayable(win)) {
+                        win.isPlaying = false;
+                        win.lastSyncTimestamp = 0;
+                        win.idleAudioTrackKey = trackKeyOf(win.currentTrack);
+                    }
                 }
                 return;
             }
             if (s.path) win.staleStatusPath = "";
         }
         if (s.path) {
+            win.idleAudioTrackKey = "";
             win.lastMpvPath = s.path;
             win.lastMpvPathKey = trackKeyOf(win.currentTrack);
         }
@@ -1500,7 +1517,11 @@ function handlePlayerStatus(win, data, listenAlongSeekSafetyTimer, sessionFileVi
         if (win.isLoadingAudio) {
             if (elapsed > 25000 || loadFailed(win, s, elapsed)) {
                 win.isLoadingAudio = false;
-                if (!skipUnplayable(win)) win.isPlaying = false;
+                if (!skipUnplayable(win)) {
+                    win.isPlaying = false;
+                    win.lastSyncTimestamp = 0;
+                    win.idleAudioTrackKey = trackKeyOf(win.currentTrack);
+                }
                 return;
             }
             var hasStarted = Boolean((s.is_playing && (s.time_pos > 0.05 || !s.is_loading)) || (s.time_pos && s.time_pos > 0.3));
@@ -1574,16 +1595,16 @@ function handlePlayerStatus(win, data, listenAlongSeekSafetyTimer, sessionFileVi
                         win.lastSyncTimestamp = 0;
                     }
                 } else {
-                    // MPV is buffering, seeking or demuxing transition
-                    // Do NOT force isPlaying = false if MPV is not paused and track is active or during seek grace
+                    // Keep playback intent during buffering, seeking or stream recovery.
                     if (recoverMidSongDrop(win, s)) {
                         // mpv went idle mid-song: the backend reloads from YouTube at this second
-                    } else if (!s.is_paused && (s.filename || seekGrace || win.isPlaying)) {
-                        // Maintain playing intent while buffering
-                    } else if (!s.filename && !s.path) {
+                    } else if (!s.is_loading && !s.filename && !s.path && !seekGrace &&
+                            Date.now() - (win.streamRecoverAt || 0) >= 6000) {
                         var switchElapsed = Date.now() - (win.trackChangeTimestamp || 0);
-                        if (switchElapsed > 6000 && !win.isLoadingAudio) {
+                        if ((switchElapsed > 6000 || (win.totalDuration > 0 && win.currentTime >= win.totalDuration - 1)) && !win.isLoadingAudio) {
                             win.isPlaying = false;
+                            win.lastSyncTimestamp = 0;
+                            win.idleAudioTrackKey = trackKeyOf(win.currentTrack);
                         }
                     }
                 }
@@ -1756,8 +1777,14 @@ function handlePlayerStatus(win, data, listenAlongSeekSafetyTimer, sessionFileVi
     }
 }
 
+function legacyGuestRadio(win) {
+    return isListenAlongGuest(win) && win.guestCanControlHost &&
+        win.legacyRoomSelectionKey === trackKeyOf(win.currentTrack) &&
+        typeof win.isLegacyRoomHost === "function" && win.isLegacyRoomHost();
+}
+
 function handleRadioResponse(win, data, expectedVid) {
-    if (isListenAlongGuest(win)) return;
+    if (isListenAlongGuest(win) && !legacyGuestRadio(win)) return;
     try {
         // Ignore stale radio results if the user already switched to another track or fixed collection
         if (expectedVid !== undefined) {

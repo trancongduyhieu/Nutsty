@@ -734,6 +734,17 @@ Scope {
     property real lastNowPlayingSyncTime: 0
     property bool isFetchingNotesFast: false
     property bool isSyncingFromFriend: false
+    property var pendingGuestTrack: null
+    property double lastHostPresenceStamp: 0
+    property double lastHostPresenceRelayAt: 0
+    property var periodicDrift: null
+    property double lastDriftCorrectionStamp: 0
+    property double lastDriftCorrectionAt: 0
+    property double streamRecoverAt: 0
+    property string legacyRoomSelectionKey: ""
+    property double legacyRoomEndSince: 0
+    property string idleAudioTrackKey: ""
+    property double lastIdleGuestReloadAt: 0
     property string lastHostRoomQueueKey: ""
     property double lastHostRoomQueueAt: 0
     property var pendingHostRoomQueue: null
@@ -6466,6 +6477,7 @@ Scope {
         win.keepUpNext();
         if (win.activeCoListeners.length > 0) roomQueueSyncTimer.restart();
     }
+    function isLegacyRoomHost() { return SocialEngine.isLegacyRoomHost(win); }
     function roomQueueForTrackChange(track) {
         return SocialEngine.roomQueueForTrackChange(win, track);
     }
