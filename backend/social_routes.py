@@ -17,6 +17,7 @@ try:
         get_nutsty_config_dir,
         resolve_profile_suffix,
         ensure_cloud_identity,
+        cloud_identity_lock,
         save_cloud_identity,
         load_notes_vault,
         save_notes_vault,
@@ -32,6 +33,7 @@ except (ImportError, ValueError):
         get_nutsty_config_dir,
         resolve_profile_suffix,
         ensure_cloud_identity,
+        cloud_identity_lock,
         save_cloud_identity,
         load_notes_vault,
         save_notes_vault,
@@ -57,7 +59,8 @@ def handle_get_friends(handler, query):
 
     relay_res = GLOBAL_RELAY_CLIENT.get_friends(caller_ident["user_id"], caller_ident["secret_key"])
     if relay_res and relay_res.get("unauthorized"):
-        caller_ident = ensure_cloud_identity(suffix, fallback_name=preferred_name or None, force_recreate=True)
+        caller_ident = ensure_cloud_identity(suffix, fallback_name=preferred_name or None, force_recreate=True,
+                                              rejected_user_id=caller_ident["user_id"])
         relay_res = GLOBAL_RELAY_CLIENT.get_friends(caller_ident["user_id"], caller_ident["secret_key"])
     friends_data = []
     feed_notes = SOCIAL_RELAY_CORE._notes_cache or {}
@@ -296,7 +299,7 @@ def social_tick(req_data):
     if GLOBAL_RELAY_CLIENT.is_external() and now >= _TICK_UNSUPPORTED_UNTIL:
         res = GLOBAL_RELAY_CLIENT.social_tick(ident["user_id"], ident["secret_key"], relay)
         if res and res.get("unauthorized"):
-            ident = ensure_cloud_identity(suffix, force_recreate=True)
+            ident = ensure_cloud_identity(suffix, force_recreate=True, rejected_user_id=ident["user_id"])
             res = GLOBAL_RELAY_CLIENT.social_tick(ident["user_id"], ident["secret_key"], relay)
         if res and res.get("error") == "Endpoint not found":
             _TICK_UNSUPPORTED_UNTIL = now + 600
@@ -345,6 +348,7 @@ def handle_post_social_tick(handler, req_data):
     handler._send_json(social_tick(req_data or {}), 200)
 
 
+@cloud_identity_lock()
 def handle_post_update_profile(handler, req_data):
     profile = req_data.get("profile", "")
     user_email = req_data.get("user_email", "")
@@ -390,6 +394,7 @@ def handle_post_update_profile(handler, req_data):
         handler._send_json(res, 409 if res.get("suggested_discriminator") else 400)
 
 
+@cloud_identity_lock()
 def handle_post_regenerate_pin(handler, req_data):
     profile = req_data.get("profile", "")
     user_email = req_data.get("user_email", "")

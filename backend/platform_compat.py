@@ -380,8 +380,9 @@ class InterprocessLock:
     from spawning mpv at the same moment.
     """
 
-    def __init__(self, path):
+    def __init__(self, path, strict=False):
         self.path = str(path)
+        self.strict = strict
         self._fh = None
 
     def __enter__(self):
@@ -390,17 +391,23 @@ class InterprocessLock:
             if IS_WINDOWS:
                 import msvcrt
                 self._fh.seek(0)
+                deadline = time.monotonic() + 60.0
                 while True:
                     try:
                         msvcrt.locking(self._fh.fileno(), msvcrt.LK_LOCK, 1)
                         break
                     except OSError:
+                        if self.strict and time.monotonic() >= deadline:
+                            raise
                         time.sleep(0.05)
             else:
                 import fcntl
                 fcntl.flock(self._fh.fileno(), fcntl.LOCK_EX)
         except Exception:
-            pass
+            if self.strict:
+                self._fh.close()
+                self._fh = None
+                raise
         return self
 
     def __exit__(self, *exc):

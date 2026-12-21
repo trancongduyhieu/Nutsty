@@ -173,7 +173,7 @@ class SocialRelayCore:
                 res = self.transport.get_notes(caller_uid, caller_secret)
                 if res and res.get("unauthorized"):
                     suffix = resolve_profile_suffix(profile, user_email)
-                    caller = ensure_cloud_identity(suffix, force_recreate=True)
+                    caller = ensure_cloud_identity(suffix, force_recreate=True, rejected_user_id=caller_uid)
                     caller_uid = caller.get("user_id", "")
                     caller_secret = caller.get("secret_key", "")
                     res = self.transport.get_notes(caller_uid, caller_secret)

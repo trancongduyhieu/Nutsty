@@ -699,6 +699,7 @@ def create_link_code(profile=""):
     return res
 
 
+@crc.cloud_identity_lock()
 def claim_link_code(profile, code):
     """Make this device use the account that showed `code`. Local data is merged on the next sync."""
     suffix = _suffix(profile)
@@ -733,42 +734,43 @@ def detach_device(profile=""):
     with _sync_lock(suffix) as ok:
         if not ok:
             return {"success": False, "error": "busy"}
-        old = crc.load_cloud_identity(suffix) or {}
-        st = _load_state(suffix)
-        if old.get("user_id") and old.get("secret_key"):
-            # Tell the old account this device left, so the others stop counting it as linked
-            gone = _push_items(old, st, [{"kind": "device", "item_id": st["device_id"], "deleted": True,
-                                          "updated_at": _now_ms()}])
-            if gone is None:
+        with crc.cloud_identity_lock():
+            old = crc.load_cloud_identity(suffix) or {}
+            st = _load_state(suffix)
+            if old.get("user_id") and old.get("secret_key"):
+                # Tell the old account this device left, so the others stop counting it as linked
+                gone = _push_items(old, st, [{"kind": "device", "item_id": st["device_id"], "deleted": True,
+                                              "updated_at": _now_ms()}])
+                if gone is None:
+                    return {"success": False, "error": "offline"}
+            home = _load_home(suffix)
+            if home:
+                # Back to the account this device had before linking; the server makes a new one if it is gone
+                res = crc.GLOBAL_RELAY_CLIENT.register(username=home.get("username") or "Nutsty User",
+                                                       avatar_url=home.get("avatar_url") or "",
+                                                       client_secret=home["secret_key"], user_id=home["user_id"])
+            else:
+                res = crc.GLOBAL_RELAY_CLIENT.register(username=old.get("username") or "Nutsty User",
+                                                       avatar_url=old.get("avatar_url") or "")
+            u = (res or {}).get("user") or {}
+            if not (res or {}).get("success") or not u.get("id") or not res.get("secret_key"):
                 return {"success": False, "error": "offline"}
-        home = _load_home(suffix)
-        if home:
-            # Back to the account this device had before linking; the server makes a new one if it is gone
-            res = crc.GLOBAL_RELAY_CLIENT.register(username=home.get("username") or "Nutsty User",
-                                                   avatar_url=home.get("avatar_url") or "",
-                                                   client_secret=home["secret_key"], user_id=home["user_id"])
-        else:
-            res = crc.GLOBAL_RELAY_CLIENT.register(username=old.get("username") or "Nutsty User",
-                                                   avatar_url=old.get("avatar_url") or "")
-        u = (res or {}).get("user") or {}
-        if not (res or {}).get("success") or not u.get("id") or not res.get("secret_key"):
-            return {"success": False, "error": "offline"}
-        restored = bool(home) and u["id"] == home["user_id"]
-        ident = {"user_id": u["id"], "secret_key": res["secret_key"], "username": u.get("username", ""),
-                 "discriminator": u.get("discriminator", ""), "tag": u.get("tag", ""),
-                 "avatar_url": u.get("avatar_url", ""), "created_at": int(u.get("created_at") or _now_ms()),
-                 "custom_username": bool((home if restored else old).get("custom_username"))}
-        crc.save_cloud_identity(ident, suffix)
-        if home:
-            try:
-                os.remove(_home_path(suffix))
-            except OSError:
-                pass
-        # The new account is empty: the next sync sends everything here (see _sync_locked)
-        st.update({"user_id": "", "cursor": 0, "remote_progress": None, "last_error": "",
-                   "devices": {}, "device_sent": ""})
-        _save_state(suffix, st)
-        return {"success": True, "tag": ident["tag"], "restored": restored}
+            restored = bool(home) and u["id"] == home["user_id"]
+            ident = {"user_id": u["id"], "secret_key": res["secret_key"], "username": u.get("username", ""),
+                     "discriminator": u.get("discriminator", ""), "tag": u.get("tag", ""),
+                     "avatar_url": u.get("avatar_url", ""), "created_at": int(u.get("created_at") or _now_ms()),
+                     "custom_username": bool((home if restored else old).get("custom_username"))}
+            crc.save_cloud_identity(ident, suffix)
+            if home:
+                try:
+                    os.remove(_home_path(suffix))
+                except OSError:
+                    pass
+            # The new account is empty: the next sync sends everything here (see _sync_locked)
+            st.update({"user_id": "", "cursor": 0, "remote_progress": None, "last_error": "",
+                       "devices": {}, "device_sent": ""})
+            _save_state(suffix, st)
+            return {"success": True, "tag": ident["tag"], "restored": restored}
 
 
 # ---------------------------------------------------------------------------

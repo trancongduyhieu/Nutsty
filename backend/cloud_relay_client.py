@@ -3,6 +3,7 @@
 Nutsty Cloud Relay Client, Local SQLite D1 Engine, and Identity/Vault Single Source of Truth (SSOT).
 Extracted from auth_server.py for clean modularity and CodeGraph AST indexing.
 """
+import contextlib
 import os
 import sys
 import json
@@ -12,6 +13,8 @@ import uuid
 import random
 import sqlite3
 import ssl
+import tempfile
+import threading
 import urllib.request
 import urllib.error
 import urllib.parse
@@ -396,19 +399,44 @@ class CloudRelayEngine:
             return {"success": True}
 
 
+_IDENTITY_THREAD_LOCK = threading.RLock()
+_IDENTITY_LOCK_STATE = threading.local()
+
+
+@contextlib.contextmanager
+def cloud_identity_lock():
+    """Serialize identity changes across Python workers, CLI processes and threads.
+
+    All profiles share this lock because a 401 can invalidate the same linked account
+    in several profile files. HTTP error handling can reenter it during registration.
+    """
+    with _IDENTITY_THREAD_LOCK:
+        if getattr(_IDENTITY_LOCK_STATE, "held", False):
+            yield
+            return
+        path = os.path.join(get_nutsty_config_dir(), "nutsty_cloud_identity.lock")
+        with pc.InterprocessLock(path, strict=True):
+            _IDENTITY_LOCK_STATE.held = True
+            try:
+                yield
+            finally:
+                _IDENTITY_LOCK_STATE.held = False
+
+
 def invalidate_cloud_identity_by_user_id(user_id):
     if not user_id:
         return
-    d = get_nutsty_config_dir()
-    for p in glob.glob(os.path.join(d, "nutsty_cloud_identity*.json")):
-        try:
-            with open(p, "r", encoding="utf-8") as f:
-                data = json.load(f)
-            if data.get("user_id") == user_id:
-                os.remove(p)
-                sys.stderr.write(f"[CloudRelayClient] Removed invalid/unauthorized cloud identity: {p}\n")
-        except Exception:
-            pass
+    with cloud_identity_lock():
+        d = get_nutsty_config_dir()
+        for p in glob.glob(os.path.join(d, "nutsty_cloud_identity*.json")):
+            try:
+                with open(p, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                if data.get("user_id") == user_id:
+                    os.remove(p)
+                    sys.stderr.write(f"[CloudRelayClient] Removed invalid/unauthorized cloud identity: {p}\n")
+            except Exception:
+                pass
 
 
 _LAST_CLOUD_ERROR_LOG = 0
@@ -762,12 +790,33 @@ def load_cloud_identity(profile_suffix=""):
 
 def save_cloud_identity(data, profile_suffix=""):
     p = get_cloud_identity_path(profile_suffix)
-    try:
-        with open(p, "w", encoding="utf-8") as f:
-            json.dump(data, f, indent=2, ensure_ascii=False)
-        os.chmod(p, 0o600)
-    except Exception:
-        pass
+    with cloud_identity_lock():
+        tmp = None
+        try:
+            fd, tmp = tempfile.mkstemp(prefix=os.path.basename(p) + ".", suffix=".tmp", dir=os.path.dirname(p))
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(data, f, indent=2, ensure_ascii=False)
+                f.flush()
+                os.fsync(f.fileno())
+            # The old identity remains readable until the replacement is complete.
+            # Windows readers can briefly hold the destination open.
+            for attempt in range(3):
+                try:
+                    os.replace(tmp, p)
+                    return True
+                except PermissionError:
+                    if attempt == 2:
+                        raise
+                    time.sleep(0.05)
+        except (OSError, TypeError, ValueError) as e:
+            sys.stderr.write(f"[CloudRelayClient] Identity save failed: {e}\n")
+            return False
+        finally:
+            if tmp:
+                try:
+                    os.unlink(tmp)
+                except OSError:
+                    pass
 
 
 _created_at_backfill_tried = set()
@@ -793,17 +842,27 @@ def _backfill_created_at(ident, profile_suffix=""):
         sys.stderr.write(f"[CloudRelay] created_at backfill error: {e}\n")
 
 
-def ensure_cloud_identity(profile_suffix="", fallback_name=None, fallback_avatar=None, force_recreate=False):
-    if force_recreate:
+def ensure_cloud_identity(profile_suffix="", fallback_name=None, fallback_avatar=None,
+                          force_recreate=False, rejected_user_id=None):
+    # Check disk only after acquiring the shared lock. Another startup request may
+    # already have registered this profile while the current request was waiting.
+    with cloud_identity_lock():
+        return _ensure_cloud_identity_locked(profile_suffix, fallback_name, fallback_avatar,
+                                             force_recreate, rejected_user_id)
+
+
+def _ensure_cloud_identity_locked(profile_suffix, fallback_name, fallback_avatar,
+                                   force_recreate, rejected_user_id):
+    ident = load_cloud_identity(profile_suffix)
+    # Several requests can receive a 401 for the same old account. If another
+    # worker already replaced it, the late response must not delete the new one.
+    if force_recreate and (not ident or rejected_user_id is None or ident["user_id"] == rejected_user_id):
         p = get_cloud_identity_path(profile_suffix)
-        if os.path.exists(p):
-            try:
-                os.remove(p)
-            except Exception:
-                pass
+        try:
+            os.remove(p)
+        except FileNotFoundError:
+            pass
         ident = None
-    else:
-        ident = load_cloud_identity(profile_suffix)
 
     d = get_nutsty_config_dir()
     cache_path = os.path.join(d, f"nutsty_user_cache{profile_suffix}.json")

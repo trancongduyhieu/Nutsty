@@ -26,6 +26,7 @@ Daemon phát nhạc, IPC mpv, YouTube Music engine và vòng đời hàng đợi
 ## 7. Modular Social & Music Engine (3 SSOT)
 - `auth_server.py` → `music_routes.py` / `social_routes.py`; logic xã hội ở Deep Module `social_relay_core.py`. Frontend: `social_engine.js` (Listen Along, bạn bè, Danmaku), `playback_engine.js` (vòng đời phát, queue, MPV status).
 - **SSOT**: #1 `platform_compat.get_config_dir()` = `~/.config/noctalia` mọi OS; #2 `social_relay_core.get_caller_identity()` từ `nutsty_cloud_identity.json`; #3 `SocialEngine.normalizePeer(raw)` → `{ user_id, tag, email, name, avatar, is_online }`.
+- **Footgun định danh** — `cloud_identity_lock` khóa giữa tiến trình và luồng, đọc lại trước đăng ký, lưu atomic; 401 cũ chỉ thay tài khoản bị từ chối. Kiểm thử `test_cloud_identity.py`. Báo cáo chỉ đọc `cloud_relay/reports/account_activity.sql` lọc bằng dấu hiệu sử dụng.
 
 ## 8. Friends 24h Notes, Listen Along & PlaybackEngine Consolidate
 - **PlaybackEngine (`components/playback_engine.js`)**: Tập trung toàn bộ logic `playOnlineTrack`, `playTrack`, `togglePlay`, `playNext`, `seekAudio`, `handlePlayerStatus` (bù trôi, sleep timer, auto-advance). `shell.qml` chỉ giữ 1-line delegates.

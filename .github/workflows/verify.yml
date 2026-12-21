@@ -28,6 +28,9 @@ jobs:
       - name: Quickshell seam contract (load all QML through compat)
         run: python scripts/verify_qml_compat.py
 
+      - name: Cloud identity registration races
+        run: python scripts/test_cloud_identity.py
+
       - name: Playlist writes (HTTP ops, profile scope, cross-process lock, both routers)
         run: python scripts/test_playlist_backend.py
 
@@ -36,3 +39,13 @@ jobs:
 
       - name: PlaylistStore behaviour (QML through compat, HTTP to a real auth_server)
         run: python scripts/test_playlist_store.py
+
+  identity-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Cloud identity registration races
+        run: python scripts/test_cloud_identity.py

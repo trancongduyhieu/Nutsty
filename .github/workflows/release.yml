@@ -117,6 +117,7 @@ jobs:
         run: |
           python scripts/verify_codebase.py
           python scripts/verify_qml_compat.py
+          python scripts/test_cloud_identity.py
           python scripts/test_playlist_backend.py
           python scripts/test_playlist_store.py
           python scripts/test_update_delta.py
