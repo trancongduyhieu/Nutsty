@@ -9,6 +9,16 @@ Số phiên bản có dạng `A.B.C`, ví dụ `1.2.0`:
 
 ## [Unreleased]
 
+## [3.6.1] - 2026-12-21
+
+### Fixed
+- **Nghe Cùng mượt hơn**. Nutsty giữ nguyên tốc độ và cao độ, bỏ qua những sai lệch nhỏ và chỉ tua khi hai máy lệch rõ rệt.
+- **Chọn bài một lần là đủ**. Khi người nghe chọn bài mới, Nutsty chờ chủ phòng xác nhận để tránh bài cũ bật lại.
+- **Phát tiếp khi hết bài**. Thanh tiến độ dừng khi nhạc đã hết. Khi nghe cùng chủ phòng dùng phiên bản cũ, Nutsty có thể chuẩn bị các bài tiếp theo và phát tiếp nếu danh sách của phòng chưa được đồng bộ.
+- **Trang chủ giữ nguyên khi đổi bài trong phòng**. Bạn có thể tiếp tục duyệt nhạc mà màn hình đang phát không tự mở lại.
+- **Trạng thái online ổn định hơn**. Ảnh đại diện bạn bè ít bị mất chấm xanh khi mạng chậm.
+- **Đăng nhập ổn định hơn**. Nutsty tránh tạo thêm tài khoản khi nhiều tiến trình cùng khôi phục thông tin đăng nhập.
+
 ## [3.6.0] - 2026-12-21
 
 ### Added
