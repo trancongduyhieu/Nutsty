@@ -98,7 +98,7 @@ test('failed polls cannot keep a silent guest or avatar alive', () => {
     assert.equal(win.activeCoListenersDetails.length, 0);
 });
 
-test('a guest uses soft speed correction for small drift and hard seeks for large drift', () => {
+test('a guest keeps the original playback speed and seeks only for meaningful drift', () => {
     const { win, engine } = setup({ user_id: 'A' });
     const seeks = [], rates = [];
     Object.assign(win, { currentTrack: { videoId: 'song' }, isPlaying: true, currentTime: 10,
@@ -110,15 +110,28 @@ test('a guest uses soft speed correction for small drift and hard seeks for larg
     assert.deepEqual(seeks, []);
     follow(10.28);
     assert.deepEqual(seeks, []);
-    assert.deepEqual(rates, [1, 1.02]);
+    assert.deepEqual(rates, [], 'correction never adjusts playback speed');
     win.currentTime = 10.75;
     follow(13.1);
     assert.deepEqual(seeks, [13.1]);
-    assert.equal(rates.at(-1), 1);
+    assert.deepEqual(rates, []);
     win.currentTime = 10.85;
     win.lastSeekTimestamp = Date.now();
     follow(10.85);
     assert.equal(seeks.length, 1);
+});
+
+test('quiet join catch-up ignores a small playing drift but a manual command still aligns it', () => {
+    const { win, engine } = setup({ user_id: 'A' });
+    const seeks = [];
+    Object.assign(win, { currentTrack: { videoId: 'song' }, isPlaying: true, currentTime: 10,
+        seekLocalOnly: p => seeks.push(p) });
+    const play = {event: 'play', from_id: 'A', data: {videoId: 'song', position: 10.3, sync: true}};
+    engine.handleSocialEvents(win, [play]);
+    assert.deepEqual(seeks, []);
+    play.data.sync = false;
+    engine.handleSocialEvents(win, [play]);
+    assert.deepEqual(seeks, [10.3]);
 });
 
 test('relay timestamps compensate polling delay even with a skewed host clock', () => {
@@ -261,19 +274,19 @@ test('next-song hints change presence only in a room and accept only video IDs',
     assert.notEqual(engine._presenceKey(queued), engine._presenceKey(presence()));
 });
 
-test('soft sync slows an advanced guest then clears correction at pause', () => {
+test('small backwards drift never slows a guest or shifts pitch', () => {
     const {win, engine} = setup({user_id:'A'});
     const rates = [];
     Object.assign(win, {currentTrack: {videoId:'song'}, isPlaying:true, currentTime: 10.3,
         setListenSyncRate: rate => rates.push(rate), seekLocalOnly: () => assert.fail('unexpected seek')});
     const np = {videoId:'song', is_playing:true, position: 10};
     engine.syncWithHostPeer(win, {user_id:'A', now_playing:np});
-    assert.equal(rates.at(-1), 0.98);
+    assert.deepEqual(rates, []);
     win.isPlaying = false;
     np.is_playing = false;
     np.position = 10.3;
     engine.syncWithHostPeer(win, {user_id:'A', now_playing:np});
-    assert.equal(rates.at(-1), 1);
+    assert.deepEqual(rates, []);
 });
 
 test('socket cues only open the predicted track from the current host and never replay it', () => {

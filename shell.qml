@@ -439,6 +439,7 @@ Scope {
     property string loadFailKey: ""         // play that never opened and was already skipped (skipUnplayable)
     property int loadFailStreak: 0          // songs skipped in a row for not opening
     property string autoAdvanceTrackKey: "" // song the queue moved on to by itself (track_change carries `auto`)
+    property string autoReplayTrackKey: ""
     property var shuffleNextPick: null
     // AutoMix transition card state (Now Playing): the upcoming blend and the one in progress
     property var mixUpcoming: null
@@ -733,6 +734,9 @@ Scope {
     property real lastNowPlayingSyncTime: 0
     property bool isFetchingNotesFast: false
     property bool isSyncingFromFriend: false
+    property string lastHostRoomQueueKey: ""
+    property double lastHostRoomQueueAt: 0
+    property var pendingHostRoomQueue: null
     property var activeCoListeners: []
     property var activeCoListenersDetails: []
     // IPC testPerch: pretend faces on the notch, kept apart so the real binding is never overwritten
@@ -1799,7 +1803,7 @@ Scope {
     function ensureCoListenerRegistered(ev, showJoinToast) { return SocialEngine.ensureCoListenerRegistered(win, ev, showJoinToast); }
     function pollSocialEventsFast() { SocialEngine.pollSocialEventsFast(win); }
     function predictableNextVideoId() {
-        if (win.isShuffle || !win.currentTracks || win.currentTracks.length < 2) return "";
+        if (win.repeatMode === "one" || win.isShuffle || !win.currentTracks || win.currentTracks.length < 2) return "";
         var next = PlaybackEngine.peekNextTrack(win);
         return next ? PlaybackEngine.extractTrackVideoId(next) : "";
     }
@@ -2883,7 +2887,6 @@ Scope {
         }
     }
     onIsPlayingChanged: {
-        if (!win.isPlaying) win.setListenSyncRate(1);
         if (!win.isPlaying) win.gachaQuietSince = Date.now();
         bassPulseWake();
         win.triggerUserActiveBoost();
@@ -2986,7 +2989,7 @@ Scope {
     // Speed, pitch and reverb (Liner keys, see speed_pitch_engine.js / backend/audio_fx.py)
     property var fxState: SpeedPitch.normalize(null)
     property string fxTrackKey: ""
-    property real listenSyncRate: 1.0
+    property bool fxRestoredFromSettings: false
     Timer {
         id: fxApplyTimer
         interval: 16
@@ -3001,26 +3004,10 @@ Scope {
     }
     function pushFxToDaemon() {
         var payload = SpeedPitch.toPayload(win.fxState);
-        payload.playbackRate = Math.max(0.5, Math.min(2.0, Number(payload.playbackRate || 1) * win.listenSyncRate));
         Quickshell.execDetached([
             win.appDir + "/bin/nutsty-bridge",
             "set_fx", JSON.stringify(payload)
         ]);
-    }
-    Timer {
-        id: listenRateTimeout
-        interval: 5500
-        onTriggered: win.setListenSyncRate(1)
-    }
-    function setListenSyncRate(rate) {
-        var next = Number(rate || 1);
-        if (next !== 1 && next !== 1.02 && next !== 0.98) next = 1;
-        // Stop correcting if the host goes silent before the next snapshot.
-        if (next === 1) listenRateTimeout.stop();
-        else listenRateTimeout.restart();
-        if (win.listenSyncRate === next) return;
-        win.listenSyncRate = next;
-        fxApplyTimer.restart();
     }
     function setFxState(next) {
         win.fxState = SpeedPitch.normalize(next);
@@ -3032,7 +3019,6 @@ Scope {
         var t = win.currentTrack;
         var key = t ? String(t.videoId || t.path || "") : "";
         if (key === win.fxTrackKey) return;
-        win.setListenSyncRate(1);
         var hadTrack = win.fxTrackKey !== "";
         win.fxTrackKey = key;
         if (!hadTrack || !key || win.fxState.keepSpeedAcrossTracks) return;
@@ -5776,7 +5762,15 @@ Scope {
                 if (obj.eqGains !== undefined) win.eqGains = EqEngine.normalizeEqGains(obj.eqGains);
             }
             if (obj.eqCustomPresets !== undefined) win.eqCustomPresets = EqEngine.normalizeEqCustomPresets(obj.eqCustomPresets);
-            if (!fxSaveTimer.running) win.fxState = SpeedPitch.normalize(obj);
+            if (!fxSaveTimer.running) {
+                win.fxState = SpeedPitch.normalize(obj);
+                // mpv can outlive the QML instance. Restore the saved rate once,
+                // including when updating from the old Listen Along correction.
+                if (!win.fxRestoredFromSettings) {
+                    win.fxRestoredFromSettings = true;
+                    fxApplyTimer.restart();
+                }
+            }
             var ll = LosslessLogic.normalizeLosslessSettings(obj, win.isWindowsPlatform);
             win.losslessEnabled = ll.losslessEnabled;
             win.losslessQuality = ll.losslessQuality;
@@ -6468,7 +6462,20 @@ Scope {
     property var upNext: []
     property var lastUpNextKeys: []
     property var lastUpNextOrder: null     // up next's order before the last "Trộn", for its undo
-    onCurrentTracksChanged: win.keepUpNext()
+    onCurrentTracksChanged: {
+        win.keepUpNext();
+        if (win.activeCoListeners.length > 0) roomQueueSyncTimer.restart();
+    }
+    function roomQueueForTrackChange(track) {
+        return SocialEngine.roomQueueForTrackChange(win, track);
+    }
+    Timer {
+        id: roomQueueSyncTimer
+        interval: 220
+        onTriggered: {
+            if (win.activeCoListeners.length > 0) SocialEngine.sendRoomQueue(win);
+        }
+    }
     // up next survives a song or playlist picked by hand; the notch says so once, with a way out
     function keepUpNext() {
         if (PlaybackEngine.pruneUpNext(win) === "kept" && win.upNext.length > 0) topHeader.upNextKept(win.upNext.length);

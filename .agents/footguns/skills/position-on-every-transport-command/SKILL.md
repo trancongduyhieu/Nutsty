@@ -1,6 +1,6 @@
 ---
 name: position-on-every-transport-command
-description: Mỗi lệnh transport Nghe Cùng (play, pause, seek, join, resync) đều mang vị trí, bên nhận chỉ seek khi độ lệch vượt một ngưỡng duy nhất DRIFT_TOLERANCE_SEC, và pause cũng chốt vị trí. Dùng khi sau nhiều lần pause/play host và khách lệch dần, khi khách giật liên tục vì seek theo từng nhịp poll, hoặc khi các ngưỡng drift ở nhiều nơi khác nhau.
+description: Mỗi lệnh transport Nghe Cùng (play, pause, seek, join, resync) đều mang vị trí, bên nhận chỉ seek khi độ lệch vượt ngưỡng theo trạng thái đang phát, và pause cũng chốt vị trí. Dùng khi sau nhiều lần pause/play host và khách lệch dần, khi khách giật liên tục vì seek theo từng nhịp poll, hoặc khi các ngưỡng drift ở nhiều nơi khác nhau.
 ---
 
 # Vị trí đi cùng lệnh, không đi theo đồng hồ hẹn giờ
@@ -11,15 +11,15 @@ phòng thẳng hàng mà không bắt ai chờ, nếu có đủ ba thứ:
 1. lệnh mang vị trí của host (`listenSyncData(win, position)`);
 2. vị trí đó được cộng thêm thời gian bản tin nằm trên đường, chỉ khi host đang phát
    (`peer-clock-offset-min-filter`);
-3. bên nhận chỉ seek khi `|local - expected| > DRIFT_TOLERANCE_SEC`.
+3. bên nhận chỉ seek khi vượt ngưỡng tương ứng, 0,45 s với snapshot/catch-up đang phát và 0,16 s với lệnh thủ công hoặc lúc mới mở bài.
 
 ```js
 // adapted: components/social_engine.js, receiver
 } else if (ev.event === "pause") {
     var pPos = _eventPositionForMe(win, ev);   // đọc TRƯỚC khi pause xoá isLoadingAudio
     win.isPlaying = false; win.isLoadingAudio = false;
-    Quickshell.execDetached([... "player_daemon.py", "pause"]);
-    if (pPos >= 0 && Math.abs(win.currentTime - pPos) > 0.3) win.seekLocalOnly(pPos);
+    Quickshell.execDetached([... "nutsty-bridge", "pause"]);
+    if (pPos >= 0 && Math.abs(win.currentTime - pPos) > 0.08) win.seekLocalOnly(pPos);
 }
 ```
 
@@ -28,19 +28,18 @@ phòng thẳng hàng mà không bắt ai chờ, nếu có đủ ba thứ:
 **Pause không mang vị trí làm phòng lệch dần theo mỗi lần pause.** Host pause ở 61.2s, khách nhận
 lệnh trễ 1.5s và dừng ở 62.7s. Resume sau đó thì cả hai cùng chạy, nhưng lệch 1.5s mãi mãi, và
 mỗi lần pause/play cộng thêm một khoảng nữa. Chưa tới ngưỡng drift thì không ai sửa. Vì vậy khi
-pause, khách seek về đúng điểm dừng của host (ngưỡng 0.3s, chặt hơn lúc đang phát vì đứng yên thì
+pause, khách seek về đúng điểm dừng của host (ngưỡng 0,08 s, chặt hơn lúc đang phát vì đứng yên thì
 seek không gây giật).
 
 **Đọc vị trí trước khi đổi cờ.** Bản đầu tính `pPos` sau `isLoadingAudio = false`, nên
 `_eventPositionForMe` coi bài như đã mở và seek vào một bài đang loading. Thứ tự đúng là đọc,
 rồi đổi state, rồi hành động. Cùng họ với `assign-dependents-before-trigger-property`.
 
-**Một hằng số cho ngưỡng drift, không phải ba.** Trước khi sửa, code có `3.5` ở drift correction,
-`3.0` ở join và không có ngưỡng nào ở play. Ba ngưỡng khác nhau làm hành vi phụ thuộc vào đường
-nào chạy trước. Bây giờ tất cả dùng `DRIFT_TOLERANCE_SEC = 2.0`. Giá trị 2.0 là mức chọn nằm giữa
-hai giá trị cũ, CHƯA được đo trên hai máy thật. Ngưỡng quá nhỏ thì mỗi lần mpv seek trên stream
-(phải rebuffer) lại tự tạo ra drift mới, và phòng seek qua seek lại. Nếu đổi số này, hãy ghi lại
-cách đo vào đây.
+**Lệch nhỏ không tự chỉnh tốc độ.** Đồng bộ định kỳ dùng `PLAYING_DRIFT_TOLERANCE_SEC = 0.45`;
+lệnh trực tiếp và lần mở bài dùng `DRIFT_TOLERANCE_SEC = 0.16`. Snapshot đang phát chỉ tua khi
+vượt ngưỡng và qua cooldown 900 ms. Từng dùng tốc độ 0,98x/1,02x để bù lệch, gây thay đổi
+cao độ khi liên kết tốc độ với cao độ. Bỏ hệ số đó và giữ hiệu ứng âm thanh người dùng đã chọn.
+Các ngưỡng được kiểm tra bằng `scripts/test_listen_watch.cjs`, chưa đo độ lệch giữa hai máy thật.
 
 **Ngưỡng áp dụng khác ngưỡng phát hiện seek.** Host không tự phát hiện seek bằng cách so vị trí:
 event `seek` chỉ được gửi từ `seekAudio` khi người dùng tua (`lastSeekTimestamp` chỉ là cửa sổ
@@ -63,6 +62,7 @@ tin của lệnh đổi bài thì khách bắt đầu bài ở giây thứ N, m�
 grep -n "DRIFT_TOLERANCE_SEC\|> 3\.5\|> 3\.0" components/social_engine.js
 grep -n 'ev.event === "\(play\|pause\|seek\)"' components/social_engine.js
 node scripts/test_playback_race.cjs
+node --test scripts/test_listen_watch.cjs
 ```
 
 Lệnh đầu chỉ được thấy định nghĩa hằng số và các chỗ dùng nó, không còn `3.5` hay `3.0` lẻ. Lệnh

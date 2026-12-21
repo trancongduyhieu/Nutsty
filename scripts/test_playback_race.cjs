@@ -40,6 +40,7 @@ function makeWin(startPos, onTrackSet) {
         getTrackCoverUrl: () => "", songAccentColor: "", sendSocialEventFast() {}, showToast() {}, syncNowPlaying() {},
     };
     w.isSameTrack = PE.isSameTrack;
+    w.roomQueueForTrackChange = trk => SE.roomQueueForTrackChange(w, trk);
     let cur = A;
     Object.defineProperty(w, 'currentTrack', { get: () => cur, set: (v) => { cur = v; if (onTrackSet) onTrackSet(w, v); } });
     w.playNext = (auto) => PE.playNext(w, auto);
@@ -123,6 +124,88 @@ console.log("a song that never opens times out and moves on to the next...");
 // mpv after a failed load ("Video unavailable"): idle, nothing loaded, the backend no longer loading
 const idle = JSON.stringify({ is_playing: false, is_paused: false, time_pos: 0, duration: 0, filename: "", path: "",
     is_loading: false });
+console.log("repeat-one waits for EOF then reloads the same song even when mpv has gone idle...");
+{
+    const w = makeWin(255);
+    w.repeatMode = "one";
+    const sent = [];
+    w.activeCoListeners = ["guest"];
+    w.sendSocialEventFast = (t, to, d) => sent.push({ t, to, d });
+    execLog.length = 0;
+    NOW += 1000;
+    PE.handlePlayerStatus(w, status(PATH_A, 259.4, true, 260), null, null);
+    assert.strictEqual(w.currentTime, 259.4, "play the final second; do not seek before EOF");
+    NOW += 2000;
+    PE.handlePlayerStatus(w, idle, null, null);
+    assert.strictEqual(w.rapidNavDebounceTimer.pendingTrack, A, "idle mpv needs a fresh play");
+    assert.strictEqual(w.currentTime, 0);
+    assert.strictEqual(w.isLoadingAudio, true);
+    const firstDispatch = w.rapidNavDebounceTimer.pendingTrack;
+    PE.handlePlayerStatus(w, idle, null, null);
+    assert.equal(w.rapidNavDebounceTimer.pendingTrack, firstDispatch);
+    NOW += 170;
+    w.rapidNavDebounceTimer.running = false;
+    PE.playOnlineTrack(w, A, false, null, null, null);
+    assert.ok(execLog.some(c => c.includes("player_daemon.py play ytdl://AAAAAAAAAAA")));
+    const tc = sent.find(e => e.t === "track_change");
+    assert.ok(tc && tc.d.auto, "host announces same-song auto replay");
+    const guest = makeWin(258);
+    guest.listeningAlongFriend = { user_id: "host-id" };
+    SE.handleSocialEvents(guest, [{ event: "track_change", from_id: "host-id", data: tc.d }]);
+    assert.equal(guest.currentTime, 0, "a guest reopens the same song on repeat");
+    assert.equal(guest.isLoadingAudio, true);
+}
+
+console.log("repeat-all of a one-song collection also plays through EOF...");
+{
+    const w = makeWin(255);
+    w.currentTracks = [A];
+    w.repeatMode = "all";
+    NOW += 1000;
+    PE.handlePlayerStatus(w, status(PATH_A, 259.5, true, 260), null, null);
+    assert.equal(w.currentTime, 259.5);
+    NOW += 1000;
+    PE.handlePlayerStatus(w, idle, null, null);
+    assert.equal(w.rapidNavDebounceTimer.pendingTrack, A);
+    assert.equal(w.currentTime, 0);
+}
+
+console.log("a host replay can reopen a direct stream even if the guest is still playing its previous loop...");
+{
+    const stream = {path: "https://soundcloud.com/a/track", title: "SC"};
+    const guest = makeWin(10);
+    guest.listeningAlongFriend = {user_id: "host-id"};
+    guest.currentTrack = stream;
+    guest.currentTime = 100;
+    execLog.length = 0;
+    SE.handleSocialEvents(guest, [{event:"track_change", from_id:"host-id", data:{track:stream, auto:true, restart:true}}]);
+    assert.equal(guest.currentTime, 0);
+    assert.ok(execLog.some(c => c.includes("player_daemon.py play https://soundcloud.com/a/track")));
+}
+
+console.log("sleep at song end wins over repeat-one and repeat-off stays stopped...");
+{
+    const w = makeWin(255);
+    w.repeatMode = "one";
+    w.isSleepTimerActive = true;
+    w.sleepTimerMode = "end_of_track";
+    NOW += 2000;
+    PE.handlePlayerStatus(w, status(PATH_A, 259.6, true, 260), null, null);
+    assert.equal(w.isPlaying, false);
+    assert.equal(w.rapidNavDebounceTimer.running, false);
+    NOW += 1000;
+    PE.handlePlayerStatus(w, idle, null, null);
+    assert.equal(w.rapidNavDebounceTimer.running, false, "idle after sleep must not replay");
+
+    const q = makeWin(255);
+    q.currentTracks = [A];
+    NOW += 2000;
+    PE.handlePlayerStatus(q, idle, null, null); // still before the end tolerance
+    q.currentTime = 259.6;
+    PE.handlePlayerStatus(q, idle, null, null);
+    assert.equal(q.queueEndedKey, A.videoId);
+    assert.equal(q.rapidNavDebounceTimer.running, false);
+}
 console.log("a song mpv failed to open is skipped once mpv sits idle...");
 {
     const w = makeWin(30);
@@ -221,6 +304,94 @@ console.log("the host's song ending is not shown to guests as a track change..."
     SE.handleSocialEvents(g, [{ event: "track_change", from_id: "host-id", from_name: "Host", data: JSON.parse(JSON.stringify(tc.d)) }]);
     assert.strictEqual(g.currentTrack.videoId, B.videoId);
     assert.ok(toasts.length === 1 && toasts[0].indexOf("đã chuyển bài") === -1, "toast: " + toasts);
+}
+
+console.log("a guest's chosen collection becomes the playable host queue and reaches the other guests...");
+{
+    const D = { title: "Song D", videoId: "DDDDDDDDDDD" };
+    const E = { title: "Song E", videoId: "EEEEEEEEEEE" };
+    const guest = makeWin(10);
+    guest.listeningAlongFriend = { user_id: "host-id" };
+    guest.guestCanControlHost = true;
+    guest.currentTracks = [D, E];
+    const guestEvents = [];
+    guest.sendSocialEventFast = (t, to, d) => guestEvents.push({ t, to, d });
+    guest.playOnlineTrack(D, false);
+    const selected = guestEvents.find(e => e.t === "track_change");
+    assert.deepStrictEqual(Array.from(selected.d.queue, t => t.videoId), [D.videoId, E.videoId]);
+
+    const host = makeWin(10);
+    host.activeCoListeners = ["guest-id", "other-id"];
+    host.allowCoListenerControl = true;
+    host.playingPlaylistId = "old-host-playlist";
+    const hostEvents = [];
+    host.sendSocialEventFast = (t, to, d) => hostEvents.push({ t, to, d });
+    SE.handleSocialEvents(host, [{ event: "track_change", from_id: "guest-id", data: selected.d }]);
+    assert.deepStrictEqual(Array.from(host.currentTracks, t => t.videoId), [D.videoId, E.videoId]);
+    assert.equal(host.playingPlaylistId, "");
+    const echo = hostEvents.find(e => e.t === "track_change" && e.to === "other-id");
+    assert.ok(echo, "host forwards a guest selection to all listeners");
+    const other = makeWin(10);
+    other.listeningAlongFriend = { user_id: "host-id" };
+    SE.handleSocialEvents(other, [{ event: "track_change", from_id: "host-id", data: echo.d }]);
+    assert.deepStrictEqual(Array.from(other.currentTracks, t => t.videoId), [D.videoId, E.videoId]);
+    PE.playNext(host, true);
+    assert.equal(host.currentTrack.videoId, E.videoId, "host advances through the selected collection");
+}
+
+console.log("single guest selection outside the host playlist clears its old source so host radio can continue...");
+{
+    const D = { title: "Song D", videoId: "DDDDDDDDDDD" };
+    const host = makeWin(10);
+    host.activeCoListeners = ["guest-id"];
+    host.allowCoListenerControl = true;
+    host.playingPlaylistId = "old-host-playlist";
+    const radio = { running: false, targetVid: "" };
+    host.playOnlineTrack = (t, r) => PE.playOnlineTrack(host, t, r, radio, null, null);
+    SE.handleSocialEvents(host, [{ event: "track_change", from_id: "guest-id", data: { track: D } }]);
+    assert.equal(host.playingPlaylistId, "");
+    assert.equal(radio.targetVid, D.videoId);
+    assert.equal(radio.running, true);
+}
+
+console.log("room queue updates ignore outsiders and stale packets, and do not leak machine-local paths...");
+{
+    const local = {path: "/private/music/song.flac", title: "Local"};
+    const bDownload = {...B, path: "/private/music/download.m4a", image: "/private/cover.png"};
+    const soundcloud = {path: "https://soundcloud.com/artist/song", title: "SC"};
+    const h = makeWin(10);
+    h.currentTracks = [A, local, bDownload, soundcloud];
+    h.activeCoListeners = ["guest"];
+    const packets = [];
+    h.sendSocialEventFast = (t, to, d) => packets.push({t,to,d});
+    SE.sendRoomQueue(h);
+    const fresh = packets[0].d;
+    assert.deepStrictEqual(Array.from(fresh.queue, t => t.path), [
+        "ytdl://AAAAAAAAAAA", "ytdl://BBBBBBBBBBB", soundcloud.path
+    ]);
+    assert.equal(fresh.queue[1].image, "");
+    const g = makeWin(10);
+    g.listeningAlongFriend = {user_id: "host-id"};
+    g.guestCanControlHost = true;
+    SE.handleSocialEvents(g, [{event: "room_queue", from_id: "outsider", data: fresh}]);
+    assert.equal(g.currentTracks.length, 3);
+    SE.handleSocialEvents(g, [{event: "room_queue", from_id: "host-id", data: fresh}]);
+    assert.equal(g.currentTracks[2].path, soundcloud.path);
+    const old = {trackId: A.videoId, queue: [A,C], queue_at: fresh.queue_at - 1};
+    SE.handleSocialEvents(g, [{event: "room_queue", from_id: "host-id", data: old}]);
+    assert.equal(g.currentTracks[2].path, soundcloud.path, "old snapshot must not overwrite new");
+    assert.equal(SE.roomQueueForTrackChange(g, B).length, 0, "a skip does not overwrite the host's newer queue");
+    const upcoming = {trackId: C.videoId, queue: [C,B], queue_at: fresh.queue_at + 1};
+    SE.handleSocialEvents(g, [{event: "room_queue", from_id: "host-id", data: upcoming}]);
+    assert.equal(g.currentTrack.videoId, A.videoId, "queue snapshot alone cannot switch tracks");
+    SE.handleSocialEvents(g, [{event: "track_change", from_id: "host-id", data: {track:C}}]);
+    assert.deepStrictEqual(Array.from(g.currentTracks, t => t.videoId), [C.videoId,B.videoId]);
+    // Guests must not generate competing recommendations, including late radio results.
+    const radio = {running: true, targetVid: C.videoId};
+    PE.playOnlineTrack(g, C, false, radio, null, null);
+    assert.equal(radio.running, false);
+    PE.handleRadioResponse(g, JSON.stringify([A]), C.videoId);
+    assert.deepStrictEqual(Array.from(g.currentTracks, t => t.videoId), [C.videoId,B.videoId]);
 }
 
 console.log("host clock offset is removed from the position estimate...");

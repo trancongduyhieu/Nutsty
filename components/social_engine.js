@@ -755,14 +755,11 @@ function syncWithHostPeer(win, updated) {
     if (npVid && npVid !== curVid) {
         win.isSyncingFromFriend = true;
         win.startListeningAlong(updated);
+        applyPendingHostRoomQueue(win, win.currentTrack);
         win.isSyncingFromFriend = false;
     } else if (npVid && curVid && npVid === curVid) {
         if (np.is_loading) return;
         win.isSyncingFromFriend = true;
-
-        if (np.is_playing === false) {
-            _setListenSyncRate(win, 1);
-        }
 
         if (np.is_playing === false && win.isPlaying === true) {
             win.isPlaying = false;
@@ -794,18 +791,12 @@ function syncWithHostPeer(win, updated) {
                 Math.abs(win.lastSeekTimestamp - win.postLoadGraceTimestamp) < 30;
             var cooldown = openingSeek ? 350 : 900;
             if (!waitingForSeek && expectedPos >= 0) {
-                var canEase = np.is_playing === true && !openingSeek &&
-                    typeof win.setListenSyncRate === "function" && drift < SOFT_SYNC_LIMIT_SEC;
-                if (canEase && drift > DRIFT_TOLERANCE_SEC) {
-                    // Positive error means the guest is behind. Keep the correction
-                    // bounded and let the normal player-rate setting remain the base.
-                    _setListenSyncRate(win, win.currentTime < expectedPos ? 1.02 : 0.98);
-                } else {
-                    _setListenSyncRate(win, 1);
-                    if (drift > DRIFT_TOLERANCE_SEC &&
-                        Date.now() - (win.lastSeekTimestamp || 0) >= cooldown) {
-                        win.seekLocalOnly(expectedPos);
-                    }
+                // Keep the selected audio rate and pitch intact. Ignore small jitter
+                // during playback; correct larger errors with a bounded seek cadence.
+                var tolerance = np.is_playing === true && !openingSeek ?
+                    PLAYING_DRIFT_TOLERANCE_SEC : DRIFT_TOLERANCE_SEC;
+                if (drift > tolerance && Date.now() - (win.lastSeekTimestamp || 0) >= cooldown) {
+                    win.seekLocalOnly(expectedPos);
                 }
             }
         }
@@ -814,13 +805,10 @@ function syncWithHostPeer(win, updated) {
     }
 }
 
-// Ignore jitter below this threshold. Larger gaps need a seek instead of a long speed change.
+// Explicit transport and first audio use the tighter tolerance. Periodic playing
+// snapshots allow small network jitter without audible rate changes or repeated seeks.
 var DRIFT_TOLERANCE_SEC = 0.16;
-var SOFT_SYNC_LIMIT_SEC = 0.45;
-
-function _setListenSyncRate(win, rate) {
-    if (win && typeof win.setListenSyncRate === "function") win.setListenSyncRate(rate);
-}
+var PLAYING_DRIFT_TOLERANCE_SEC = 0.45;
 
 function _vidOf(trk) {
     if (!trk) return "";
@@ -839,6 +827,105 @@ function _streamKeyOf(trk) {
 // What tells two songs apart in Listen Along: the YouTube id, else the stream URL
 function _trackIdOf(trk) {
     return _vidOf(trk) || _streamKeyOf(trk);
+}
+
+// Room events transfer only songs that another machine can play. Never send
+// filesystem paths, cached stream URLs or whole library records in a queue.
+function portableRoomTrack(track) {
+    if (!track) return null;
+    var vid = _vidOf(track);
+    var path = String(track.path || "");
+    if (/^[A-Za-z0-9_-]{11}$/.test(vid)) {
+        path = "ytdl://" + vid;
+    } else if (!vid && /^https:\/\/(?:www\.|m\.|on\.)?soundcloud\.com\/[^?#]+$/.test(path)) {
+        vid = "";
+    } else {
+        return null;
+    }
+    var image = String(track.image || track.cover || "");
+    return {
+        videoId: vid, path: path,
+        title: String(track.title || track.name || ""),
+        artist: String(track.artist || ""),
+        image: image.startsWith("https://") ? image : "",
+        duration: track.duration || 0, durationMs: Number(track.durationMs) || 0
+    };
+}
+
+function roomQueueSnapshot(win, track) {
+    var current = portableRoomTrack(track);
+    if (!current) return [];
+    var queue = (win.currentTracks || []).map(portableRoomTrack).filter(Boolean);
+    return queue.some(t => _trackIdOf(t) === _trackIdOf(current)) ? queue : [current];
+}
+
+function roomQueueForTrackChange(win, track) {
+    var queue = roomQueueSnapshot(win, track);
+    // A guest walking through the last host queue is not replacing it. The
+    // host may already have received an edit or radio results since that snapshot.
+    if (_isGuest(win) && JSON.stringify(queue.map(_trackIdOf)) === win.lastHostRoomQueueKey) return [];
+    return queue;
+}
+
+function applyRoomQueue(win, tracks, current) {
+    if (!Array.isArray(tracks)) return false;
+    var currentId = _trackIdOf(current);
+    var queue = tracks.map(portableRoomTrack).filter(Boolean);
+    if (!currentId || !queue.some(t => _trackIdOf(t) === currentId)) return false;
+    var previous = roomQueueSnapshot(win, current);
+    var localQueue = win.currentTracks || [];
+    var guest = _isGuest(win);
+    var same = localQueue.some(t => _trackIdOf(t) === currentId) &&
+        (!guest || localQueue.length === queue.length) &&
+        previous.length === queue.length &&
+        previous.every((t, index) => _trackIdOf(t) === _trackIdOf(queue[index]));
+    if (guest) {
+        win.lastHostRoomQueueKey = JSON.stringify(queue.map(_trackIdOf));
+        win.upNext = [];
+        win.playingPlaylistId = "";
+        win.playingSourceTitle = "";
+    }
+    if (same) return true;
+    // The transferred collection is independent of either computer's saved playlists.
+    win.playingPlaylistId = "";
+    win.playingSourceTitle = "";
+    win.shufflePlayed = {};
+    win.shuffleHistory = [];
+    win.shuffleNextPick = null;
+    win.currentTracks = queue;
+    return true;
+}
+
+// Targeted snapshots also cover radio arriving after a track change, queue edits,
+// and joining in the middle of a playlist.
+function sendRoomQueue(win, target) {
+    var trackId = _trackIdOf(win.currentTrack);
+    var queue = roomQueueSnapshot(win, win.currentTrack);
+    if (!trackId || !queue.length) return;
+    var data = { trackId: trackId, queue: queue, queue_at: Date.now() };
+    var targets = target ? [target] : (win.activeCoListeners || []);
+    targets.forEach(t => win.sendSocialEventFast("room_queue", t, data));
+}
+
+// A queue snapshot can arrive before the corresponding now_playing/track_change.
+// Retain the newest host snapshot until that song is confirmed, and reject reordered packets.
+function acceptHostRoomQueue(win, data, track) {
+    if (!data || !Array.isArray(data.queue)) return false;
+    var stamp = Number(data.queue_at) || 0;
+    if (stamp && stamp < (win.lastHostRoomQueueAt || 0)) return false;
+    if (!applyRoomQueue(win, data.queue, track)) return false;
+    if (stamp) win.lastHostRoomQueueAt = stamp;
+    if (!win.pendingHostRoomQueue || (Number(win.pendingHostRoomQueue.queue_at) || 0) <= stamp)
+        win.pendingHostRoomQueue = null;
+    return true;
+}
+
+function applyPendingHostRoomQueue(win, track) {
+    var pending = win.pendingHostRoomQueue;
+    if (pending && pending.trackId === _trackIdOf(track)) {
+        acceptHostRoomQueue(win, pending, track);
+        win.pendingHostRoomQueue = null;
+    }
 }
 
 // `at` (sender's clock) lets the receiver add the time the event spent on the way while playing;
@@ -1065,6 +1152,7 @@ function handleSocialEvents(win, events) {
                 if (win.currentTrack && targetSender) {
                     win.sendSocialEventFast(win.isPlaying ? "play" : "pause", targetSender, listenSyncData(win, undefined, true));
                     win.sendSocialEventFast("permission_update", targetSender, { allow_control: win.allowCoListenerControl });
+                    sendRoomQueue(win, targetSender);
                     hostFollowupSyncTimer.targetListenerEmail = targetSender;
                     hostFollowupSyncTimer.restart();
                 }
@@ -1156,7 +1244,9 @@ function handleSocialEvents(win, events) {
                     win.lastHostSwitchTimestamp && win.lastHostSwitchTimestamp === win.lastLocalActionTimestamp) continue;
             win.lastLocalActionTimestamp = Date.now();
             var plPos = _eventPositionForMe(win, ev);
-            if (plPos >= 0 && Math.abs(win.currentTime - plPos) > DRIFT_TOLERANCE_SEC) {
+            var playTolerance = win.isPlaying && ev.data && ev.data.sync ?
+                PLAYING_DRIFT_TOLERANCE_SEC : DRIFT_TOLERANCE_SEC;
+            if (plPos >= 0 && Math.abs(win.currentTime - plPos) > playTolerance) {
                 win.seekLocalOnly(plPos);
             }
             var plResumed = false;
@@ -1220,6 +1310,15 @@ function handleSocialEvents(win, events) {
                 var timeStr = win.formatPlaybackTime(sPos);
                 win.showToast(I18n.tr(skName + " đã tua đến " + timeStr, skName + " seeked to " + timeStr));
             }
+        } else if (ev.event === "room_queue") {
+            if (sessionRole(win, ev) !== "host" || !ev.data || !Array.isArray(ev.data.queue)) continue;
+            var roomQueueAt = Number(ev.data.queue_at) || 0;
+            if (roomQueueAt < (win.lastHostRoomQueueAt || 0)) continue;
+            if (ev.data.trackId === _trackIdOf(win.currentTrack)) {
+                acceptHostRoomQueue(win, ev.data, win.currentTrack);
+            } else if (!win.pendingHostRoomQueue || roomQueueAt >= Number(win.pendingHostRoomQueue.queue_at || 0)) {
+                win.pendingHostRoomQueue = ev.data;
+            }
         } else if (ev.event === "track_change") {
             var tcRole = sessionRole(win, ev);
             if (!tcRole) continue;
@@ -1232,7 +1331,18 @@ function handleSocialEvents(win, events) {
                 var newTrk = ev.data.track;
                 var newVid = _trackIdOf(newTrk);
                 var myVid = _trackIdOf(win.currentTrack);
-                if (newVid !== myVid) {
+                var transferred = tcRole === "host" ? acceptHostRoomQueue(win, ev.data, newTrk) :
+                    applyRoomQueue(win, ev.data.queue, newTrk);
+                if (tcRole === "host" && !transferred) applyPendingHostRoomQueue(win, newTrk);
+                if (!transferred && tcRole === "listener" &&
+                        !(win.currentTracks || []).some(t => _trackIdOf(t) === newVid)) {
+                    // Older guests send just the song. A fresh radio must not inherit
+                    // the previous playlist id or it stops after the selected song.
+                    win.playingPlaylistId = "";
+                    win.playingSourceTitle = "";
+                    win.currentTracks = [newTrk];
+                }
+                if (newVid !== myVid || (tcRole === "host" && ev.data.restart === true)) {
                     win.isSyncingFromFriend = true;
                     // Start near the sender even before the first post-load presence arrives.
                     // A backed-up queue is unreliable: let the live host snapshot recover it.
@@ -1243,6 +1353,7 @@ function handleSocialEvents(win, events) {
                     win.lastTrackSwitchTimestamp = Date.now();
                     win.lastLocalActionTimestamp = win.lastTrackSwitchTimestamp;
                     win.lastHostSwitchTimestamp = tcRole === "host" ? win.lastTrackSwitchTimestamp : 0;
+                    if (ev.data.restart === true && newVid === myVid) win.isPendingTrackSwitch = true;
                     if ((newTrk.path && newTrk.path.startsWith("ytdl://")) || newTrk.videoId) {
                         win.playOnlineTrack(newTrk, false);
                     } else {
@@ -1251,13 +1362,18 @@ function handleSocialEvents(win, events) {
                     win.syncNowPlaying(true);
                     win.isSyncingFromFriend = false;
                     var tcName = ev.from_name || I18n.tr("Bạn bè", "Friend");
-                    if (ev.data.auto === true) {
+                    if (ev.data.auto === true && ev.data.restart !== true) {
                         // the song ended and the queue moved on: nobody pressed Next
                         var tcTitle = newTrk.title || newTrk.name || "";
                         win.showToast(I18n.tr("Bài tiếp theo: " + tcTitle, "Up next: " + tcTitle));
-                    } else {
+                    } else if (ev.data.restart !== true) {
                         win.showToast(I18n.tr(tcName + " đã chuyển bài hát", tcName + " changed track"));
                     }
+                }
+                if (tcRole === "listener") {
+                    // The host commits the selection and shares it with every listener.
+                    var payload = { track: win.currentTrack, queue: roomQueueSnapshot(win, win.currentTrack), queue_at: Date.now() };
+                    (win.activeCoListeners || []).forEach(t => win.sendSocialEventFast("track_change", t, payload));
                 }
             }
         } else if (ev.event === "track_suggest") {
@@ -1565,11 +1681,18 @@ function unfriendUser(win, targetEmail) {
 
 function startListeningAlong(win, friend) {
     if (!friend) return;
-    var wasAlreadyListening = (win.listeningAlongFriend !== null && win.listeningAlongFriend !== undefined &&
-        ((win.listeningAlongFriend.user_email && friend.user_email && win.listeningAlongFriend.user_email.toLowerCase() === friend.user_email.toLowerCase()) ||
-         (win.listeningAlongFriend.user_name && friend.user_name && win.listeningAlongFriend.user_name === friend.user_name)));
-
-    if (!wasAlreadyListening) _setListenSyncRate(win, 1);
+    var wasAlreadyListening = _sameSender(win.listeningAlongFriend, {
+        from_id: friend.user_id || friend.id, from_email: friend.user_email || friend.email, from_tag: friend.tag
+    });
+    if (!wasAlreadyListening) {
+        win.lastHostRoomQueueAt = 0;
+        win.lastHostRoomQueueKey = "";
+        win.pendingHostRoomQueue = null;
+        win.upNext = [];
+        win.playingPlaylistId = "";
+        win.playingSourceTitle = "";
+        win.currentTracks = [];
+    }
     win.listeningAlongFriend = friend;
     win.activeCoListeners = [];
     win.activeCoListenersDetails = [];
@@ -1612,6 +1735,7 @@ function startListeningAlong(win, friend) {
             targetPos += hostStampAgeSec(hostKey, ts, trk.duration || 600, activeTrackObj.relay_ms);
         }
 
+        if (!win.currentTracks || !win.currentTracks.length) win.currentTracks = [trk];
         var pendingAt = activeTrackObj.is_playing && !activeTrackObj.is_loading ? Date.now() : 0;
         if (win.currentTrack && win.isSameTrack(win.currentTrack, trk)) {
             if (targetPos > 0 && Math.abs(win.currentTime - targetPos) > DRIFT_TOLERANCE_SEC) {
@@ -1757,7 +1881,6 @@ function exitListeningAlong(win) {
     var friend = win.listeningAlongFriend;
     var friendEmail = friend.tag || friend.user_id || friend.user_email || "";
     var friendName = friend.user_name || I18n.tr("Bạn bè", "Friend");
-    _setListenSyncRate(win, 1);
     win.listeningAlongFriend = null;
     win.showToast(I18n.tr("Đã rời chế độ nghe cùng với " + friendName, "Left listen along with " + friendName));
     if (friendEmail) {
@@ -1831,7 +1954,9 @@ function _forceResyncUnauthorizedGuest(win, ev) {
     if (!senderTarget) return;
     win.sendSocialEventFast("permission_update", senderTarget, { allow_control: false });
     if (win.currentTrack) {
-        win.sendSocialEventFast("track_change", senderTarget, { track: win.currentTrack });
+        win.sendSocialEventFast("track_change", senderTarget, {
+            track: win.currentTrack, queue: roomQueueSnapshot(win, win.currentTrack), queue_at: Date.now()
+        });
         win.sendSocialEventFast(win.isPlaying ? "play" : "pause", senderTarget, listenSyncData(win));
         win.sendSocialEventFast("seek", senderTarget, listenSyncData(win));
     }

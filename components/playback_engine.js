@@ -172,6 +172,16 @@ function trackChangePayload(win, trk) {
     win.autoAdvanceTrackKey = "";
     var payload = { track: trk };
     if (autoKey && autoKey === trackKeyOf(trk)) payload.auto = true;
+    if (win.autoReplayTrackKey && win.autoReplayTrackKey === trackKeyOf(trk)) payload.restart = true;
+    win.autoReplayTrackKey = "";
+    if ((win.listeningAlongFriend || (win.activeCoListeners && win.activeCoListeners.length)) &&
+            typeof win.roomQueueForTrackChange === "function") {
+        var roomQueue = win.roomQueueForTrackChange(trk);
+        if (roomQueue.length) {
+            payload.queue = roomQueue;
+            payload.queue_at = Date.now();
+        }
+    }
     return payload;
 }
 
@@ -548,7 +558,7 @@ function playOnlineTrack(win, trk, startRadio, radioProc, prewarmTimer, pollTime
     if (radioProc) {
         radioProc.running = false;
         radioProc.targetVid = "";
-        if ((startRadio || (!win.playingPlaylistId && (!win.currentTracks || win.currentTracks.length <= 1))) && rVid) {
+        if (!isListenAlongGuest(win) && (startRadio || (!win.playingPlaylistId && (!win.currentTracks || win.currentTracks.length <= 1))) && rVid) {
             radioProc.targetVid = rVid;
             radioProc.command = ["python3", "-u", win.appDir + "/backend/ytmusic_helper.py", "radio", rVid];
             radioProc.running = true;
@@ -775,6 +785,7 @@ function playNext(win, autoAdvance) {
     var nextTrk = win.currentTracks[nextIdx];
     if (nextTrk) {
         win.autoAdvanceTrackKey = autoAdvance ? trackKeyOf(nextTrk) : "";
+        win.autoReplayTrackKey = autoAdvance && win.isSameTrack(win.currentTrack, nextTrk) ? trackKeyOf(nextTrk) : "";
         triggerRapidTrackSwitch(win, nextTrk);
     }
 }
@@ -1706,8 +1717,13 @@ function handlePlayerStatus(win, data, listenAlongSeekSafetyTimer, sessionFileVi
         maybePrefetchNextBass(win);
         if (maybeStartCrossfade(win, seekGraceAdv)) return;
         var isNearEnd = !seekGraceAdv && win.totalDuration > 3 && win.currentTime >= (win.totalDuration - 1.0);
-        var isEofStopped = !seekGraceAdv && (!s.is_playing && !s.is_paused && win.totalDuration > 3 && win.currentTime >= (win.totalDuration - 4.0));
-        // Stopped on the last song (repeat off): stay put until the song changes or is replayed/seeked back
+        var isEofStopped = !seekGraceAdv && !s.is_playing && !s.is_paused && !s.is_loading &&
+            !s.path && !s.filename && win.totalDuration > 0 && win.currentTime > 0 &&
+            win.currentTime >= Math.max(win.totalDuration - 4.0, win.totalDuration * 0.5);
+        var repeatsCurrent = win.repeatMode === "one" || (win.repeatMode === "all" &&
+            (!win.currentTracks || win.currentTracks.length === 0 ||
+             (win.currentTracks.length === 1 && win.isSameTrack(win.currentTrack, win.currentTracks[0]))));
+        // Stopped on the last song or by the sleep timer: stay put until the song changes or is replayed/seeked back
         var stoppedAtQueueEnd = win.queueEndedKey && win.queueEndedKey === trackKeyOf(win.currentTrack)
             && win.currentTime >= win.totalDuration - 4.0;
         if (!stoppedAtQueueEnd && win.queueEndedKey) win.queueEndedKey = "";
@@ -1717,12 +1733,20 @@ function handlePlayerStatus(win, data, listenAlongSeekSafetyTimer, sessionFileVi
                 win.sleepTimerFadeTriggered = false;
                 win.sleepTimerMode = "";
                 win.sleepTimerRemainingSeconds = 0;
+                win.queueEndedKey = trackKeyOf(win.currentTrack);
                 win.isPlaying = false;
                 Quickshell.execDetached([win.appDir + "/bin/nutsty-bridge", "pause"]);
             } else if (isListenAlongGuest(win)) {
                 // the host picks what comes next; a seek or skip from here would move the host too
-            } else if (win.repeatMode === "one") {
-                win.seekAudio(0.0);
+            } else if (repeatsCurrent) {
+                // mpv closes the file at EOF. A seek then has no target, and a pre-EOF
+                // seek can race with the close (especially with the slow hidden-window poll).
+                // Finish the song, then use the normal load path to replay it.
+                if (isEofStopped) {
+                    win.autoAdvanceTrackKey = trackKeyOf(win.currentTrack);
+                    win.autoReplayTrackKey = win.autoAdvanceTrackKey;
+                    triggerRapidTrackSwitch(win, win.currentTrack);
+                }
             } else {
                 win.playNext(true);
             }
@@ -1733,6 +1757,7 @@ function handlePlayerStatus(win, data, listenAlongSeekSafetyTimer, sessionFileVi
 }
 
 function handleRadioResponse(win, data, expectedVid) {
+    if (isListenAlongGuest(win)) return;
     try {
         // Ignore stale radio results if the user already switched to another track or fixed collection
         if (expectedVid !== undefined) {
