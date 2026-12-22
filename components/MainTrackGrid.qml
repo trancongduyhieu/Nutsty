@@ -1580,7 +1580,7 @@ Rectangle {
                         }
                     }
 
-                    // 1b. Action Card: Nhập từ Spotify
+                    // 1b. Action Card: Import music
                     Rectangle {
                         id: spotifyImportCard
                         width: 176
@@ -1637,7 +1637,7 @@ Rectangle {
 
                                 Text {
                                     Layout.fillWidth: true
-                                    text: I18n.tr("Nhập từ Spotify", "Import from Spotify")
+                                    text: I18n.tr("Nhập nhạc", "Import music")
                                     font.family: Theme.fontFamily
                                     font.pixelSize: 13
                                     font.weight: Font.Bold
@@ -1648,7 +1648,7 @@ Rectangle {
 
                                 Text {
                                     Layout.fillWidth: true
-                                    text: I18n.tr("Chuyển giao danh sách phát", "Transfer playlist")
+                                    text: I18n.tr("Liên kết hoặc tệp CSV", "From links or CSV")
                                     font.family: Theme.fontFamily
                                     font.pixelSize: 11
                                     color: Theme.textSecondary

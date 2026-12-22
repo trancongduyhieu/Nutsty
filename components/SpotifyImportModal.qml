@@ -462,6 +462,12 @@ Rectangle {
     }
 
     function cancelImport() {
+        if (root.importPlaylistId === "test_mock_playlist" && !root.jobId) {
+            root.isImporting = false;
+            root.importPlaylistId = "";
+            root.closeModal();
+            return;
+        }
         if (!root.isImporting || root.cancelInFlight || (root.cancelPending && root.jobId)) return;
         root.cancelPending = true;
         if (!root.jobId) return;

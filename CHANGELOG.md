@@ -9,6 +9,18 @@ Số phiên bản có dạng `A.B.C`, ví dụ `1.2.0`:
 
 ## [Unreleased]
 
+## [3.6.2] - 2026-12-22
+
+### Changed
+- **Nhập nhạc từ nhiều nguồn**. Ô nhập nhạc trong Thư viện giờ mang tên phù hợp với việc chuyển nhạc từ các nền tảng và tệp CSV.
+
+### Fixed
+- **Tìm đúng bài khi thu băng Mixtape**. Kết quả có cả bản nhạc và video âm nhạc, ưu tiên bản gốc phổ biến và tên nghệ sĩ khớp với từ khóa.
+- **Chọn bài trên băng ổn định hơn**. Kết quả tìm kiếm đến muộn không còn thay thế kết quả mới. Trên Windows, hiệu ứng ghi tên bài dùng cách vẽ nhẹ hơn và tên bài có dấu được đọc đúng.
+- **Thời lượng bài trên băng chính xác hơn**. Nutsty dùng thời lượng thật của bài khi tính chỗ trống trên hai mặt băng.
+- **Phím cách hoạt động trở lại sau khi đóng chat Nghe Cùng**. Ô soạn thảo chỉ nhận bàn phím khi được mở, tránh gửi nhầm tin và giúp phím cách tiếp tục điều khiển nhạc.
+- **Nút ba chấm trong danh sách phát tiếp theo**. Rê chuột lên nút để mở tùy chọn bài hát mà không còn nhấp nháy.
+
 ## [3.6.1] - 2026-12-21
 
 ### Fixed

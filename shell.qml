@@ -7739,31 +7739,50 @@ Scope {
             spotifyImportModal.closeModal();
         }
         function testSpotifyImporting(title: string, track: string, percent: int) {
+            if (spotifyImportModal.isImporting && spotifyImportModal.importPlaylistId !== "test_mock_playlist") return;
             win.visible = true;
-            spotifyImportModal.openModal();
-            spotifyImportModal.importPlaylistTitle = title || "Top Hits 2026";
-            spotifyImportModal.allPlaylistTracks = [
-                "Nơi Này Có Anh - Sơn Tùng M-TP",
-                "Chúng Ta Của Hiện Tại - Sơn Tùng M-TP",
-                "Âm Thầm Bên Em - Sơn Tùng M-TP",
-                "Chạy Ngay Đi - Sơn Tùng M-TP",
-                "Lạc Trôi - Sơn Tùng M-TP",
-                "Cơn Mưa Ngang Qua - Sơn Tùng M-TP",
-                "Hãy Trao Cho Anh - Sơn Tùng M-TP",
-                "Buông Đôi Tay Nhau Ra - Sơn Tùng M-TP",
-                "Khuôn Mặt Đáng Thương - Sơn Tùng M-TP",
-                "Em Của Ngày Hôm Qua - Sơn Tùng M-TP"
-            ];
-            spotifyImportModal.arcQueueTracks = spotifyImportModal.allPlaylistTracks.slice(0, 6);
-            spotifyImportModal.importPlaylistId = "test_mock_playlist";
-            spotifyImportModal.nextQueueTrackIndex = 6;
-            spotifyImportModal.lastFiredTrack = "";
-            spotifyImportModal.importPercent = percent > 0 ? percent : 45;
-            spotifyImportModal.importCurrent = 1;
-            spotifyImportModal.importTotal = 10;
-            spotifyImportModal.isImporting = true;
-            spotifyImportModal.triggerCenterSlide();
-            spotifyImportModal.importCurrentTrack = track || "Nơi Này Có Anh - Sơn Tùng M-TP";
+            if (!spotifyImportModal.isImporting) {
+                // Dev preview: open the actual transfer view without starting a backend import.
+                spotifyImportModal.invalidatePreview();
+                ++spotifyImportModal.transferGeneration;
+                spotifyImportModal.modalOpen = true;
+                spotifyImportModal.opacity = 1.0;
+                spotifyImportModal.pendingResult = false;
+                spotifyImportModal.importCompleted = false;
+                spotifyImportModal.importedPlaylistId = "";
+                spotifyImportModal.importPlaylistTitle = title || "Top Hits 2026";
+                spotifyImportModal.importPlaylistId = "test_mock_playlist";
+                spotifyImportModal.jobId = "";
+                spotifyImportModal.importPlaylistCover = win.currentTrack ? win.getTrackCoverUrl(win.currentTrack) : "";
+                spotifyImportModal.linkSource = "youtube";
+                spotifyImportModal.importReadingGuest = false;
+                spotifyImportModal.importUnmatched = 0;
+                spotifyImportModal.importUnmatchedTitles = [];
+                spotifyImportModal.importDirect = 0;
+                spotifyImportModal.cancelPending = false;
+                spotifyImportModal.cancelInFlight = false;
+                spotifyImportModal.allPlaylistTracks = [
+                    "Nơi Này Có Anh - Sơn Tùng M-TP",
+                    "Chúng Ta Của Hiện Tại - Sơn Tùng M-TP",
+                    "Âm Thầm Bên Em - Sơn Tùng M-TP",
+                    "Chạy Ngay Đi - Sơn Tùng M-TP",
+                    "Lạc Trôi - Sơn Tùng M-TP",
+                    "Cơn Mưa Ngang Qua - Sơn Tùng M-TP",
+                    "Hãy Trao Cho Anh - Sơn Tùng M-TP",
+                    "Buông Đôi Tay Nhau Ra - Sơn Tùng M-TP",
+                    "Khuôn Mặt Đáng Thương - Sơn Tùng M-TP",
+                    "Em Của Ngày Hôm Qua - Sơn Tùng M-TP"
+                ];
+                spotifyImportModal.importTotal = spotifyImportModal.allPlaylistTracks.length;
+                spotifyImportModal.importCurrent = 0;
+                spotifyImportModal.importPercent = 0;
+                spotifyImportModal.importCurrentTrack = "";
+                spotifyImportModal.triggerCenterSlide();
+                spotifyImportModal.isImporting = true;
+            }
+            spotifyImportModal.importPercent = Math.max(0, Math.min(100, percent));
+            spotifyImportModal.importCurrent = Math.floor(spotifyImportModal.importTotal * spotifyImportModal.importPercent / 100);
+            spotifyImportModal.importCurrentTrack = track || spotifyImportModal.allPlaylistTracks[Math.min(spotifyImportModal.importCurrent, spotifyImportModal.importTotal - 1)];
         }
         function testSpotifyGunshot(track: string) {
             spotifyImportModal.testGunshot(track);
@@ -7778,6 +7797,7 @@ Scope {
             };
         }
         function testSpotifyCompleted(title: string, trackCount: int, image: string) {
+            if (spotifyImportModal.isImporting && spotifyImportModal.importPlaylistId !== "test_mock_playlist") return;
             win.visible = true;
             spotifyImportModal.openModal();
             spotifyImportModal.isImporting = false;
