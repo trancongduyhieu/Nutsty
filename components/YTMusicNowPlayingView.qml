@@ -1444,8 +1444,11 @@ Item {
                                     height: 70
                                     radius: 14
                                     readonly property bool isCurrent: delegateCol.isCurrent
-                                    color: Qt.rgba(1, 1, 1, isCurrent ? 0.07 : (qRowMouse.containsMouse ? 0.04 : 0.0))
+                                    color: Qt.rgba(1, 1, 1, isCurrent ? 0.07 : (qRowHover.hovered ? 0.04 : 0.0))
                                     Behavior on color { ColorAnimation { duration: 140 } }
+
+                                    // Observe the entire row even when the menu button receives pointer input.
+                                    HoverHandler { id: qRowHover; blocking: false; cursorShape: Qt.PointingHandCursor }
 
                                     RowLayout {
                                         anchors.fill: parent
@@ -1494,7 +1497,7 @@ Item {
                                             // Current row: speaker glyph in the accent colour
                                             AppIcon {
                                                 anchors.centerIn: parent
-                                                visible: qRow.isCurrent && !qRowMouse.containsMouse
+                                                visible: qRow.isCurrent && !qRowHover.hovered
                                                 source: "../assets/icons/material/ms-volume_up-fill.svg"
                                                 iconSize: 22
                                                 color: root.accentColor
@@ -1504,7 +1507,7 @@ Item {
 
                                             Text {
                                                 anchors.centerIn: parent
-                                                visible: !qRow.isCurrent && !qRowMouse.containsMouse && text.length > 0
+                                                visible: !qRow.isCurrent && !qRowHover.hovered && text.length > 0
                                                 text: (modelData && modelData.duration && modelData.duration !== "--:--") ? modelData.duration : ""
                                                 font.family: Theme.fontFamily
                                                 font.pixelSize: 12
@@ -1516,7 +1519,7 @@ Item {
                                             NowPlayingCtlButton {
                                                 id: qMoreBtn
                                                 anchors.centerIn: parent
-                                                visible: qRowMouse.containsMouse
+                                                visible: qRowHover.hovered
                                                 size: 36
                                                 icon: "../assets/icons/material/ms-more_horiz.svg"
                                                 onClicked: {
@@ -1531,7 +1534,6 @@ Item {
                                         id: qRowMouse
                                         anchors.fill: parent
                                         z: -1
-                                        hoverEnabled: true
                                         acceptedButtons: Qt.LeftButton | Qt.RightButton
                                         cursorShape: Qt.PointingHandCursor
                                         onClicked: mouse => {

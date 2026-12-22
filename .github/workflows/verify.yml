@@ -45,6 +45,11 @@ jobs:
           python scripts/test_mixtape_search.py
           python scripts/test_mixtape_picker.py
 
+      - name: Queue menu hover and Listen Along chat focus
+        run: |
+          python scripts/test_now_playing_queue_hover.py
+          python scripts/test_listen_along_chat_focus.py
+
   identity-windows:
     runs-on: windows-latest
     steps:
@@ -70,3 +75,11 @@ jobs:
           if (!(Test-Path (Join-Path $assetDir "manifest.json"))) { throw "Mixtape assets missing" }
           $env:NUTSTY_TEST_MIXTAPE_ASSET_DIR = $assetDir
           python scripts/test_mixtape_picker.py
+
+      - name: Queue menu hover and Listen Along chat focus on Direct3D 11
+        env:
+          QSG_RHI_BACKEND: d3d11
+          QT_SCALE_FACTOR: '1.5'
+        run: |
+          python scripts/test_now_playing_queue_hover.py
+          python scripts/test_listen_along_chat_focus.py

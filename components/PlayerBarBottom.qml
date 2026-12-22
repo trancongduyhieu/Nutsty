@@ -53,6 +53,12 @@ Item {
     property bool peersInNotch: false
     property bool isChatInputOpen: false
     readonly property bool isCoListeningActive: (root.listeningAlongFriend !== null && root.listeningAlongFriend !== undefined) || (root.activeCoListenersDetails && root.activeCoListenersDetails.length > 0)
+    onIsCoListeningActiveChanged: {
+        if (!root.isCoListeningActive) {
+            root.isChatInputOpen = false;
+            chatTextInput.clear();
+        }
+    }
     property int sleepTimerRemainingSeconds: 0
     property color accentColor: "#deb06c"
     property string resolvedSquareImage: ""
@@ -989,7 +995,7 @@ Item {
                                     iconSize: 16
                                     color: root.isChatInputOpen ? root.accentColor : "#ffffff"
                                 }
-                                ToolTip.visible: chatPillH.hovered
+                                ToolTip.visible: chatPillH.hovered && !root.isChatInputOpen
                                 ToolTip.text: I18n.tr("Gửi bình luận bay", "Send a floating comment")
                                 ToolTip.delay: 350
                                 MouseArea {
@@ -1136,6 +1142,24 @@ Item {
     Rectangle {
         id: chatInputCapsule
         visible: root.isChatInputOpen && root.isCoListeningActive
+        enabled: visible
+        onVisibleChanged: {
+            if (!visible) {
+                // A hidden TextInput can retain active focus and accept keystrokes in Qt Quick.
+                if (chatTextInput.activeFocus) root.forceActiveFocus();
+                chatTextInput.focus = false;
+                root.isChatInputOpen = false;
+            }
+        }
+
+        function sendMessage() {
+            if (!visible || !enabled || !root.isChatInputOpen || !root.isCoListeningActive) return;
+            var message = chatTextInput.text.trim();
+            if (!message) return;
+            root.sendChatMessageRequested(message);
+            chatTextInput.clear();
+            root.isChatInputOpen = false;
+        }
         anchors.bottom: parent.top
         anchors.bottomMargin: 8
         anchors.right: parent.right
@@ -1176,13 +1200,7 @@ Item {
                     visible: !parent.text && !parent.activeFocus
                 }
 
-                onAccepted: {
-                    if (text.trim() !== "") {
-                        root.sendChatMessageRequested(text.trim());
-                        text = "";
-                        root.isChatInputOpen = false;
-                    }
-                }
+                onAccepted: chatInputCapsule.sendMessage()
 
                 Keys.onEscapePressed: {
                     root.isChatInputOpen = false;
@@ -1208,13 +1226,7 @@ Item {
                 MouseArea {
                     anchors.fill: parent
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: {
-                        if (chatTextInput.text.trim() !== "") {
-                            root.sendChatMessageRequested(chatTextInput.text.trim());
-                            chatTextInput.text = "";
-                            root.isChatInputOpen = false;
-                        }
-                    }
+                    onClicked: chatInputCapsule.sendMessage()
                 }
             }
 
