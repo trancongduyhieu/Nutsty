@@ -10,6 +10,7 @@ Item {
     property real lowerLegScale: 1
     property real texScale: 2
     readonly property bool moving: visible && animate
+    readonly property bool eyesClosed: moving && blinkAnim.running && blinkAnim.closed
     readonly property real k: height / 915
     implicitHeight: 213
     implicitWidth: 420 * k
@@ -108,7 +109,7 @@ Item {
                 width: parent.width * 240 / 694
                 height: parent.height * 160 / 952
                 mipmap: true
-                visible: mascot.moving && blinkAnim.running && blinkAnim.closed
+                visible: mascot.eyesClosed
             }
         }
     }

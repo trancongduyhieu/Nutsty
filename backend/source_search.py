@@ -78,6 +78,70 @@ def _ytmusic(q):
     return _result(q, "ytmusic", songs, artists)
 
 
+# Mixtapes need a broader catalogue: personal search can bury a popular original
+# under same-title uploads, and official music videos are playable too.
+def _play_count(value):
+    match = re.search(r"(\d[\d.,]*)\s*([kmb])?", str(value or ""), re.I)
+    if not match:
+        return 0
+    number, unit = match.groups()
+    if not unit:
+        return int(re.sub(r"[^0-9]", "", number))
+    try:
+        return int(float(number.replace(",", ".")) * {"k": 1000, "m": 1000000, "b": 1000000000}[unit.lower()])
+    except ValueError:
+        return 0
+
+
+def _ytmusic_mixtape(q):
+    try:
+        from . import import_matcher, ytmusic_helper
+    except (ImportError, ValueError):
+        import import_matcher
+        import ytmusic_helper
+    found = {}
+
+    def run(kind):
+        try:
+            found[kind] = ytmusic_helper.filter_search(q, kind, limit=30, strict=True, public=True)
+        except Exception as e:
+            _log(f"mixtape {kind}: {type(e).__name__}")
+            found[kind] = None
+
+    threads = [threading.Thread(target=run, args=(kind,), daemon=True) for kind in ("songs", "videos")]
+    for thread in threads:
+        thread.start()
+    deadline = time.monotonic() + 15
+    for thread in threads:
+        thread.join(max(0, deadline - time.monotonic()))
+    if all(found.get(kind) is None for kind in ("songs", "videos")):
+        return _result(q, "ytmusic", error="failed")
+
+    query = import_matcher.normalize_text(q)
+    words = set(query.split())
+    seen = set()
+    songs = []
+    for kind in ("songs", "videos"):
+        for song in found.get(kind) or []:
+            vid = song.get("videoId")
+            if not vid or vid in seen:
+                continue
+            seen.add(vid)
+            songs.append(song)
+
+    def rank(song):
+        title = import_matcher.normalize_title(song.get("title"))
+        artist = import_matcher.normalize_text(song.get("artist"))
+        raw_title = set(import_matcher.normalize_text(song.get("title")).split())
+        coverage = len(words & set((title + " " + artist).split()))
+        original = not ((raw_title & import_matcher.HARD_VERSION_WORDS) - words)
+        exact = query == title
+        return coverage, exact, original if coverage else False, _play_count(song.get("views")) if coverage else 0
+
+    songs.sort(key=rank, reverse=True)
+    return _result(q, "ytmusic", songs[:30])
+
+
 # --- SoundCloud (yt-dlp) ---------------------------------------------------------------
 
 def _sc_image(entry):
@@ -245,18 +309,21 @@ def match(title, artist, duration_ms=0, image="", album=""):
 _RUNNERS = {"ytmusic": _ytmusic, "soundcloud": _soundcloud, "apple": _apple}
 
 
-def search(q, source="ytmusic", profile=None, now=None):
+def search(q, source="ytmusic", profile=None, now=None, purpose=""):
     q = str(q or "").strip()
     source = source if source in SOURCES else "ytmusic"
     if not q:
         return _result(q, source)
     now = time.time() if now is None else now
-    key = (source, q.lower(), profile or "")
+    mixtape = source == "ytmusic" and purpose == "mixtape"
+    key = (source, q.lower(), profile or "", mixtape)
     with _cache_lock:
         hit = _cache.get(key)
         if hit and now - hit[0] < CACHE_TTL:
             return hit[1]
-    if source == "spotify":
+    if mixtape:
+        out = _ytmusic_mixtape(q)
+    elif source == "spotify":
         out = _spotify(q, profile)
     elif source == "tidal":
         out = _tidal(q, profile)

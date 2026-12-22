@@ -66,7 +66,8 @@ def handle_get_source_search(handler, query):
     q = query.get("q", [""])[0]
     src = query.get("source", ["ytmusic"])[0]
     profile = query["profile"][0] if "profile" in query else None
-    handler._send_json(source_search.search(q, src, profile=profile), 200)
+    purpose = query.get("purpose", [""])[0]
+    handler._send_json(source_search.search(q, src, profile=profile, purpose=purpose), 200)
 
 
 def handle_get_source_match(handler, query):

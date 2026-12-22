@@ -609,7 +609,7 @@ Item {
     function songKey(s) { return s ? String(s.videoId || (s.title + "|" + s.artist)).toLowerCase() : ""; }
     function trackSeconds(t) {
         if (!t) return 210;
-        var c = [t.duration_sec, t.durationSeconds, t.duration_ms !== undefined ? Number(t.duration_ms) / 1000 : undefined, t.duration, t.dur, t.length];
+        var c = [t.duration_sec, t.durationSeconds, t.duration_ms !== undefined ? Number(t.duration_ms) / 1000 : undefined, t.durationMs !== undefined ? Number(t.durationMs) / 1000 : undefined, t.duration, t.dur, t.length];
         for (var i = 0; i < c.length; i++) {
             var v = c[i];
             if (v === undefined || v === null || v === "") continue;
@@ -867,7 +867,7 @@ Item {
                 });
             }
         }
-        return out.length > 0 ? out : sampleLib;
+        return out;
     }
     readonly property var sampleLib: [
         { title: "Mưa Đầu Ngõ", artist: "Gió Bấc", dur: 232, yt: true },
@@ -981,10 +981,10 @@ Item {
         if (recList.count >= recMax) return false;
         return (s.rb === 0 && s.a + d <= sideSec) || s.b + d <= sideSec;
     }
-    function recHas(lib) {
+    function recHas(song) {
         recRev;
-        // by the song itself, not its row: the rows change as search results come and go
-        var k = songKey(liveLib[lib]);
+        // A search response may reorder the picker while a click is being handled.
+        var k = songKey(song);
         if (k === "") return false;
         for (var i = 0; i < recList.count; i++) if (songKey(recList.get(i)) === k) return true;
         return false;
@@ -1035,11 +1035,10 @@ Item {
     Timer { interval: 1500; running: win.active && !win.recWarm; onTriggered: win.recWarm = true }
     Timer { id: recSendT; interval: win.lite ? 10 : 1700; onTriggered: win.recSent = "sent" }
     Timer { id: recHide; interval: 1000; onTriggered: if (win.mode !== "record") win.recShown = false }
-    function addSong(lib) {
-        var s = liveLib[lib];
-        if (recHas(lib) || !recFits(s.dur)) return;
+    function addSong(s) {
+        if (recPanel !== "picker" || !s || !s.title || !isFinite(s.dur) || s.dur <= 0 || recHas(s) || !recFits(s.dur)) return;
         inkAnim.complete();
-        recList.append({ title: s.title, artist: s.artist, dur: s.dur, clipStart: 0, clipEnd: s.dur, yt: s.yt, lib: lib, videoId: s.videoId || "", path: s.path || "", letter: "", pinAt: -1, pinText: "" });
+        recList.append({ title: s.title, artist: s.artist, dur: s.dur, clipStart: 0, clipEnd: s.dur, yt: s.yt, lib: -1, videoId: s.videoId || "", path: s.path || "", letter: "", pinAt: -1, pinText: "" });
         recRev++;
         recInkIdx = recList.count - 1;
         recInk = 0;
@@ -1091,6 +1090,9 @@ Item {
     // (Zhang-Suen), lần theo xương nét thành từng nét bút theo thứ tự viết (thân chữ trái sang phải, dấu
     // và chấm viết sau từng chữ), rồi cho ngòi chạy dọc các nét theo thời gian. Mực lộ ra qua mặt nạ là
     // chính các nét đã đi qua, tô dày hơn nét thật (clip-to-text), nên chữ hiện ra đúng font Bad Script.
+    // Windows uses the ordinary text clip and pen reveal. Avoid a native Canvas pixel
+    // readback while inserting a new delegate on the Direct3D scene graph.
+    readonly property bool strokeWriting: Qt.platform.os !== "windows" && !win.lite
     property var recProf: null                      // { strokes: [[x,y,...]], tl: [...], T: giây }
     readonly property real recT: recProf ? recInk * recProf.T : 0
     FontMetrics { id: hm; font.family: win.handFont; font.pixelSize: 15 }
@@ -1099,7 +1101,7 @@ Item {
     // vị trí ngòi lúc t: { x, y, down } theo toạ độ dòng chữ
     function recTipAt(t) {
         var P = recProf;
-        if (!P || P.tl.length === 0) return { x: 0, y: recBase - 4, down: false };
+        if (!P || P.tl.length === 0) return { x: Math.max(0, recInkW * recInk), y: recBase - 4, down: true };
         for (var i = 0; i < P.tl.length; i++) {
             var e = P.tl[i];
             if (t > e.t1 && i < P.tl.length - 1) continue;
@@ -1118,47 +1120,51 @@ Item {
         var seg = ln[k] - ln[k - 1], f = seg > 0 ? (L - ln[k - 1]) / seg : 0;
         return { x: st[2 * k - 2] + (st[2 * k] - st[2 * k - 2]) * f, y: st[2 * k - 1] + (st[2 * k + 1] - st[2 * k - 1]) * f };
     }
-    Canvas {
+    Loader {
         id: recProbe
-        readonly property real sc: 2                  // hệ số vẽ logic; tỉ lệ thật trong imageData tự đo từ mốc đỏ
-        readonly property real padY: 4                // chừa lề trên cho dấu cao tiếng Việt
-        // mốc hiệu chuẩn màu đỏ dưới dòng chữ: tìm tâm mốc trong imageData để suy ra tỉ lệ thật, không đoán theo dpr
-        readonly property real calX: 10
-        readonly property real calY: 40
-        readonly property real calW: 100
-        readonly property real calH: 4
-        // đủ chỗ cho vùng chữ + mốc (240x46 px logic) ở mọi màn hình tới 3x mà không bị getImageData cắt
-        x: -6000; width: 1440; height: 280
-        property string num: ""
-        property string ttl: ""
-        property bool pending: false
-        // vị trí chữ lấy thẳng từ hàng QML (Text đặt chân chữ theo baselineOffset, không phải ascent)
-        property real nb: 0
-        property real tx: 0
-        property real tb: 0
-        function measure(n, t, nBase, tX, tBase) { win.recProf = null; num = n + "."; ttl = t; nb = nBase; tx = tX; tb = tBase; pending = true; requestPaint(); }
-        onPaint: {
-            var c = getContext("2d");
-            c.reset();
-            c.clearRect(0, 0, width, height);
-            c.scale(sc, sc);
-            c.fillStyle = "#ff0000";
-            c.fillRect(calX, calY, calW, calH);
-            c.fillStyle = "#000000";
-            // cùng chỗ đặt chữ như hàng QML: số 13 px đáy thẳng hàng với tên bài 15 px, cách 4 px
-            c.font = "13px '" + win.handFont + "'";
-            c.fillText(num, 0, nb + padY);
-            c.font = "15px '" + win.handFont + "'";
-            c.fillText(ttl, tx, tb + padY);
-        }
-        // getImageData phát lại painted ngay trong lúc chạy: cờ pending để chỉ dựng nét một lần mỗi lần đo
-        onPainted: {
-            if (!pending || ttl === "") return;
-            pending = false;
-            var img = getContext("2d").getImageData(0, 0, width, height);
-            win.recProf = HW.build(img, img.width, img.height, sc, hm.ascent, {
-                cx: calX + calW / 2, cy: calY + calH / 2, padY: padY
-            });
+        active: win.strokeWriting
+        sourceComponent: Canvas {
+            readonly property real sc: 2                  // hệ số vẽ logic; tỉ lệ thật trong imageData tự đo từ mốc đỏ
+            readonly property real padY: 4                // chừa lề trên cho dấu cao tiếng Việt
+            // mốc hiệu chuẩn màu đỏ dưới dòng chữ: tìm tâm mốc trong imageData để suy ra tỉ lệ thật, không đoán theo dpr
+            readonly property real calX: 10
+            readonly property real calY: 40
+            readonly property real calW: 100
+            readonly property real calH: 4
+            // đủ chỗ cho vùng chữ + mốc (240x46 px logic) ở mọi màn hình tới 3x mà không bị getImageData cắt
+            x: -6000; width: 1440; height: 280
+            property string num: ""
+            property string ttl: ""
+            property bool pending: false
+            // vị trí chữ lấy thẳng từ hàng QML (Text đặt chân chữ theo baselineOffset, không phải ascent)
+            property real nb: 0
+            property real tx: 0
+            property real tb: 0
+            function measure(n, t, nBase, tX, tBase) { win.recProf = null; num = n + "."; ttl = t; nb = nBase; tx = tX; tb = tBase; pending = true; requestPaint(); }
+            onPaint: {
+                var c = getContext("2d");
+                c.reset();
+                c.clearRect(0, 0, width, height);
+                c.scale(sc, sc);
+                c.fillStyle = "#ff0000";
+                c.fillRect(calX, calY, calW, calH);
+                c.fillStyle = "#000000";
+                // cùng chỗ đặt chữ như hàng QML: số 13 px đáy thẳng hàng với tên bài 15 px, cách 4 px
+                c.font = "13px '" + win.handFont + "'";
+                c.fillText(num, 0, nb + padY);
+                c.font = "15px '" + win.handFont + "'";
+                c.fillText(ttl, tx, tb + padY);
+            }
+            // getImageData phát lại painted ngay trong lúc chạy: cờ pending để chỉ dựng nét một lần mỗi lần đo
+            onPainted: {
+                if (!pending || ttl === "") return;
+                pending = false;
+                var img = getContext("2d").getImageData(0, 0, width, height);
+                var profile = HW.build(img, img.width, img.height, sc, hm.ascent, {
+                    cx: calX + calW / 2, cy: calY + calH / 2, padY: padY
+                });
+                win.recProf = profile && profile.tl.length ? profile : null;
+            }
         }
     }
 
@@ -1380,7 +1386,7 @@ Item {
                     readonly property int f0: Math.floor(ft)
                     readonly property int f1: Math.min(win.tipFrames, f0 + 1)
                     function frame(f) { return win.asset("render/soft/slot" + index + "_" + (moved ? "a" + model.art : tag) + (f > 0 ? "_t" + f : "") + ".png"); }
-                    visible: changed || gone || tip > 0
+                    visible: index >= 0 && (changed || gone || tip > 0)
                     clip: true
                     x: c.slot[0]; y: c.slot[1]; height: c.slot[3]
                     // ô cuối dãy: hộp kế bên đổ bóng trong ảnh này nhưng không có trên kệ, cắt ngay mép phải hộp
@@ -2161,7 +2167,7 @@ Item {
                                 x: 60 * stander.k; y: 52 * stander.k
                                 width: 81 * stander.k; height: 72 * stander.k
                                 smooth: true; mipmap: true
-                                opacity: mascotLids.opacity
+                                opacity: mascot.eyesClosed ? 1 : 0
                             }
                         }
                     }
@@ -2964,26 +2970,32 @@ Item {
                                     id: inkClip
                                     width: parent.width
                                     height: parent.height + 12; y: -4
-                                    Row {
-                                        id: rowLine
-                                        y: 4
-                                        // đang viết: chữ thật ẩn, inkPaper vẽ phần ngòi đã đi qua
-                                        opacity: songRow.writing ? 0 : 1
-                                        spacing: 4
-                                        Text {
-                                            id: numTxt
-                                            anchors.bottom: parent.bottom
-                                            text: (index + 1) + "."
-                                            font.family: win.handFont; font.pixelSize: 13; color: win.ink
-                                        }
-                                        Text {
-                                            id: songTtl
-                                            text: model.title
-                                            width: Math.min(implicitWidth, songRow.width - (songRow.rowHot ? 92 : (songRow.trimmed ? 68 : 54)))
-                                            elide: Text.ElideRight
-                                            font.family: win.handFont; font.pixelSize: 15
-                                            font.underline: songRow.rowHot
-                                            color: win.ink
+                                    Item {
+                                        width: songRow.writing && !(win.strokeWriting && win.recProf)
+                                            ? Math.min(inkClip.width, Math.max(0, win.recInkW * win.recInk)) : inkClip.width
+                                        height: inkClip.height
+                                        clip: songRow.writing && !(win.strokeWriting && win.recProf)
+                                        Row {
+                                            id: rowLine
+                                            y: 4
+                                            // đang viết: chữ thật ẩn, inkPaper vẽ phần ngòi đã đi qua
+                                            opacity: songRow.writing && win.strokeWriting && win.recProf ? 0 : 1
+                                            spacing: 4
+                                            Text {
+                                                id: numTxt
+                                                anchors.bottom: parent.bottom
+                                                text: (index + 1) + "."
+                                                font.family: win.handFont; font.pixelSize: 13; color: win.ink
+                                            }
+                                            Text {
+                                                id: songTtl
+                                                text: model.title
+                                                width: Math.min(implicitWidth, songRow.width - (songRow.rowHot ? 92 : (songRow.trimmed ? 68 : 54)))
+                                                elide: Text.ElideRight
+                                                font.family: win.handFont; font.pixelSize: 15
+                                                font.underline: songRow.rowHot
+                                                color: win.ink
+                                            }
                                         }
                                     }
                                     Text {
@@ -2999,31 +3011,37 @@ Item {
                                         color: songRow.trimmed ? win.ink : win.inkSoft
                                     }
                                 }
-                                onWritingChanged: if (writing) { win.recInkW = rowLine.implicitWidth; recProbe.measure(index + 1, model.title, numTxt.y + numTxt.baselineOffset, songTtl.x, songTtl.y + songTtl.baselineOffset); }
+                                onWritingChanged: if (writing) {
+                                    win.recInkW = rowLine.implicitWidth;
+                                    win.recProf = null;
+                                    if (win.strokeWriting && recProbe.item)
+                                        recProbe.item.measure(index + 1, model.title, numTxt.y + numTxt.baselineOffset, songTtl.x, songTtl.y + songTtl.baselineOffset);
+                                }
                                 // phần đã viết: tô dày quanh xương nét làm đường cắt rồi đổ chữ thật vào trong, chỉ lộ chỗ ngòi đã qua.
                                 // Canvas ở Qt này nhân nét vẽ theo tỉ lệ màn nhưng bộ đệm chỉ to bằng kích thước logic:
                                 // cho canvas to gấp tỉ lệ màn rồi thu lại bằng scale, mỗi điểm ảnh bộ đệm trùng một điểm ảnh thật
-                                Canvas {
-                                    id: inkPaper
-                                    readonly property real dpr: Screen.devicePixelRatio
-                                    visible: songRow.writing && win.recProf !== null
+                                Loader {
+                                    active: win.strokeWriting && songRow.writing && win.recProf !== null
                                     y: inkClip.y
-                                    width: inkClip.width * dpr; height: inkClip.height * dpr
-                                    scale: 1 / dpr; transformOrigin: Item.TopLeft
-                                    readonly property real t: songRow.writing ? win.recT : -1
-                                    onTChanged: if (songRow.writing) requestPaint()
-                                    onPaint: {
-                                        var c = getContext("2d");
-                                        c.reset();
-                                        c.clearRect(0, 0, width, height);
-                                        if (!win.recProf) return;
-                                        c.scale(dpr, dpr);
-                                        HW.clipPath(c, win.recProf, t, 0, 4);
-                                        c.fillStyle = win.ink;
-                                        c.font = "13px '" + win.handFont + "'";
-                                        c.fillText((index + 1) + ".", 0, 4 + numTxt.y + numTxt.baselineOffset);
-                                        c.font = "15px '" + win.handFont + "'";
-                                        c.fillText(model.title, songTtl.x, 4 + songTtl.y + songTtl.baselineOffset);
+                                    sourceComponent: Canvas {
+                                        readonly property real dpr: Screen.devicePixelRatio
+                                        width: inkClip.width * dpr; height: inkClip.height * dpr
+                                        scale: 1 / dpr; transformOrigin: Item.TopLeft
+                                        readonly property real t: songRow.writing ? win.recT : -1
+                                        onTChanged: if (songRow.writing) requestPaint()
+                                        onPaint: {
+                                            var c = getContext("2d");
+                                            c.reset();
+                                            c.clearRect(0, 0, width, height);
+                                            if (!win.recProf) return;
+                                            c.scale(dpr, dpr);
+                                            HW.clipPath(c, win.recProf, t, 0, 4);
+                                            c.fillStyle = win.ink;
+                                            c.font = "13px '" + win.handFont + "'";
+                                            c.fillText((index + 1) + ".", 0, 4 + numTxt.y + numTxt.baselineOffset);
+                                            c.font = "15px '" + win.handFont + "'";
+                                            c.fillText(model.title, songTtl.x, 4 + songTtl.y + songTtl.baselineOffset);
+                                        }
                                     }
                                 }
                                 // bài chưa có bản online: gạch dưới lượn bằng bút chì đỏ
@@ -3708,7 +3726,7 @@ Item {
                         // from what was typed ("see tinh" finds "See Tình"); the library is filtered by text
                         for (var i = 0; i < win.liveLib.length; i++) {
                             var s = win.liveLib[i];
-                            if (s.online || q === "" || (s.title + " " + s.artist).toLowerCase().indexOf(q) >= 0) out.push(i);
+                            if (s.online || q === "" || (s.title + " " + s.artist).toLowerCase().indexOf(q) >= 0) out.push(s);
                         }
                         return out;
                     }
@@ -3768,6 +3786,15 @@ Item {
                                 color: Qt.rgba(0.2, 0.15, 0.11, 0.5)
                             }
                         }
+                        Text {
+                            x: 20; y: 122; width: parent.width - 40
+                            visible: picker.rows.length === 0 && !win.isSearchingOnline && win.recQuery.trim().length >= 2
+                            text: win.onlineSearchError
+                                ? win.tr("Không tìm kiếm được, hãy thử lại", "Search failed, try again")
+                                : win.tr("Không tìm thấy bài hát", "No songs found")
+                            font.family: win.handFont; font.pixelSize: 16; color: win.inkSoft
+                            wrapMode: Text.WordWrap
+                        }
                         Flickable {
                             id: pickList
                             x: 0; y: 106
@@ -3779,9 +3806,9 @@ Item {
                                 Repeater {
                                     model: picker.rows
                                     Item {
-                                        readonly property var s: win.liveLib[modelData]
-                                        readonly property bool has: win.recHas(modelData)
-                                        readonly property bool fits: has || win.recFits(s.dur)
+                                        readonly property var s: modelData || ({title: "", artist: "", dur: 0})
+                                        readonly property bool has: win.recHas(s)
+                                        readonly property bool fits: s.title !== "" && (has || win.recFits(s.dur))
                                         width: picker.width; height: 44
                                         Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Qt.rgba(0.35, 0.5, 0.7, 0.28) }
                                         Rectangle { anchors.fill: parent; color: win.accentA(0.14); visible: pArea.containsMouse && parent.fits && !parent.has }
@@ -3802,7 +3829,7 @@ Item {
                                         Item {
                                             id: stamp
                                             x: 36; y: 5; width: 34; height: 34
-                                            rotation: (modelData % 5 - 2) * 1.1
+                                            rotation: (index % 5 - 2) * 1.1
                                             opacity: parent.fits ? 1 : 0.45
                                             Rectangle { x: 1.5; y: 2; width: parent.width; height: parent.height; color: Qt.rgba(0.2, 0.13, 0.07, 0.22); radius: 1 }
                                             Rectangle {
@@ -3870,7 +3897,12 @@ Item {
                                             anchors.fill: parent
                                             hoverEnabled: true
                                             cursorShape: parent.fits && !parent.has ? Qt.PointingHandCursor : Qt.ArrowCursor
-                                            onClicked: if (!parent.has) win.addSong(modelData)
+                                            onClicked: {
+                                                if (!parent.has && parent.fits) {
+                                                    var picked = Object.assign({}, parent.s);
+                                                    Qt.callLater(function() { win.addSong(picked); });
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -5047,6 +5079,8 @@ Item {
 property var realTracksByTape: ({})
 property var onlineSearchResults: []
 property bool isSearchingOnline: false
+property bool onlineSearchError: false
+property int onlineSearchRequest: 0
 property string sendError: ""
 property bool sendingBusy: false
 property bool hasLoadedReal: false
@@ -5308,42 +5342,47 @@ function refreshAll() {
     win.hasLoadedReal = true;
 }
 
+function scheduleOnlineSearch() {
+    onlineSearchDebounce.stop();
+    onlineSearchRequest++;
+    onlineSearchResults = [];
+    onlineSearchError = false;
+    isSearchingOnline = recPanel === "picker" && recQuery.trim().length >= 2;
+    if (isSearchingOnline) onlineSearchDebounce.restart();
+}
 Timer {
     id: onlineSearchDebounce
     interval: 320
     onTriggered: {
         var q = win.recQuery.trim();
-        if (q.length < 2) { win.onlineSearchResults = []; win.isSearchingOnline = false; return; }
-        win.isSearchingOnline = true;
-        win.apiGet("/api/source_search?q=" + encodeURIComponent(q), function(st, res) {
+        var request = win.onlineSearchRequest;
+        win.apiGet("/api/source_search?purpose=mixtape&q=" + encodeURIComponent(q), function(st, res) {
+            if (win.onlineSearchRequest !== request || win.recPanel !== "picker") return;
             win.isSearchingOnline = false;
-            // /api/source_search answers { songs: [...] }; older builds used results
             var found = res ? (Array.isArray(res.songs) ? res.songs : (Array.isArray(res.results) ? res.results : null)) : null;
-            if (st === 200 && found) {
-                win.onlineSearchResults = found.filter(function(r) { return r && (r.videoId || r.path); }).slice(0, 12).map(function(r) {
-                    var vid = String(r.videoId || "");
+            win.onlineSearchError = st !== 200 || !found || Boolean(res.error);
+            if (!win.onlineSearchError) {
+                win.onlineSearchResults = found.filter(function(r) { return r && r.videoId && (r.title || r.name); }).map(function(r) {
+                    var vid = String(r.videoId);
                     return {
-                        title: r.title || r.name || "",
-                        artist: r.artist || r.author || "",
+                        title: String(r.title || r.name),
+                        artist: String(r.artist || r.author || ""),
                         dur: win.trackSeconds(r),
                         yt: true,
                         online: true,
                         videoId: vid,
-                        path: r.path || (vid ? ("ytdl://" + vid) : ""),
+                        path: r.path || ("ytdl://" + vid),
                         cover: win.thumbUrl(r.image || r.thumbnail || r.cover || "")
                     };
                 });
-            } else {
-                win.onlineSearchResults = [];
             }
         });
     }
 }
 onRecToChanged: win.sendError = ""
 onRecRevChanged: win.sendError = ""
-onRecQueryChanged: {
-    if (recPanel === "picker") onlineSearchDebounce.restart();
-}
+onRecQueryChanged: scheduleOnlineSearch()
+onRecPanelChanged: scheduleOnlineSearch()
 onCanSeekChanged: win.seekLockChanged(win.mode === "listen" && !win.canSeek)
 onModeChanged: { win.kbdIdx = -1; win.seekLockChanged(win.mode === "listen" && !win.canSeek); }
 }

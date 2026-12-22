@@ -40,6 +40,11 @@ jobs:
       - name: PlaylistStore behaviour (QML through compat, HTTP to a real auth_server)
         run: python scripts/test_playlist_store.py
 
+      - name: Mixtape catalogue and search selection
+        run: |
+          python scripts/test_mixtape_search.py
+          python scripts/test_mixtape_picker.py
+
   identity-windows:
     runs-on: windows-latest
     steps:
@@ -49,3 +54,19 @@ jobs:
           python-version: '3.11'
       - name: Cloud identity registration races
         run: python scripts/test_cloud_identity.py
+
+      - name: Mixtape picker on Direct3D 11
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          QSG_RHI_BACKEND: d3d11
+          QT_SCALE_FACTOR: '1.5'
+        run: |
+          python -m pip install PySide6==6.12.1 Pillow
+          $assetDir = Join-Path $env:RUNNER_TEMP "nutsty-mixtape-test"
+          New-Item -ItemType Directory -Force -Path $assetDir
+          gh release download mixtape-assets-v1 --pattern "nutsty-mixtape-assets-v1.tar.gz" --dir $assetDir
+          tar -xzf (Join-Path $assetDir "nutsty-mixtape-assets-v1.tar.gz") -C $assetDir
+          if (!(Test-Path (Join-Path $assetDir "manifest.json"))) { throw "Mixtape assets missing" }
+          $env:NUTSTY_TEST_MIXTAPE_ASSET_DIR = $assetDir
+          python scripts/test_mixtape_picker.py

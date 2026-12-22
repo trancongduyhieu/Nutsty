@@ -1782,7 +1782,9 @@ class NutstyBridge(QObject):
             out, err, code = "", "", 1
             try:
                 proc_timeout = 360 if any("browser_login" in str(x) for x in cmd) else 60
-                res = subprocess.run(cmd, capture_output=True, text=True, timeout=proc_timeout, **pc.get_daemon_popen_kwargs())
+                # Nutsty helpers and mpv emit UTF-8 to their pipes, independent of the Windows ANSI code page.
+                res = subprocess.run(cmd, capture_output=True, encoding="utf-8", errors="replace",
+                                     timeout=proc_timeout, **pc.get_daemon_popen_kwargs())
                 out = res.stdout or ""
                 err = res.stderr or ""
                 code = res.returncode
@@ -2387,6 +2389,15 @@ def main():
         sys.exit(0)
     if START_HIDDEN:
         os.environ["NUTSTY_START_HIDDEN"] = "1"
+    if sys.platform == "win32":
+        # Keep the descriptor alive for the GUI lifetime; native access violations need a stack too.
+        try:
+            import faulthandler
+            os.makedirs(log_dir, exist_ok=True)
+            fault_log = open(log_file_path, "ab", buffering=0)
+            faulthandler.enable(file=fault_log, all_threads=True)
+        except (OSError, RuntimeError, ValueError):
+            pass
     os.environ["QT_QUICK_CONTROLS_STYLE"] = "Basic"
     sys.stderr.write(f"Nutsty starting. Active QSG_RHI_BACKEND: {os.environ.get('QSG_RHI_BACKEND', 'default')}\n")
 

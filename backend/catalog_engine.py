@@ -1873,7 +1873,7 @@ def search_categorized(query):
 _FILTER_SEARCH_CACHE = {}
 _FILTER_SEARCH_CACHE_TTL = 180.0
 
-def filter_search(query, category="songs", limit=30, strict=False):
+def filter_search(query, category="songs", limit=30, strict=False, public=False):
     """strict: a failed search raises instead of answering [] (sync must tell "offline" from "no match")."""
     q = str(query or "").strip()
     if not q:
@@ -1881,6 +1881,7 @@ def filter_search(query, category="songs", limit=30, strict=False):
 
     cat_map = {
         "songs": "songs",
+        "videos": "videos",
         "albums": "albums",
         "artists": "artists",
         "community_playlists": "community_playlists",
@@ -1895,7 +1896,7 @@ def filter_search(query, category="songs", limit=30, strict=False):
     except (TypeError, ValueError):
         safe_limit = 30
 
-    cache_key = (q.lower(), flt, safe_limit)
+    cache_key = (q.lower(), flt, safe_limit, public)
     now = time.time()
     if cache_key in _FILTER_SEARCH_CACHE:
         cached_ts, cached_data = _FILTER_SEARCH_CACHE[cache_key]
@@ -1903,10 +1904,16 @@ def filter_search(query, category="songs", limit=30, strict=False):
             return cached_data
 
     try:
-        ytm = get_ytmusic_client()
+        if public:
+            from ytmusicapi import YTMusic
+            ytm = YTMusic(requests_session=create_resilient_session())
+        else:
+            ytm = get_ytmusic_client()
         try:
             raw = ytm.search(q, filter=flt, limit=safe_limit)
         except Exception as se:
+            if public:
+                raise
             sys.stderr.write(f"[filter_search auth error, guest fallback]: {se}\n")
             from ytmusicapi import YTMusic
             guest_yt = YTMusic(requests_session=create_resilient_session())
