@@ -1,0 +1,8 @@
+<resources>
+    <style name="Nutsty" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#0a0b0e</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:colorAccent">#deb06c</item>
+    </style>
+</resources>

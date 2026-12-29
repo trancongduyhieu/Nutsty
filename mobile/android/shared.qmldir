@@ -1,0 +1,5 @@
+AppIcon 1.0 AppIcon.qml
+RoundedImage 1.0 RoundedImage.qml
+singleton Theme 1.0 Theme.qml
+singleton AppFonts 1.0 AppFonts.qml
+singleton I18n 1.0 I18n.qml
