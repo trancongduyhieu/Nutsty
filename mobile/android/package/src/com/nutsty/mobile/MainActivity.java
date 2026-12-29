@@ -42,7 +42,7 @@ public final class MainActivity extends QtActivity implements Player.Listener {
     private boolean connectionFailed;
 
     private static native void state(int index, boolean playing, long position, long duration,
-                                     String title, String artist, String error);
+                                     String title, String artist, String error, boolean liked);
     private static native void back(int phase, float progress);
     private static native void insets(float top, float bottom, float fontScale);
 
@@ -99,6 +99,13 @@ public final class MainActivity extends QtActivity implements Player.Listener {
                         }
                         break;
                     case "seek": player.seekTo(Math.max(0, value)); break;
+                    case "like":
+                        MediaItem current = player.getCurrentMediaItem();
+                        if (current != null) {
+                            getSharedPreferences("likes", MODE_PRIVATE).edit()
+                                    .putBoolean(current.mediaId, value != 0).apply();
+                        }
+                        break;
                     case "previous": player.seekToPrevious(); break;
                     case "next": player.seekToNextMediaItem(); break;
                 }
@@ -132,7 +139,7 @@ public final class MainActivity extends QtActivity implements Player.Listener {
         } catch (SecurityException ignored) {
             title = "";
         }
-        MediaItem item = new MediaItem.Builder().setMediaId("local").setUri(uri)
+        MediaItem item = new MediaItem.Builder().setMediaId(uri.toString()).setUri(uri)
                 .setMediaMetadata(new MediaMetadata.Builder().setTitle(title).build()).build();
         player.setMediaItem(item);
         player.prepare();
@@ -150,14 +157,17 @@ public final class MainActivity extends QtActivity implements Player.Listener {
         handler.removeCallbacks(tick);
         if (!nativeReady || !visible) return;
         if (connectionFailed) {
-            state(-1, false, 0, 0, "", "", "connection");
+            state(-1, false, 0, 0, "", "", "connection", false);
             return;
         }
         if (player == null) return;
         MediaMetadata meta = player.getMediaMetadata();
+        MediaItem current = player.getCurrentMediaItem();
+        boolean liked = current != null && getSharedPreferences("likes", MODE_PRIVATE)
+                .getBoolean(current.mediaId, false);
         state(demoIndex(), player.isPlaying(), player.getCurrentPosition(), Math.max(0, player.getDuration()),
                 meta.title == null ? "" : meta.title.toString(), meta.artist == null ? "" : meta.artist.toString(),
-                player.getPlayerError() == null ? "" : "playback");
+                player.getPlayerError() == null ? "" : "playback", liked);
         if (player.isPlaying()) handler.postDelayed(tick, 250);
     }
 

@@ -19,6 +19,8 @@ adb shell am start -n com.nutsty.mobile/.MainActivity
 
 ## Thao tác
 
-Chạm một bài mẫu hoặc biểu tượng nốt nhạc ở góc trên bên phải để chọn tệp. Chạm thanh phát nhỏ để mở trình phát. Kéo bìa xuống rồi đổi hướng trước khi thả để thử hủy. Vuốt từ mép màn hình để quay lại. Android 14 trở lên cung cấp tiến độ vuốt mép.
+Chạm một bài mẫu hoặc biểu tượng nốt nhạc ở góc trên bên phải để chọn tệp. Chạm thanh phát nhỏ để mở trình phát. Kéo bìa xuống rồi đổi hướng trước khi thả để thử hủy. Vuốt ngang bìa để đổi bài, chạm hai lần để thích và chạm dòng Tiếp theo để xem hàng đợi. Vuốt từ mép màn hình để quay lại. Android 14 trở lên cung cấp tiến độ vuốt mép.
 
-Album Giờ xanh gồm ba đoạn nhạc không lời do Sound tạo cho bản thử. Bìa do ImageGen tạo. Tệp tự chọn được mở qua trình chọn tệp của Android. Chọn bài mẫu sẽ đưa hàng đợi về album mẫu.
+Album gồm ba đoạn nhạc không lời do Sound tạo cho bản thử. Tệp tự chọn được mở qua trình chọn tệp của Android. Chọn bài mẫu sẽ đưa hàng đợi về album mẫu. Tìm kiếm lọc ba bài mẫu. Phòng Nghe cùng phát thử Blue Hour trên thiết bị. Tin và tin nhắn hiển thị dữ liệu mẫu.
+
+Ảnh bìa từ Unsplash theo thứ tự [Blue Hour](https://images.unsplash.com/photo-1475924156734-496f6cac6ec1?w=1200), [Salt Air](https://images.unsplash.com/photo-1470770841072-f978cf4d019e?w=1200) và [Last Light](https://images.unsplash.com/photo-1472396961693-142e6e269027?w=1200).

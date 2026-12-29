@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import "../../components" as Shared
@@ -7,181 +8,171 @@ Window {
     width: 394
     height: 853
     visible: true
-    color: "#0a0b0e"
+    color: "#0b0c10"
     title: "Nutsty"
 
-    readonly property var now: player.playback
+    required property var bridge
+    readonly property var now: bridge.playback
     readonly property var tracks: ["Blue Hour", "Salt Air", "Last Light"]
+    readonly property var covers: [Qt.resolvedUrl("cover.jpg"), Qt.resolvedUrl("salt-air.jpg"),
+                                  Qt.resolvedUrl("last-light.jpg")]
     readonly property color accent: Shared.Theme.accent
-    readonly property real topInset: player.screen.top ?? 0
-    readonly property real bottomInset: player.screen.bottom ?? 0
-    readonly property real textScale: Math.min(1.5, player.screen.fontScale ?? 1)
+    readonly property real topInset: bridge.screen.top ?? 0
+    readonly property real bottomInset: bridge.screen.bottom ?? 0
+    readonly property real textScale: Math.min(1.5, bridge.screen.fontScale ?? 1)
     readonly property bool ready: now.index !== undefined
-    readonly property string currentTitle: now.title || tracks[0]
-    readonly property string artist: now.artist || Shared.I18n.tr("Trên thiết bị", "On device")
-    readonly property string cover: Qt.resolvedUrl("cover.jpg")
+    readonly property bool local: now.index === -1
+    readonly property string currentTitle: now.title || (local ? Shared.I18n.tr("Tệp âm thanh", "Audio file") : tracks[0])
+    readonly property string artist: now.artist || (local ? Shared.I18n.tr("Trên thiết bị", "On device") : "Nutsty")
+    readonly property url cover: local ? "" : covers[now.index ?? 0]
+    readonly property bool compact: height - topInset - bottomInset < 490
+    readonly property int navHeight: compact ? 52 : 72
+    readonly property var tabs: [
+        { name: Shared.I18n.tr("Sảnh", "Home"), icon: "go-home" },
+        { name: Shared.I18n.tr("Tìm kiếm", "Search"), icon: "system-search" },
+        { name: Shared.I18n.tr("Tin nhắn", "Messages"), icon: "chat-message-new" },
+        { name: Shared.I18n.tr("Thư viện", "Library"), icon: "folder-music" }
+    ]
+    property int page: 0
     property bool opened: false
+    property bool queueOpen: false
+    readonly property bool canGoBack: opened || page !== 0
 
     FontLoader { source: "../../assets/fonts/Inter-Regular.ttf" }
     FontLoader { source: "../../assets/fonts/Inter-SemiBold.ttf" }
     FontLoader { source: "../../assets/fonts/Inter-Bold.ttf" }
+    FontLoader { source: "../../assets/fonts/InstrumentSerif-Regular.ttf" }
     Component.onCompleted: Shared.I18n.locale = Qt.locale().name.startsWith("en") ? "en" : "vi"
 
+    function command(action, value) {
+        bridge.command(action, value)
+    }
+
     function play(index) {
-        player.command("track", index)
+        if (!ready) return
+        queueOpen = false
+        if (index !== now.index || !now.playing)
+            bridge.command("track", index)
         opened = true
     }
 
-    Shortcut {
-        sequence: "Back"
-        enabled: root.opened
-        onActivated: root.opened = false
+    function goBack() {
+        if (queueOpen) queueOpen = false
+        else if (opened) opened = false
+        else page = 0
     }
-    Shortcut {
-        sequence: "Escape"
-        enabled: root.opened
-        onActivated: root.opened = false
+
+    Shortcut { sequence: "Back"; enabled: root.canGoBack; onActivated: root.goBack() }
+    Shortcut { sequence: "Escape"; enabled: root.canGoBack; onActivated: root.goBack() }
+    onCanGoBackChanged: bridge.command("back", canGoBack ? 1 : 0)
+    onOpenedChanged: {
+        if (!opened) queueOpen = false
+        else content.forceActiveFocus()
     }
-    onOpenedChanged: player.command("back", opened ? 1 : 0)
 
     Item {
-        id: library
+        id: content
         anchors.fill: parent
         anchors.topMargin: root.topInset
-        anchors.bottomMargin: root.bottomInset + 90
+        anchors.bottomMargin: root.bottomInset + root.navHeight + 86
         enabled: !root.opened
         visible: sheet.progress < 1
-        scale: 1 - sheet.progress * 0.055
-        opacity: 1 - sheet.progress * 0.65
-        transformOrigin: Item.Top
+        opacity: 1 - sheet.progress * 0.55
+        clip: true
 
-        Row {
-            id: header
-            x: 20
-            height: 62
-            width: parent.width - 40
-            spacing: 12
-            Image {
-                width: 36
-                height: 36
-                anchors.verticalCenter: parent.verticalCenter
-                source: "../../assets/app-icons/honey.png"
-                sourceSize: Qt.size(108, 108)
+        Lobby {
+            anchors.fill: parent
+            host: root
+            visible: root.page === 0
+        }
+        TrackList {
+            anchors.fill: parent
+            host: root
+            visible: root.page === 1 || root.page === 3
+            searching: root.page === 1
+        }
+        Column {
+            visible: root.page === 2
+            x: 22
+            width: parent.width - 44
+            spacing: 18
+            Text {
+                text: root.tabs[2].name
+                font.family: "Inter"
+                font.bold: true
+                font.pixelSize: 26 * root.textScale
+                color: "white"
             }
             Text {
-                anchors.verticalCenter: parent.verticalCenter
-                width: header.width - 108
-                text: Shared.I18n.tr("Thư viện", "Library")
-                color: "white"
+                width: parent.width
+                wrapMode: Text.WordWrap
                 font.family: "Inter"
-                font.pixelSize: 25 * root.textScale
-                font.bold: true
-                elide: Text.ElideRight
+                font.pixelSize: 15 * root.textScale
+                text: Shared.I18n.tr("Chưa có tin nhắn. Bạn có thể thử nghe nhạc trong phòng mẫu ở Sảnh.",
+                                     "No messages yet. Try the sample listening room on Home.")
+                color: "#c8ccda"
             }
-            ActionButton {
-                anchors.verticalCenter: parent.verticalCenter
-                iconName: "folder-music"
-                text: Shared.I18n.tr("Chọn nhạc trên máy", "Choose audio on device")
-                tint: root.accent
-                onClicked: player.command("pick", 0)
-            }
-        }
-
-        ListView {
-            id: list
-            anchors.top: header.bottom
-            anchors.bottom: parent.bottom
-            width: parent.width
-            clip: true
-            boundsBehavior: Flickable.StopAtBounds
-            model: root.tracks
-            header: Item {
-                width: list.width
-                height: artwork.height + caption.height + 36
-                Shared.RoundedImage {
-                    id: artwork
-                    width: Math.min(parent.width - 56, 340, Math.max(144,
-                        list.height - 3 * (48 + 12 * root.textScale) - caption.height - 42))
-                    height: width
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    y: 10
-                    source: root.cover
-                    radius: 20
-                    borderColor: Qt.rgba(1, 1, 1, 0.16)
-                    borderWidth: 1
-                    TapHandler { onTapped: root.play(0) }
+            Button {
+                id: returnHome
+                text: Shared.I18n.tr("Mở Sảnh", "Open Home")
+                onClicked: root.page = 0
+                height: 48
+                contentItem: Text {
+                    text: returnHome.text
+                    color: root.accent
+                    font.family: "Inter"
+                    font.pixelSize: 15 * root.textScale
                 }
-                Column {
-                    id: caption
-                    anchors.top: artwork.bottom
-                    anchors.topMargin: 13
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    spacing: 2
-                    Text {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        text: Shared.I18n.tr("Giờ xanh", "Blue Hour")
-                        font.family: Shared.I18n.isVietnamese ? "Noto Serif" : "Instrument Serif"
-                        font.pixelSize: 30 * root.textScale
-                        color: "white"
-                    }
-                    Text {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        text: Shared.I18n.tr("Nutsty · 3 bài mẫu", "Nutsty · 3 demo tracks")
-                        font.family: "Inter"
-                        font.pixelSize: 14 * root.textScale
-                        color: "#bfc1cb"
-                    }
-                }
-            }
-            delegate: Button {
-                id: row
-                required property int index
-                required property string modelData
-                readonly property bool current: root.now.index === index
-                anchors.horizontalCenter: parent.horizontalCenter
-                width: list.width - 40
-                height: 48 + 12 * root.textScale
-                text: modelData
-                enabled: root.ready
-                onClicked: root.play(index)
                 background: Rectangle {
                     color: "transparent"
-                    border.width: 1
-                    border.color: row.current ? Qt.alpha(root.accent, 0.45) : Qt.rgba(1, 1, 1, 0.09)
-                    radius: 12
-                    anchors.bottomMargin: 8
-                    anchors.fill: parent
+                    border.color: Qt.rgba(1, 1, 1, 0.16)
+                    radius: 24
                 }
-                contentItem: Row {
-                    spacing: 14
+            }
+        }
+    }
+
+    Row {
+        width: parent.width
+        height: root.navHeight
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: root.bottomInset
+        visible: sheet.progress < 1
+        enabled: !root.opened
+        Repeater {
+            model: root.tabs
+            delegate: Button {
+                id: tab
+                required property int index
+                required property var modelData
+                readonly property color ink: root.page === index ? root.accent : "white"
+                width: root.width / root.tabs.length
+                height: root.navHeight
+                text: modelData.name
+                Accessible.name: text
+                background: null
+                onClicked: {
+                    content.forceActiveFocus()
+                    root.page = index
+                }
+                contentItem: Column {
+                    spacing: 5
                     Shared.AppIcon {
-                        anchors.verticalCenter: parent.verticalCenter
-                        iconSize: 16
-                        source: Qt.resolvedUrl("../../assets/icons/media-playback-" +
-                            (row.current && root.now.playing ? "pause" : "start") + "-symbolic.svg")
-                        color: row.current ? root.accent : "#bfc1cb"
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        source: Qt.resolvedUrl("../../assets/icons/" + tab.modelData.icon + "-symbolic.svg")
+                        color: tab.ink
+                        iconSize: 23
                     }
                     Text {
-                        anchors.verticalCenter: parent.verticalCenter
-                        width: parent.width - 44 - 36 * root.textScale
-                        color: row.current ? root.accent : "#f7f7fa"
-                        text: row.modelData
-                        font.family: "Inter"
-                        font.weight: Font.DemiBold
-                        font.pixelSize: 16 * root.textScale
+                        width: parent.width
+                        horizontalAlignment: Text.AlignHCenter
                         elide: Text.ElideRight
-                    }
-                    Text {
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: "0:18"
-                        color: "#bfc1cb"
+                        text: tab.text
+                        color: tab.ink
                         font.family: "Inter"
-                        font.pixelSize: 13 * root.textScale
+                        font.pixelSize: Math.min(12 * root.textScale, root.width / 25)
                     }
                 }
-                leftPadding: 17
-                rightPadding: 16
-                bottomPadding: 8
             }
         }
     }

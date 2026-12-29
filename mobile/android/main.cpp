@@ -1,6 +1,5 @@
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
-#include <QQmlContext>
 #include <QQuickStyle>
 #include <QVariantMap>
 
@@ -39,12 +38,13 @@ signals:
 // All callbacks arrive on the Android UI thread. Only the Qt event loop touches QML.
 static PlayerBridge *bridge;
 static void state(JNIEnv *, jclass, jint index, jboolean playing, jlong position, jlong duration,
-                  jstring title, jstring artist, jstring error)
+                  jstring title, jstring artist, jstring error, jboolean liked)
 {
     const QVariantMap snapshot{
         {"index", index}, {"playing", bool(playing)}, {"position", qint64(position)},
         {"duration", qint64(duration)}, {"title", QJniObject(title).toString()},
-        {"artist", QJniObject(artist).toString()}, {"error", QJniObject(error).toString()}};
+        {"artist", QJniObject(artist).toString()}, {"error", QJniObject(error).toString()},
+        {"liked", bool(liked)}};
     QMetaObject::invokeMethod(bridge, [snapshot] {
         bridge->playback = snapshot;
         emit bridge->playbackChanged();
@@ -71,7 +71,7 @@ Q_DECL_EXPORT int main(int argc, char **argv)
 #ifdef Q_OS_ANDROID
     bridge = &player;
     const JNINativeMethod callbacks[] = {
-        {"state", "(IZJJLjava/lang/String;Ljava/lang/String;Ljava/lang/String;)V", reinterpret_cast<void *>(state)},
+        {"state", "(IZJJLjava/lang/String;Ljava/lang/String;Ljava/lang/String;Z)V", reinterpret_cast<void *>(state)},
         {"back", "(IF)V", reinterpret_cast<void *>(back)},
         {"insets", "(FFF)V", reinterpret_cast<void *>(insets)}};
     QJniEnvironment env;
@@ -80,7 +80,7 @@ Q_DECL_EXPORT int main(int argc, char **argv)
 #endif
     QQmlApplicationEngine engine;
     engine.addImportPath("qrc:/compat");
-    engine.rootContext()->setContextProperty("player", &player);
+    engine.setInitialProperties({{"bridge", QVariant::fromValue(&player)}});
     engine.load(QUrl("qrc:/mobile/android/Main.qml"));
     if (engine.rootObjects().isEmpty())
         return 1;
