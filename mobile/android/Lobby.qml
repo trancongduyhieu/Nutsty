@@ -8,7 +8,8 @@ Flickable {
     required property var host
     readonly property real inset: width * 0.06
     readonly property real storySize: Math.min(52, width * 0.12)
-    readonly property bool compact: height < 540
+    readonly property real usableHeight: height - host.miniSpace
+    readonly property bool compact: usableHeight < 540
     readonly property var people: [
         { name: Shared.I18n.tr("Bạn", "You"), ink: "#384865" },
         { name: "Linh", ink: "#80414e" }, { name: "Nam", ink: "#2c5b56" },
@@ -16,6 +17,7 @@ Flickable {
     ]
     contentWidth: width
     contentHeight: recent.y + recent.height + 12
+    bottomMargin: host.miniSpace
     boundsBehavior: Flickable.StopAtBounds
     clip: true
 
@@ -103,7 +105,7 @@ Flickable {
         width: parent.width
         anchors.top: stories.bottom
         height: Math.max(lobby.compact ? 146 : 218,
-                         lobby.height - stories.height - header.height - recent.height - 14)
+                         lobby.usableHeight - stories.height - header.height - recent.height - 14)
         Image {
             anchors.fill: parent
             source: lobby.host.covers[0]
@@ -224,7 +226,7 @@ Flickable {
                     Shared.RoundedImage {
                         id: cover
                         width: parent.width
-                        height: Math.min(width, lobby.height * (lobby.compact ? 0.12 : 0.14))
+                        height: Math.min(width, lobby.usableHeight * (lobby.compact ? 0.12 : 0.14))
                         source: lobby.host.covers[album.index]
                         sourceSize: Qt.size(300, 300)
                         radius: 12

@@ -65,6 +65,7 @@ Item {
         anchors.bottom: parent.bottom
         width: parent.width
         model: view.indices
+        bottomMargin: view.inQueue ? 0 : view.host.miniSpace
         boundsBehavior: Flickable.StopAtBounds
         clip: true
         delegate: Button {

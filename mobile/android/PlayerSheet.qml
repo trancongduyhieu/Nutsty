@@ -7,13 +7,21 @@ import "../../components" as Shared
 Item {
     id: sheet
     required property var host
+    required property Item backdrop
     readonly property var now: sheet.host.now
     readonly property real travel: Math.max(1, miniY)
     readonly property real available: height - sheet.host.topInset - sheet.host.bottomInset
-    readonly property real miniY: height - sheet.host.bottomInset - sheet.host.navHeight - 78
-    readonly property real artBottom: sheet.host.topInset + Math.max(60, available * 0.63)
+    readonly property real miniY: height - host.bottomInset - host.navHeight - host.miniHeight - 6
+    readonly property bool wide: available < 490 && width > height
+    readonly property real sectionWidth: wide ? width * 0.55 : width
+    readonly property real sectionLeft: width - sectionWidth
+    readonly property real coverTop: host.topInset + 48
+    readonly property real coverSpace: details.y - coverTop - 18
+    readonly property real coverSize: wide ? Math.min(sectionLeft * 0.75, available - 60)
+                                           : Math.max(64, Math.min(width * 0.76, coverSpace, 340))
+    readonly property real miniOpacity: Math.max(0, 1 - progress * 3)
     readonly property real panelHeight: Math.min(available * 0.55, 336)
-    readonly property real controlsY: Math.min(height - sheet.host.bottomInset - 136, sheet.host.topInset + available * 0.825 - 34)
+    readonly property real controlsY: Math.min(height - host.bottomInset - 142, host.topInset + available * 0.81 - 36)
     property real progress: 0
     property real origin: 0
     property bool edgeActive: false
@@ -100,14 +108,15 @@ Item {
     }
 
     Rectangle {
-        id: background
+        id: playerSurface
         x: sheet.mix(14, 0)
         y: sheet.mix(sheet.miniY, 0)
         width: sheet.width - 2 * x
-        height: sheet.mix(72, sheet.height)
-        radius: 18 * (1 - sheet.progress)
+        height: sheet.mix(sheet.host.miniHeight, sheet.height)
+        radius: 20 * (1 - sheet.progress)
+        opacity: Math.min(1, sheet.progress * 3)
         color: "#101325"
-        border.color: Qt.rgba(1, 1, 1, 0.16)
+        border.color: Qt.rgba(1, 1, 1, 0.1)
         border.width: sheet.progress < 1 ? 1 : 0
         clip: true
         Image {
@@ -122,7 +131,7 @@ Item {
         Rectangle {
             id: backdropMask
             anchors.fill: parent
-            radius: background.radius
+            radius: playerSurface.radius
             visible: false
             layer.enabled: sheet.progress < 1
         }
@@ -135,34 +144,53 @@ Item {
             blur: 1
             blurMax: 32
             autoPaddingEnabled: false
-            opacity: sheet.mix(0.36, 0.28)
+            opacity: sheet.mix(0.36, 0.22)
             visible: opacity > 0
         }
     }
 
-    // The cover is a single item throughout the gesture. Its decoded size stays fixed.
+    Shared.LiquidGlass {
+        x: 14
+        y: sheet.miniY
+        width: sheet.width - 2 * x
+        height: sheet.host.miniHeight
+        opacity: sheet.miniOpacity
+        visible: opacity > 0
+        backgroundSourceItem: sheet.backdrop
+        radius: 20
+        frost: 30
+        displacement: 6
+        bevelWidth: 9
+        aberration: 0.01
+        colorBleed: 0.84
+        opaque: true
+        tintColor: Qt.rgba(0.07, 0.08, 0.11, 0.78)
+        Rectangle {
+            anchors.fill: parent
+            radius: 20
+            color: Qt.rgba(0.035, 0.04, 0.06, 0.2)
+            border.color: Qt.rgba(1, 1, 1, 0.08)
+            border.width: 1
+        }
+    }
+
+    // Keep one decoded cover and interpolate its geometry through the gesture.
     Shared.RoundedImage {
         id: art
-        width: sheet.mix(48, sheet.width)
-        height: sheet.mix(48, sheet.artBottom)
-        x: sheet.mix(26, 0)
-        y: sheet.mix(sheet.miniY + 12, 0)
+        width: sheet.mix(44, sheet.coverSize)
+        height: width
+        x: sheet.mix(24, ((sheet.wide ? sheet.sectionLeft : sheet.width) - sheet.coverSize) / 2)
+        y: sheet.mix(sheet.miniY + 10, sheet.wide
+            ? sheet.host.topInset + (sheet.available - sheet.coverSize) / 2
+            : sheet.coverTop + Math.max(0, (sheet.coverSpace - sheet.coverSize) / 2))
         source: sheet.host.cover
         sourceSize: Qt.size(800, 800)
-        radius: sheet.mix(6, 0)
-        borderColor: Qt.rgba(1, 1, 1, 0.15)
-        borderWidth: sheet.progress < 1 ? 1 : 0
+        radius: sheet.mix(10, 22)
+        borderColor: Qt.rgba(1, 1, 1, 0.12)
+        borderWidth: 1
         autoCropBlackBars: false
         fallbackIcon: Qt.resolvedUrl("../../assets/icons/audio-only-symbolic.svg")
         fallbackIconSize: sheet.mix(23, 80)
-        layer.enabled: sheet.progress > 0.4 && !sheet.host.local
-        layer.effect: ShaderEffect {
-            property vector2d u_left: Qt.vector2d(0, 0)
-            property vector2d u_right: Qt.vector2d(0, 0)
-            property vector2d u_top: Qt.vector2d(0, 0)
-            property vector2d u_bottom: Qt.vector2d(0, 0.43 * (sheet.progress - 0.4) / 0.6)
-            fragmentShader: Qt.resolvedUrl("../../assets/shaders/cover_feather.frag.qsb")
-        }
     }
 
     Item {
@@ -170,7 +198,7 @@ Item {
         x: 14
         width: sheet.width - 28
         y: sheet.mix(sheet.miniY, sheet.host.topInset)
-        height: sheet.mix(72, seek.y - sheet.host.topInset)
+        height: sheet.mix(sheet.host.miniHeight, seek.y - sheet.host.topInset)
         enabled: !sheet.edgeActive && !sheet.host.queueOpen
         TapHandler {
             onTapped: if (!sheet.host.opened) sheet.host.opened = true
@@ -210,10 +238,10 @@ Item {
     }
 
     Column {
-        x: 86
-        y: sheet.miniY + (72 - height) / 2
-        width: sheet.width - 218
-        opacity: Math.max(0, 1 - sheet.progress * 3)
+        x: 80
+        y: sheet.miniY + (sheet.host.miniHeight - height) / 2
+        width: sheet.width - (sheet.width >= 360 ? 258 : 204)
+        opacity: sheet.miniOpacity
         visible: opacity > 0
         spacing: 3
         Text {
@@ -223,7 +251,7 @@ Item {
             color: "white"
             font.family: "Inter"
             font.weight: Font.DemiBold
-            font.pixelSize: Math.min(16 * sheet.host.textScale, parent.width / 5.35)
+            font.pixelSize: Math.min(15 * sheet.host.textScale, 18, parent.width / 5.35)
         }
         Text {
             width: parent.width
@@ -231,13 +259,26 @@ Item {
             elide: Text.ElideRight
             color: "#c0c3d0"
             font.family: "Inter"
-            font.pixelSize: Math.min(13 * sheet.host.textScale, parent.width / 6.2)
+            font.pixelSize: Math.min(13 * sheet.host.textScale, 15, parent.width / 6.2)
         }
     }
     ActionButton {
+        id: miniLike
+        x: sheet.width - 170
+        y: sheet.miniY + 8
+        visible: sheet.width >= 360 && sheet.miniOpacity > 0
+        opacity: sheet.miniOpacity
+        enabled: sheet.canControl
+        glyph: 22
+        iconName: sheet.now.liked ? "emblem-favorite" : "favorite-border"
+        tint: sheet.now.liked ? sheet.host.accent : "white"
+        text: sheet.now.liked ? Shared.I18n.tr("Bỏ yêu thích", "Unlike") : Shared.I18n.tr("Yêu thích", "Like")
+        onClicked: sheet.host.command("like", sheet.now.liked ? 0 : 1)
+    }
+    ActionButton {
         x: sheet.width - 122
-        y: sheet.miniY + 12
-        opacity: Math.max(0, 1 - sheet.progress * 3)
+        y: sheet.miniY + 8
+        opacity: sheet.miniOpacity
         visible: opacity > 0
         enabled: sheet.canControl
         iconName: sheet.now.playing ? "media-playback-pause" : "media-playback-start"
@@ -247,8 +288,9 @@ Item {
 
     ActionButton {
         x: sheet.width - 74
-        y: sheet.miniY + 12
-        visible: sheet.progress < 0.33
+        y: sheet.miniY + 8
+        opacity: sheet.miniOpacity
+        visible: opacity > 0
         enabled: sheet.canControl && sheet.now.index >= 0 && sheet.now.index < sheet.host.tracks.length - 1
         iconName: "media-skip-forward"
         text: Shared.I18n.tr("Bài tiếp", "Next")
@@ -257,13 +299,15 @@ Item {
 
     Item {
         id: expanded
-        anchors.fill: parent
-        opacity: Math.max(0, (sheet.progress - 0.72) / 0.28)
+        width: parent.width
+        height: parent.height
+        y: playerSurface.y * 0.4
+        opacity: Math.max(0, (sheet.progress - 0.56) / 0.44)
         visible: opacity > 0
         enabled: sheet.canControl && sheet.host.opened && !sheet.host.queueOpen
         Button {
             anchors.horizontalCenter: parent.horizontalCenter
-            y: sheet.host.topInset
+            y: Math.max(sheet.host.topInset, playerSurface.y - expanded.y + 4)
             width: 96
             height: 48
             text: Shared.I18n.tr("Thu nhỏ", "Minimize")
@@ -283,8 +327,8 @@ Item {
 
         Row {
             id: details
-            x: 24
-            width: parent.width - 48
+            x: sheet.sectionLeft + 28
+            width: sheet.sectionWidth - 56
             y: seek.y - height - 8
             spacing: 6
             Column {
@@ -297,7 +341,7 @@ Item {
                     font.family: "Inter"
                     font.bold: true
                     font.letterSpacing: -0.6
-                    font.pixelSize: Math.min(23 * sheet.host.textScale, 28)
+                    font.pixelSize: Math.min(21 * sheet.host.textScale, 25)
                     color: "white"
                     elide: Text.ElideRight
                 }
@@ -305,7 +349,7 @@ Item {
                     width: parent.width
                     text: sheet.now.error ? Shared.I18n.tr("Không phát được bài này", "Unable to play this track") : sheet.host.artist
                     font.family: "Inter"
-                    font.pixelSize: Math.min(15 * sheet.host.textScale, 19)
+                    font.pixelSize: Math.min(14 * sheet.host.textScale, 17)
                     color: sheet.now.error ? "#fda4af" : "#f0f1fa"
                     elide: Text.ElideRight
                 }
@@ -327,10 +371,10 @@ Item {
 
         Slider {
             id: seek
-            x: 24
-            width: parent.width - 48
+            x: sheet.sectionLeft + 24
+            width: sheet.sectionWidth - 48
             height: 48
-            y: Math.min(sheet.artBottom - 8, controls.y - 77)
+            y: Math.min(sheet.host.topInset + sheet.available * 0.65, controls.y - 78)
             to: Math.max(1, sheet.now.duration || 0)
             Binding on value {
                 when: !seek.pressed
@@ -347,7 +391,7 @@ Item {
                 x: seek.leftPadding
                 y: (seek.height - height) / 2
                 width: seek.availableWidth
-                height: 4
+                height: 3
                 color: Qt.rgba(1, 1, 1, 0.22)
                 radius: 2
                 Rectangle {
@@ -360,9 +404,9 @@ Item {
             handle: Rectangle {
                 x: seek.leftPadding + seek.visualPosition * (seek.availableWidth - width)
                 y: (seek.height - height) / 2
-                width: 12
-                height: 12
-                radius: 6
+                width: 10
+                height: 10
+                radius: 5
                 color: seek.pressed ? sheet.host.accent : "white"
             }
         }
@@ -386,14 +430,14 @@ Item {
             }
         }
         Row {
-            x: 29
+            x: sheet.sectionLeft + 29
             y: seek.y + 38
-            width: parent.width - 58
+            width: sheet.sectionWidth - 58
             Text {
                 width: parent.width / 2
                 text: sheet.time(seek.value)
                 font.family: "Inter"
-                font.pixelSize: 13 * sheet.host.textScale
+                font.pixelSize: Math.min(13 * sheet.host.textScale, 15)
                 color: "#d3d6e2"
             }
             Text {
@@ -401,20 +445,21 @@ Item {
                 horizontalAlignment: Text.AlignRight
                 text: sheet.time(sheet.now.duration || 0)
                 font.family: "Inter"
-                font.pixelSize: 13 * sheet.host.textScale
+                font.pixelSize: Math.min(13 * sheet.host.textScale, 15)
                 color: "#d3d6e2"
             }
         }
         Row {
             id: controls
             anchors.horizontalCenter: parent.horizontalCenter
+            anchors.horizontalCenterOffset: sheet.sectionLeft / 2
             y: sheet.controlsY
             spacing: Math.min(40, sheet.width * 0.09)
             ActionButton {
                 anchors.verticalCenter: parent.verticalCenter
                 iconName: "media-skip-backward"
                 text: Shared.I18n.tr("Bài trước", "Previous")
-                glyph: 33
+                glyph: 29
                 enabled: sheet.now.index > 0 || sheet.now.position > 0
                 onClicked: sheet.host.command("previous", 0)
             }
@@ -422,7 +467,7 @@ Item {
                 width: 72
                 height: 72
                 opacity: 1
-                glyph: 40
+                glyph: 36
                 iconName: sheet.now.playing ? "media-playback-pause" : "media-playback-start"
                 text: sheet.now.playing ? Shared.I18n.tr("Tạm dừng", "Pause") : Shared.I18n.tr("Phát", "Play")
                 onClicked: sheet.host.command("toggle", 0)
@@ -431,7 +476,7 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 iconName: "media-skip-forward"
                 text: Shared.I18n.tr("Bài tiếp", "Next")
-                glyph: 33
+                glyph: 29
                 enabled: sheet.now.index >= 0 && sheet.now.index < sheet.host.tracks.length - 1
                 onClicked: sheet.host.command("next", 0)
             }
@@ -450,8 +495,8 @@ Item {
         }
         Rectangle {
             id: panel
-            width: parent.width - 36
-            x: 18
+            width: sheet.sectionWidth - 36
+            x: sheet.sectionLeft + 18
             y: sheet.host.queueOpen ? sheet.height - sheet.host.bottomInset - height
                                : sheet.height - sheet.host.bottomInset - 68
             height: sheet.panelHeight
@@ -479,7 +524,7 @@ Item {
                     text: handle.text
                     color: "white"
                     font.family: "Inter"
-                    font.pixelSize: Math.min(15 * sheet.host.textScale, 19)
+                    font.pixelSize: Math.min(14 * sheet.host.textScale, 17)
                     font.weight: Font.DemiBold
                     elide: Text.ElideRight
                     verticalAlignment: Text.AlignVCenter

@@ -18,6 +18,7 @@ set_target_properties(NutstyMobile PROPERTIES
 set(repo "${CMAKE_CURRENT_SOURCE_DIR}/../..")
 set(shared
     components/AppIcon.qml components/RoundedImage.qml components/cover_art.js
+    components/LiquidGlass.qml assets/shaders/liquid_glass_frost.frag.qsb
     components/Theme.qml components/AppFonts.qml components/I18n.qml
     assets/shaders/rounded_image.frag.qsb
     assets/shaders/cover_feather.frag.qsb

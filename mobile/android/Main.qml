@@ -27,6 +27,8 @@ Window {
     readonly property url cover: local ? "" : covers[now.index ?? 0]
     readonly property bool compact: height - topInset - bottomInset < 490
     readonly property int navHeight: compact ? 52 : 72
+    readonly property int miniHeight: 64
+    readonly property int miniSpace: miniHeight + 12
     readonly property var tabs: [
         { name: Shared.I18n.tr("Sảnh", "Home"), icon: "go-home" },
         { name: Shared.I18n.tr("Tìm kiếm", "Search"), icon: "system-search" },
@@ -74,12 +76,36 @@ Window {
         id: content
         anchors.fill: parent
         anchors.topMargin: root.topInset
-        anchors.bottomMargin: root.bottomInset + root.navHeight + 86
+        anchors.bottomMargin: root.bottomInset + root.navHeight
         enabled: !root.opened
         visible: sheet.progress < 1
         opacity: 1 - sheet.progress * 0.55
         clip: true
 
+        // The glass samples only this layer. Keep the player and the navigation outside it.
+        Rectangle {
+            anchors.fill: parent
+            color: root.color
+        }
+        Image {
+            anchors.bottom: parent.bottom
+            width: parent.width
+            height: Math.min(parent.height, root.miniSpace * 2)
+            source: root.cover
+            sourceSize.width: 144
+            fillMode: Image.PreserveAspectCrop
+            clip: true
+            opacity: 0.26
+            visible: sheet.progress < 0.3
+            layer.enabled: visible
+            layer.effect: ShaderEffect {
+                property vector2d u_top: Qt.vector2d(0, 0.52)
+                property vector2d u_bottom: Qt.vector2d(0, 0.1)
+                property vector2d u_left: Qt.vector2d(0, 0)
+                property vector2d u_right: Qt.vector2d(0, 0)
+                fragmentShader: Qt.resolvedUrl("../../assets/shaders/cover_feather.frag.qsb")
+            }
+        }
         Lobby {
             anchors.fill: parent
             host: root
@@ -181,5 +207,6 @@ Window {
         id: sheet
         anchors.fill: parent
         host: root
+        backdrop: content
     }
 }
