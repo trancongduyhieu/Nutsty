@@ -35,6 +35,31 @@ Window {
         { name: Shared.I18n.tr("Thư viện", "Library"), icon: "folder-music" },
         { name: Shared.I18n.tr("Tin nhắn", "Messages"), icon: "chat-message-new" }
     ]
+    property int serial: 0
+    readonly property alias discovery: suggestions
+    property bool suggestionsVisible: false
+    SongResults {
+        id: suggestions
+        host: root
+        query: "Nhạc Việt thịnh hành"
+        wanted: root.active && !root.opened && (root.suggestionsVisible || root.page === 1)
+    }
+    CatalogRequest {
+        id: link
+        host: root
+        onFinished: data => { if (!data) launchError.open() }
+    }
+    function openMusic(id) {
+        if (!link.pending) link.send("open", id)
+    }
+    Dialog {
+        id: launchError
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        title: Shared.I18n.tr("Không mở được YouTube Music", "Could not open YouTube Music")
+        standardButtons: Dialog.Ok
+    }
+
     property alias page: pages.currentIndex
     function selectPage(index) {
         pages.contentItem.cancelFlick()
@@ -140,8 +165,8 @@ Window {
             onCurrentIndexChanged: content.forceActiveFocus()
 
             Lobby { id: lobby; host: root }
-            TrackList { host: root; searching: true }
-            TrackList { host: root; searching: false }
+            MusicSearch { host: root }
+            TrackList { host: root }
             Item {
                 Column {
                     y: 16

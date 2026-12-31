@@ -23,7 +23,7 @@ Vuốt ngang giữa Sảnh, Tìm kiếm, Thư viện và Tin nhắn. Có thể c
 
 Chạm một bài mẫu để phát hoặc chạm biểu tượng nốt nhạc ở góc trên bên phải để chọn tệp. Chạm thanh phát nhỏ để mở trình phát. Kéo bìa xuống rồi đổi hướng trước khi thả để thử hủy. Vuốt ngang bìa để đổi bài, chạm hai lần để thích và chạm dòng Tiếp theo để xem hàng đợi. Vuốt từ mép màn hình để quay lại. Android 14 trở lên cung cấp tiến độ vuốt mép.
 
-Album gồm ba đoạn nhạc không lời do Sound tạo cho bản thử. Tệp tự chọn được mở qua trình chọn tệp của Android. Chọn bài mẫu sẽ đưa hàng đợi về album mẫu. Tìm kiếm lọc ba bài mẫu. Phòng Nghe cùng phát thử Blue Hour trên thiết bị. Tin, mục cộng đồng và gợi ý dùng dữ liệu mẫu. Lịch sử chỉ lưu các bài mẫu trong phiên hiện tại. Tin nhắn hiển thị trạng thái trống.
+Album gồm ba đoạn nhạc không lời do Sound tạo cho bản thử. Tệp tự chọn được mở qua trình chọn tệp của Android. Chọn bài mẫu sẽ đưa hàng đợi về album mẫu. Sảnh và Tìm kiếm dùng danh mục khách của YouTube Music, tối đa 20 bài mỗi truy vấn. Chạm kết quả mở liên kết trong ứng dụng tương thích hoặc trình duyệt. Media3 chỉ phát bài mẫu và tệp tự chọn. Phòng Nghe cùng phát thử Blue Hour trên thiết bị. Tin và mục cộng đồng dùng dữ liệu mẫu. Lịch sử chỉ lưu các bài mẫu trong phiên hiện tại. Tin nhắn hiển thị trạng thái trống.
 
 Ảnh bìa từ Unsplash theo thứ tự [Blue Hour](https://images.unsplash.com/photo-1475924156734-496f6cac6ec1?w=1200), [Salt Air](https://images.unsplash.com/photo-1470770841072-f978cf4d019e?w=1200) và [Last Light](https://images.unsplash.com/photo-1472396961693-142e6e269027?w=1200).
 

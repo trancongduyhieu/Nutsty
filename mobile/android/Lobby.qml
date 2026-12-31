@@ -155,10 +155,43 @@ Item {
                 }
             }
             Column {
-                Heading { text: Shared.I18n.tr("Gợi ý cho bạn", "For you"); bottomPadding: 6 }
+                id: online
+                width: parent.width
+                readonly property real offset: feedBody.y + y - feed.contentY
+                readonly property real edge: feed.height - lobby.host.miniSpace
+                readonly property bool exposed: lobby.host.active && lobby.host.page === 0
+                    && !lobby.host.opened && offset < edge && offset + height > 0
+                Binding { target: lobby.host; property: "suggestionsVisible"; value: online.exposed }
+                Item {
+                    width: parent.width
+                    height: 32
+                    Heading { text: "YouTube Music" }
+                    ActionButton {
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: Shared.I18n.tr("Xem thêm", "More")
+                        iconName: "go-next"
+                        onClicked: lobby.host.selectPage(1)
+                    }
+                }
                 Repeater {
-                    model: [1, 2, 0]
-                    delegate: Song { required property int modelData; track: modelData }
+                    model: lobby.host.discovery.loading ? 3 : Math.min(3, lobby.host.discovery.songs.length)
+                    delegate: OnlineSong {
+                        required property int index
+                        width: online.width
+                        host: lobby.host
+                        order: index
+                        song: lobby.host.discovery.songs[index] ?? null
+                        exposed: online.exposed && online.offset + y < online.edge
+                            && online.offset + y + height > 0
+                    }
+                }
+                Button {
+                    visible: lobby.host.discovery.failed
+                    flat: true
+                    palette.buttonText: "white"
+                    text: Shared.I18n.tr("Không tải được. Thử lại", "Couldn’t load. Retry")
+                    onClicked: lobby.host.discovery.retry()
                 }
             }
             Heading { text: Shared.I18n.tr("Từ cộng đồng", "From the community") }

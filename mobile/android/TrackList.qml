@@ -6,14 +6,8 @@ import "../../components" as Shared
 Item {
     id: view
     required property var host
-    required property bool searching
     property bool inQueue: false
-    readonly property var indices: {
-        if (inQueue && host.local) return [-1]
-        const query = searching ? search.text.trim().toLowerCase() : ""
-        return host.tracks.map((title, index) => index).filter(index =>
-            host.tracks[index].toLowerCase().includes(query) || "nutsty".includes(query))
-    }
+    readonly property var indices: inQueue && host.local ? [-1] : host.tracks.map((_, i) => i)
 
     Item {
         id: listHeader
@@ -23,7 +17,6 @@ Item {
         Text {
             x: 22
             anchors.verticalCenter: parent.verticalCenter
-            visible: !view.searching
             color: "white"
             font.family: "Inter"
             font.bold: true
@@ -34,29 +27,11 @@ Item {
             anchors.right: parent.right
             anchors.rightMargin: 16
             anchors.verticalCenter: parent.verticalCenter
-            visible: !view.searching
             iconName: "folder-music"
             text: Shared.I18n.tr("Chọn nhạc trên máy", "Choose audio on device")
             onClicked: view.host.command("pick", 0)
         }
-        TextField {
-            id: search
-            visible: view.searching
-            anchors.centerIn: parent
-            width: parent.width - 36
-            height: 50
-            color: "white"
-            font.family: "Inter"
-            font.pixelSize: 16 * view.host.textScale
-            placeholderText: Shared.I18n.tr("Tìm trong bài mẫu", "Search demo tracks")
-            placeholderTextColor: "#bfc4d5"
-            background: Rectangle {
-                color: "transparent"
-                radius: 24
-                border.color: search.activeFocus ? "white" : Qt.rgba(1, 1, 1, 0.24)
-            }
-            onAccepted: focus = false
-        }
+
     }
 
     ListView {

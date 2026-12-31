@@ -43,6 +43,28 @@ public final class MainActivity extends QtActivity implements Player.Listener {
 
     private static native void state(int index, boolean playing, long position, long duration,
                                      String title, String artist, String error, boolean liked);
+    private final MusicCatalog catalog = new MusicCatalog();
+    private static native void catalogReply(int token, String data);
+
+    public void catalogRequest(int token, String kind, String value) {
+        runOnUiThread(() -> {
+            if (!nativeReady || isDestroyed()) return;
+            if (kind.equals("open")) {
+                if (!value.matches("[a-zA-Z0-9_-]{11}")) return;
+                Uri link = Uri.parse("https://music.youtube.com/watch?v=" + value);
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, link));
+                    if (player != null) player.pause();
+                    catalogReply(token, "ok");
+                } catch (android.content.ActivityNotFoundException | SecurityException error) {
+                    catalogReply(token, "");
+                }
+                return;
+            }
+            catalog.request(token, kind, value, MainActivity::catalogReply);
+        });
+    }
+
     private static native void back(int phase, float progress);
     private static native void insets(float top, float bottom, float fontScale);
 
@@ -229,6 +251,7 @@ public final class MainActivity extends QtActivity implements Player.Listener {
     }
 
     @Override public void onDestroy() {
+        catalog.close();
         nativeReady = false;
         handler.removeCallbacks(tick);
         setBackEnabled(false);

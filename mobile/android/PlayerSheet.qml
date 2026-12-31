@@ -545,7 +545,6 @@ Item {
                 anchors.bottom: parent.bottom
                 width: parent.width
                 host: sheet.host
-                searching: false
                 inQueue: true
                 visible: sheet.host.queueOpen || panel.y < sheet.height - sheet.host.bottomInset - 70
                 enabled: sheet.host.queueOpen

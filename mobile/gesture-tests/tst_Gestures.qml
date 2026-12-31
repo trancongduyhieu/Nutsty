@@ -13,6 +13,8 @@ TestCase {
         bridge: QtObject {
             property var playback: ({ index: 0, playing: false, liked: false, duration: 100, position: 0 })
             property var screen: ({ top: 24, bottom: 20 })
+            signal catalogReply(int token, string data)
+            function catalogRequest(token, kind, value) {}
             signal back(int phase, real amount)
             function command(action, value) {}
         }

@@ -28,7 +28,20 @@ public:
         Q_UNUSED(value)
 #endif
     }
+    Q_INVOKABLE void catalogRequest(int token, const QString &kind, const QString &value)
+    {
+#ifdef Q_OS_ANDROID
+        const auto activity = QNativeInterface::QAndroidApplication::context();
+        if (activity.isValid())
+            activity.callMethod<void>("catalogRequest", jint(token), kind, value);
+#else
+        Q_UNUSED(kind)
+        Q_UNUSED(value)
+        emit catalogReply(token, {});
+#endif
+    }
 signals:
+    void catalogReply(int token, const QString &data);
     void playbackChanged();
     void screenChanged();
     void back(int phase, float progress);
@@ -48,6 +61,13 @@ static void state(JNIEnv *, jclass, jint index, jboolean playing, jlong position
     QMetaObject::invokeMethod(bridge, [snapshot] {
         bridge->playback = snapshot;
         emit bridge->playbackChanged();
+    }, Qt::QueuedConnection);
+}
+static void catalogReply(JNIEnv *, jclass, jint token, jstring payload)
+{
+    const QString data = QJniObject(payload).toString();
+    QMetaObject::invokeMethod(bridge, [token, data] {
+        emit bridge->catalogReply(token, data);
     }, Qt::QueuedConnection);
 }
 static void back(JNIEnv *, jclass, jint phase, jfloat progress)
@@ -71,11 +91,12 @@ Q_DECL_EXPORT int main(int argc, char **argv)
 #ifdef Q_OS_ANDROID
     bridge = &player;
     const JNINativeMethod callbacks[] = {
+        {"catalogReply", "(ILjava/lang/String;)V", reinterpret_cast<void *>(catalogReply)},
         {"state", "(IZJJLjava/lang/String;Ljava/lang/String;Ljava/lang/String;Z)V", reinterpret_cast<void *>(state)},
         {"back", "(IF)V", reinterpret_cast<void *>(back)},
         {"insets", "(FFF)V", reinterpret_cast<void *>(insets)}};
     QJniEnvironment env;
-    if (!env.registerNativeMethods("com/nutsty/mobile/MainActivity", callbacks, 3))
+    if (!env.registerNativeMethods("com/nutsty/mobile/MainActivity", callbacks, 4))
         return 1;
 #endif
     QQmlApplicationEngine engine;
