@@ -53,7 +53,7 @@ Item {
             background: Rectangle {
                 color: "transparent"
                 radius: 24
-                border.color: search.activeFocus ? view.host.accent : Qt.rgba(1, 1, 1, 0.24)
+                border.color: search.activeFocus ? "white" : Qt.rgba(1, 1, 1, 0.24)
             }
             onAccepted: focus = false
         }

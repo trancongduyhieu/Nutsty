@@ -15,8 +15,8 @@ Button {
     background: Rectangle {
         color: control.fill
         radius: 10
-        border.width: control.activeFocus ? 2 : 0
-        border.color: Shared.Theme.accent
+        border.width: control.visualFocus ? 1 : 0
+        border.color: Qt.rgba(1, 1, 1, 0.65)
         scale: control.down ? 0.9 : 1
         Behavior on scale { NumberAnimation { duration: 100 } }
     }

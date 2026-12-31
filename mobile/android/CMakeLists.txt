@@ -29,11 +29,11 @@ set(shared
     assets/fonts/PlayfairDisplay.ttf assets/fonts/PatrickHand-Regular.ttf
     assets/fonts/BeVietnamPro-Regular.ttf assets/fonts/BeVietnamPro-Italic.ttf
     assets/fonts/BeVietnamPro-Light.ttf assets/fonts/BeVietnamPro-LightItalic.ttf
-    assets/fonts/BeVietnamPro-SemiBold.ttf assets/fonts/BeVietnamPro-SemiBoldItalic.ttf
+    assets/fonts/BeVietnamPro-SemiBold.ttf
     assets/fonts/BeVietnamPro-Bold.ttf assets/fonts/BeVietnamPro-BoldItalic.ttf
     assets/fonts/Lora.ttf assets/fonts/Lora-Italic.ttf
     assets/fonts/Nunito.ttf assets/fonts/Nunito-Italic.ttf)
-foreach(icon IN ITEMS folder-music go-up media-playback-pause media-playback-start
+foreach(icon IN ITEMS nutsty-outline audio-volume-high folder-music go-up media-playback-pause media-playback-start
                       media-skip-backward media-skip-forward go-home
                       system-search chat-message-new system-users favorite-border
                       emblem-favorite audio-only)
@@ -42,7 +42,7 @@ endforeach()
 list(TRANSFORM shared PREPEND "${repo}/")
 qt_add_resources(NutstyMobile shared PREFIX "/" BASE "${repo}" FILES ${shared})
 qt_add_resources(NutstyMobile app PREFIX "/mobile/android" FILES
-    Main.qml Lobby.qml TrackList.qml PlayerSheet.qml ActionButton.qml
+    Main.qml Navigation.qml Lobby.qml TrackList.qml PlayerSheet.qml ActionButton.qml
     cover.jpg salt-air.jpg last-light.jpg)
 set_source_files_properties(shared.qmldir PROPERTIES QT_RESOURCE_ALIAS "qmldir")
 qt_add_resources(NutstyMobile modules PREFIX "/components" FILES shared.qmldir)

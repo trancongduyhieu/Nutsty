@@ -19,8 +19,19 @@ adb shell am start -n com.nutsty.mobile/.MainActivity
 
 ## Thao tác
 
-Chạm một bài mẫu hoặc biểu tượng nốt nhạc ở góc trên bên phải để chọn tệp. Chạm thanh phát nhỏ để mở trình phát. Kéo bìa xuống rồi đổi hướng trước khi thả để thử hủy. Vuốt ngang bìa để đổi bài, chạm hai lần để thích và chạm dòng Tiếp theo để xem hàng đợi. Vuốt từ mép màn hình để quay lại. Android 14 trở lên cung cấp tiến độ vuốt mép.
+Vuốt ngang giữa Sảnh, Tìm kiếm, Thư viện và Tin nhắn. Có thể chạm biểu tượng hoặc kéo trên thanh dưới rồi thả để chọn. Kéo ngược về tab ban đầu trước khi thả để hủy. Sảnh giữ vị trí cuộn khi đổi tab.
 
-Album gồm ba đoạn nhạc không lời do Sound tạo cho bản thử. Tệp tự chọn được mở qua trình chọn tệp của Android. Chọn bài mẫu sẽ đưa hàng đợi về album mẫu. Tìm kiếm lọc ba bài mẫu. Phòng Nghe cùng phát thử Blue Hour trên thiết bị. Tin và tin nhắn hiển thị dữ liệu mẫu.
+Chạm một bài mẫu để phát hoặc chạm biểu tượng nốt nhạc ở góc trên bên phải để chọn tệp. Chạm thanh phát nhỏ để mở trình phát. Kéo bìa xuống rồi đổi hướng trước khi thả để thử hủy. Vuốt ngang bìa để đổi bài, chạm hai lần để thích và chạm dòng Tiếp theo để xem hàng đợi. Vuốt từ mép màn hình để quay lại. Android 14 trở lên cung cấp tiến độ vuốt mép.
+
+Album gồm ba đoạn nhạc không lời do Sound tạo cho bản thử. Tệp tự chọn được mở qua trình chọn tệp của Android. Chọn bài mẫu sẽ đưa hàng đợi về album mẫu. Tìm kiếm lọc ba bài mẫu. Phòng Nghe cùng phát thử Blue Hour trên thiết bị. Tin, mục cộng đồng và gợi ý dùng dữ liệu mẫu. Lịch sử chỉ lưu các bài mẫu trong phiên hiện tại. Tin nhắn hiển thị trạng thái trống.
 
 Ảnh bìa từ Unsplash theo thứ tự [Blue Hour](https://images.unsplash.com/photo-1475924156734-496f6cac6ec1?w=1200), [Salt Air](https://images.unsplash.com/photo-1470770841072-f978cf4d019e?w=1200) và [Last Light](https://images.unsplash.com/photo-1472396961693-142e6e269027?w=1200).
+
+
+## Kiểm tra cử chỉ
+
+Chạy từ gốc repo với Qt 6.12 và Qt Test. Bộ kiểm tra dùng cầu nối giả để thử vuốt ngang, cuộn dọc, kéo ngược thanh dưới, quay lại và hủy thu nhỏ trình phát.
+
+```sh
+QT_QPA_PLATFORM=offscreen "$QT_HOST_PATH/bin/qmltestrunner" -import "$PWD/compat" -input mobile/gesture-tests
+```

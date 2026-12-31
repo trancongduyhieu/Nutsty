@@ -17,8 +17,8 @@ Window {
     readonly property var covers: [Qt.resolvedUrl("cover.jpg"), Qt.resolvedUrl("salt-air.jpg"),
                                   Qt.resolvedUrl("last-light.jpg")]
     readonly property color accent: Shared.Theme.accent
-    readonly property real topInset: bridge.screen.top ?? 0
-    readonly property real bottomInset: bridge.screen.bottom ?? 0
+    readonly property real topInset: Qt.platform.os === "android" ? contentItem.SafeArea.margins.top : (bridge.screen.top ?? 0)
+    readonly property real bottomInset: Qt.platform.os === "android" ? contentItem.SafeArea.margins.bottom : (bridge.screen.bottom ?? 0)
     readonly property real textScale: Math.min(1.5, bridge.screen.fontScale ?? 1)
     readonly property bool ready: now.index !== undefined
     readonly property bool local: now.index === -1
@@ -26,16 +26,25 @@ Window {
     readonly property string artist: now.artist || (local ? Shared.I18n.tr("Trên thiết bị", "On device") : "Nutsty")
     readonly property url cover: local ? "" : covers[now.index ?? 0]
     readonly property bool compact: height - topInset - bottomInset < 490
-    readonly property int navHeight: compact ? 52 : 72
+    readonly property int navHeight: compact ? 54 : 64
     readonly property int miniHeight: 64
-    readonly property int miniSpace: miniHeight + 12
+    readonly property int miniSpace: miniHeight + navHeight + 14
     readonly property var tabs: [
         { name: Shared.I18n.tr("Sảnh", "Home"), icon: "go-home" },
         { name: Shared.I18n.tr("Tìm kiếm", "Search"), icon: "system-search" },
-        { name: Shared.I18n.tr("Tin nhắn", "Messages"), icon: "chat-message-new" },
-        { name: Shared.I18n.tr("Thư viện", "Library"), icon: "folder-music" }
+        { name: Shared.I18n.tr("Thư viện", "Library"), icon: "folder-music" },
+        { name: Shared.I18n.tr("Tin nhắn", "Messages"), icon: "chat-message-new" }
     ]
-    property int page: 0
+    property alias page: pages.currentIndex
+    function selectPage(index) {
+        pages.contentItem.cancelFlick()
+        pages.setCurrentIndex(index)
+    }
+    property var history: []
+    onNowChanged: {
+        if (now.playing && now.index >= 0 && history[0] !== now.index)
+            history = [now.index, ...history.filter(i => i !== now.index)]
+    }
     property bool opened: false
     property bool queueOpen: false
     readonly property bool canGoBack: opened || page !== 0
@@ -61,7 +70,7 @@ Window {
     function goBack() {
         if (queueOpen) queueOpen = false
         else if (opened) opened = false
-        else page = 0
+        else selectPage(0)
     }
 
     Shortcut { sequence: "Back"; enabled: root.canGoBack; onActivated: root.goBack() }
@@ -76,7 +85,7 @@ Window {
         id: content
         anchors.fill: parent
         anchors.topMargin: root.topInset
-        anchors.bottomMargin: root.bottomInset + root.navHeight
+        anchors.bottomMargin: root.bottomInset
         enabled: !root.opened
         visible: sheet.progress < 1
         opacity: 1 - sheet.progress * 0.55
@@ -86,6 +95,24 @@ Window {
         Rectangle {
             anchors.fill: parent
             color: root.color
+        }
+        Image {
+            width: parent.width
+            height: 132
+            source: root.covers[1]
+            sourceSize.width: 10
+            fillMode: Image.PreserveAspectCrop
+            verticalAlignment: Image.AlignBottom
+            clip: true
+            opacity: 0.38 * lobby.glow
+            layer.enabled: opacity > 0
+            layer.effect: ShaderEffect {
+                property vector2d u_top: Qt.vector2d(0, 0.27)
+                property vector2d u_bottom: Qt.vector2d(0, 0.87)
+                property vector2d u_left: Qt.vector2d(0, 0)
+                property vector2d u_right: Qt.vector2d(0, 0)
+                fragmentShader: Qt.resolvedUrl("../../assets/shaders/cover_feather.frag.qsb")
+            }
         }
         Image {
             anchors.bottom: parent.bottom
@@ -106,101 +133,87 @@ Window {
                 fragmentShader: Qt.resolvedUrl("../../assets/shaders/cover_feather.frag.qsb")
             }
         }
-        Lobby {
+        SwipeView {
+            id: pages
             anchors.fill: parent
-            host: root
-            visible: root.page === 0
-        }
-        TrackList {
-            anchors.fill: parent
-            host: root
-            visible: root.page === 1 || root.page === 3
-            searching: root.page === 1
-        }
-        Column {
-            visible: root.page === 2
-            x: 22
-            width: parent.width - 44
-            spacing: 18
-            Text {
-                text: root.tabs[2].name
-                font.family: "Inter"
-                font.bold: true
-                font.pixelSize: 26 * root.textScale
-                color: "white"
-            }
-            Text {
-                width: parent.width
-                wrapMode: Text.WordWrap
-                font.family: "Inter"
-                font.pixelSize: 15 * root.textScale
-                text: Shared.I18n.tr("Chưa có tin nhắn. Bạn có thể thử nghe nhạc trong phòng mẫu ở Sảnh.",
-                                     "No messages yet. Try the sample listening room on Home.")
-                color: "#c8ccda"
-            }
-            Button {
-                id: returnHome
-                text: Shared.I18n.tr("Mở Sảnh", "Open Home")
-                onClicked: root.page = 0
-                height: 48
-                contentItem: Text {
-                    text: returnHome.text
-                    color: root.accent
-                    font.family: "Inter"
-                    font.pixelSize: 15 * root.textScale
+            interactive: !root.opened && sheet.progress === 0
+            onCurrentIndexChanged: content.forceActiveFocus()
+
+            Lobby { id: lobby; host: root }
+            TrackList { host: root; searching: true }
+            TrackList { host: root; searching: false }
+            Item {
+                Column {
+                    y: 16
+                    x: 22
+                    width: parent.width - 44
+                    spacing: 18
+                    Text {
+                        text: root.tabs[3].name
+                        font.family: "Inter"
+                        font.bold: true
+                        font.pixelSize: 26 * root.textScale
+                        color: "white"
+                    }
+                    Text {
+                        width: parent.width
+                        wrapMode: Text.WordWrap
+                        font.family: "Inter"
+                        font.pixelSize: 15 * root.textScale
+                        text: Shared.I18n.tr("Chưa có tin nhắn. Bạn có thể thử nghe nhạc trong phòng mẫu ở Sảnh.",
+                                             "No messages yet. Try the sample listening room on Home.")
+                        color: "#c8ccda"
+                    }
+                    Button {
+                        id: returnHome
+                        text: Shared.I18n.tr("Mở Sảnh", "Open Home")
+                        onClicked: root.selectPage(0)
+                        height: 48
+                        contentItem: Text {
+                            text: returnHome.text
+                            color: root.accent
+                            font.family: "Inter"
+                            font.pixelSize: 15 * root.textScale
+                        }
+                        background: Rectangle {
+                            color: "transparent"
+                            border.color: Qt.rgba(1, 1, 1, 0.16)
+                            radius: 24
+                        }
+                    }
                 }
-                background: Rectangle {
-                    color: "transparent"
-                    border.color: Qt.rgba(1, 1, 1, 0.16)
-                    radius: 24
-                }
+            }
+        }
+        // Dim text peeking through the gap between the two floating controls.
+        Rectangle {
+            anchors.bottom: parent.bottom
+            width: parent.width
+            height: root.miniSpace + 36
+            color: root.color
+            opacity: 0.64
+            layer.enabled: true
+            layer.textureSize: Qt.size(8, 128)
+            layer.effect: ShaderEffect {
+                property vector2d u_top: Qt.vector2d(0, 0.38)
+                property vector2d u_bottom: Qt.vector2d(0, 0)
+                property vector2d u_left: Qt.vector2d(0, 0)
+                property vector2d u_right: Qt.vector2d(0, 0)
+                fragmentShader: Qt.resolvedUrl("../../assets/shaders/cover_feather.frag.qsb")
             }
         }
     }
 
-    Row {
-        width: parent.width
-        height: root.navHeight
+    Navigation {
+        host: root
+        backdrop: content
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: root.bottomInset
-        visible: sheet.progress < 1
+        anchors.bottomMargin: root.bottomInset + 4
+        anchors.horizontalCenter: parent.horizontalCenter
+        width: Math.min(parent.width - 28, 520)
+        height: root.navHeight - 6
+        opacity: sheet.miniOpacity
+        visible: opacity > 0
         enabled: !root.opened
-        Repeater {
-            model: root.tabs
-            delegate: Button {
-                id: tab
-                required property int index
-                required property var modelData
-                readonly property color ink: root.page === index ? root.accent : "white"
-                width: root.width / root.tabs.length
-                height: root.navHeight
-                text: modelData.name
-                Accessible.name: text
-                background: null
-                onClicked: {
-                    content.forceActiveFocus()
-                    root.page = index
-                }
-                contentItem: Column {
-                    spacing: 5
-                    Shared.AppIcon {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        source: Qt.resolvedUrl("../../assets/icons/" + tab.modelData.icon + "-symbolic.svg")
-                        color: tab.ink
-                        iconSize: 23
-                    }
-                    Text {
-                        width: parent.width
-                        horizontalAlignment: Text.AlignHCenter
-                        elide: Text.ElideRight
-                        text: tab.text
-                        color: tab.ink
-                        font.family: "Inter"
-                        font.pixelSize: Math.min(12 * root.textScale, root.width / 25)
-                    }
-                }
-            }
-        }
     }
 
     PlayerSheet {
